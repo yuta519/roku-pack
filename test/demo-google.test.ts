@@ -14,6 +14,7 @@ function setup() {
       if (storageFull) throw new Error('QuotaExceededError');
       data.set(key, value);
     },
+    removeItem: (key: string) => void data.delete(key),
   };
   let online = true;
   const open = () => {
@@ -148,6 +149,7 @@ test.each([
 ])('starts the demo store fresh instead of crashing on %s', async (_, stored) => {
   const { open, data } = setup();
   data.set('demo.roku-pack.sheets', stored);
+  data.set('demo.roku-pack.sheetId', 'sheet-1');
 
   const { client } = open();
   const sheetId = await client.findOrCreateSheet();
@@ -156,4 +158,5 @@ test.each([
   expect(sheetId).toBe('sheet-1');
   expect(await client.readEntries(sheetId)).toEqual([entry]);
   expect(JSON.parse(data.get('demo.roku-pack.sheets')!)[0].tabs.workouts).toHaveLength(2);
+  expect(data.has('demo.roku-pack.sheetId')).toBe(false);
 });

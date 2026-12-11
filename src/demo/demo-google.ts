@@ -1,13 +1,20 @@
 import { isOnline } from '../connectivity';
+import { DEMO_KEY_PREFIX, SHEET_ID_KEY } from '../storage-keys';
 import { createFakeGoogle, type FakeSheet } from './fake-google';
 
-const STORAGE_KEY = 'demo.roku-pack.sheets';
+const STORAGE_KEY = `${DEMO_KEY_PREFIX}roku-pack.sheets`;
 
-type SyncStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+type SyncStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 
 // A fake Google kept in browser storage, so demo entries survive a reload.
 export function createDemoGoogle(storage: SyncStorage, online: () => boolean) {
-  const sheets = readSavedSheets(storage.getItem(STORAGE_KEY));
+  const saved = storage.getItem(STORAGE_KEY);
+  let sheets = readSavedSheets(saved);
+  if (!sheets) {
+    // The stored sheet id points at a sheet that is gone, so Sign in sets up a new one. Queued notes stay.
+    if (saved !== null) storage.removeItem(DEMO_KEY_PREFIX + SHEET_ID_KEY);
+    sheets = [];
+  }
   const save = (next: FakeSheet[]) => storage.setItem(STORAGE_KEY, JSON.stringify(next));
   const fake = createFakeGoogle({ sheets, onChange: save, isOnline: online });
 
@@ -24,13 +31,13 @@ export function createDemoGoogle(storage: SyncStorage, online: () => boolean) {
   };
 }
 
-// Demo data in an older shape, or broken, starts the demo fresh; it is test data only.
-function readSavedSheets(saved: string | null): FakeSheet[] {
+// Null for demo data in an older shape, broken, or missing; the demo then starts fresh (test data only).
+function readSavedSheets(saved: string | null): FakeSheet[] | null {
   try {
-    const sheets = saved ? JSON.parse(saved) : [];
-    return Array.isArray(sheets) && sheets.every((sheet) => sheet && typeof sheet.tabs === 'object') ? sheets : [];
+    const sheets = saved ? JSON.parse(saved) : null;
+    return Array.isArray(sheets) && sheets.every((sheet) => sheet && typeof sheet.tabs === 'object') ? sheets : null;
   } catch {
-    return [];
+    return null;
   }
 }
 

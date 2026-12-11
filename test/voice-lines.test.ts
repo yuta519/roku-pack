@@ -18,3 +18,10 @@ test('after Save, removes only the lines that were submitted', () => {
 test('each new line gets its own id', () => {
   expect(newLine('a').id).not.toBe(newLine('a').id);
 });
+
+test('a line changed only by spaces during Save was still submitted, so it is cleared', () => {
+  const a = newLine('bench 60');
+  const current = [{ ...a, text: '  bench 60 ' }];
+
+  expect(removeSubmittedLines(current, [a])).toEqual([]);
+});

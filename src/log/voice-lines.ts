@@ -10,8 +10,8 @@ export const joinLines = (lines: VoiceLine[]) =>
     .filter(Boolean)
     .join('\n');
 
-// Keeps lines added or edited while the save was running.
+// Keeps lines added or edited while the save was running. Compares the trimmed text, as that is what was saved.
 export function removeSubmittedLines(current: VoiceLine[], submitted: VoiceLine[]): VoiceLine[] {
-  const submittedText = new Map(submitted.map((line) => [line.id, line.text]));
-  return current.filter((line) => submittedText.get(line.id) !== line.text);
+  const submittedText = new Map(submitted.map((line) => [line.id, line.text.trim()]));
+  return current.filter((line) => submittedText.get(line.id) !== line.text.trim());
 }

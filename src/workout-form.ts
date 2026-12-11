@@ -39,23 +39,26 @@ export function readForm(exercises: FormExercise[]): FormResult {
   const sets: SetRow[] = [];
   const lines: string[] = [];
 
-  for (const exercise of exercises) {
+  for (const [cardIndex, exercise] of exercises.entries()) {
     const name = exercise.name.trim();
-    const filledSets = exercise.sets.filter((set) => !isBlankSet(set));
-    if (!name && filledSets.length === 0) continue;
-    if (!name) return { ok: false, error: 'Give each exercise a name.' };
-    if (filledSets.length === 0) return { ok: false, error: 'Each exercise needs at least one set with reps.' };
+    if (!name && exercise.sets.every(isBlankSet)) continue;
+    // Errors name the card and set as shown on screen, blank sets included.
+    const place = name || `Exercise ${cardIndex + 1}`;
+    if (!name) return { ok: false, error: `${place}: give it a name.` };
 
     const parts: string[] = [];
-    for (const [index, set] of filledSets.entries()) {
+    for (const [setIndex, set] of exercise.sets.entries()) {
+      if (isBlankSet(set)) continue;
       const reps = parseReps(set.reps);
-      if (reps === null) return { ok: false, error: 'Reps must be a whole number from 1 to 1000.' };
+      if (reps === null) return { ok: false, error: `${place}, set ${setIndex + 1}: reps must be a whole number from 1 to 1000.` };
       const kg = parseKg(set.kg);
-      if (kg === null) return { ok: false, error: 'Weight must be a number from 0 to 1000.' };
+      if (kg === null) return { ok: false, error: `${place}, set ${setIndex + 1}: weight must be from 0 to 1000 kg.` };
 
-      sets.push({ exercise: name, set: index + 1, reps, weight_kg: kg });
+      // Saved sets count from 1 without the blank ones.
+      sets.push({ exercise: name, set: parts.length + 1, reps, weight_kg: kg });
       parts.push(`${reps}×${kg}kg`);
     }
+    if (parts.length === 0) return { ok: false, error: `${place}: add at least one set with reps.` };
     lines.push(`${name}: ${parts.join(', ')}`);
   }
 

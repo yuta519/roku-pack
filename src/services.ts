@@ -7,10 +7,10 @@ import { DEMO_MODE } from './demo/demo-mode';
 import { withKeyPrefix } from './demo/demo-storage';
 import { createOutbox } from './outbox';
 import { AuthError, createSheetsClient, SheetMissingError } from './sheets-client';
+import { DEMO_KEY_PREFIX, SHEET_ID_KEY } from './storage-keys';
 
-const SHEET_ID_KEY = 'roku-pack.sheetId';
 
-const storage = DEMO_MODE ? withKeyPrefix(AsyncStorage, 'demo.') : AsyncStorage;
+const storage = DEMO_MODE ? withKeyPrefix(AsyncStorage, DEMO_KEY_PREFIX) : AsyncStorage;
 
 export const sheetsClient = createSheetsClient(getAccessToken, DEMO_MODE ? getDemoGoogle().fetch : undefined);
 export const outbox = createOutbox(storage, sheetsClient);
