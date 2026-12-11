@@ -2,7 +2,7 @@
 
 | Status | Last updated |
 |---|---|
-| Draft, waiting for review | 2026-12-10 |
+| Version 1 built; version 1.1 approved | 2026-12-11 |
 
 ## Problem
 
@@ -100,6 +100,66 @@ Only `auth` is web-specific. The native app later swaps it for native Google Sig
 ## Not in version 1
 
 Editing or deleting entries in the app, AI formatting, charts and stats, sharing between friends, native app builds, and any app store release.
+
+## Version 1.1: voice-first Log and a workout form
+
+A text box makes people feel they must type. Version 1.1 makes speaking the default, and adds a form for people who want exact sets.
+
+### Use-case details
+
+**Voice mode (default)**
+
+1. Log opens with a **"Voice | Form"** switch at the top, set to the mode used last time (Voice the first time), and a **"日本語 | EN"** switch, set to the phone's language the first time (`ja-JP` if the browser language starts with `ja`, else `en-US`). Both choices are remembered on the phone.
+2. If the browser has no speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`), Voice shows the text box from version 1 instead, with a short note: "Voice input isn't available here."
+3. The user taps a big **mic** button and speaks. It shows that it's listening; they tap again to stop. Recognition also stops on its own after a pause.
+4. Each recognised phrase is added as a new line in a list under the mic. Each tap adds another line.
+5. The user can tap a line to edit it, or remove it.
+6. **Save** puts all lines into one note (one line each, joined with newlines) and saves it as today. The list then clears.
+7. If recognition fails or mic permission is refused, a short message shows and the list is kept. The user can also type a line.
+
+**Form mode**
+
+8. One exercise card: a **name** box (free text) and a set list with **reps** and **kg** boxes.
+9. **"+ Set"** adds a set with the previous set's reps and kg filled in. **"+ Exercise"** adds another card. Sets and cards can be removed.
+10. **Save** needs at least one exercise with a name and one set with reps (a whole number > 0). Empty kg = 0 (bodyweight); kg may have decimals, ≥ 0.
+11. On Save, `workouts` gets one row with readable `raw_text` (e.g. `Bench press: 10×60kg, 8×60kg`, one exercise per line). A new `sets` tab gets one row per set. The form then clears.
+
+**Both modes**
+
+12. Saving, the outbox, offline, sync, no double saves and all error messages work as in version 1. Form entries wait in the outbox offline the same way.
+13. New sheets are created with both tabs. For sheets made before version 1.1, the app adds the `sets` tab (with its header) the first time a form entry is sent.
+14. History shows form entries as their readable text, like voice notes.
+
+### `sets` tab format
+
+Tab `sets`, one row per set, linked to `workouts` by `entry_id`:
+
+| Column | Example | Notes |
+|---|---|---|
+| `entry_id` | `3f2a…` | The `id` of the entry's `workouts` row. |
+| `exercise` | `Bench press` | As typed in the form. |
+| `set` | `1` | Counts from 1 for each exercise in the entry. |
+| `reps` | `10` | Whole number > 0. |
+| `weight_kg` | `60` | Number ≥ 0; 0 means bodyweight. |
+
+This is the tab the later AI step was meant to fill (see "Sheet format"). In version 1.1 only form entries write to it; voice notes still keep only their raw text.
+
+### Saving a form entry safely
+
+A form entry needs two appends (`sets`, then `workouts`) that Google does not make atomic. The `sets` rows go first and the `workouts` row last, so a `workouts` row means "this entry is fully saved". Before adding sets, the app skips them if that `entry_id` already has rows in `sets`. A retry after any failure therefore adds no sets twice and loses none.
+
+### Risks (version 1.1)
+
+| Risk | Plan |
+|---|---|
+| Speech recognition on iPhone may be missing or unreliable, especially in a home-screen app. | Check on a real iPhone. If it is missing, Voice falls back to the text box. |
+| Chrome sends speech audio to Google's servers for recognition, so voice needs a signal. | Offline, recognition fails with a message; the user can type a line, and saving still works offline. |
+| A form entry's two appends could half-finish. | `sets` first, `workouts` last, and skip sets already there (above). Covered by tests. |
+| The `sets` tab is added to old sheets with a fixed internal tab id, so the tab and its header appear in one step. | If a user's own tab already uses that id (very unlikely), sending form entries fails with "Could not sync, will retry." |
+
+### Not in version 1.1
+
+Exercise suggestions, rest or time fields, editing saved entries, and AI formatting of voice notes.
 
 ## Order of work
 

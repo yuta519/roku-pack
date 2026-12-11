@@ -228,3 +228,17 @@ All 16 points applied; see the reply in the session. Main behaviour changes: Sav
 ## Demo mode (2026-12-11)
 
 `npm run web:demo` sets `EXPO_PUBLIC_DEMO_MODE=true`. Sign-in gives a fake token; `services.ts` uses a fake Google kept in browser storage (`src/demo/`), under separate `demo.` storage keys so demo notes never reach a real sheet. The Log screen gets a demo panel (Expire sign-in, Delete sheet, Fail next send). The export and the deploy workflow do not set the flag.
+
+## Version 1.1 tasks (2026-12-11)
+
+Spec: "Version 1.1" in `docs/design.md`.
+
+- [x] **Sheet data:** `Entry` gets optional `sets` (`exercise, set, reps, weight_kg`). `sheets client` creates new sheets with `workouts` and `sets`; adds `ensureSetsTab` (adds the tab and header in one `batchUpdate` for old sheets), `readSetEntryIds` and `appendSets`. The fake Google supports several tabs. Tests first.
+- [x] **Outbox:** for a form entry, append `sets` first (skipped if the `entry_id` is already in `sets`), `workouts` last. Tests: lost reply after the sets append; failure between the two appends; a retry after each adds no sets twice and loses none.
+- [x] **Form logic** (`src/workout-form.ts`): empty card, "+ Set" copies the previous set, validation (reps whole > 0, kg ≥ 0 with decimals, empty kg = 0), readable `raw_text`, set rows numbered from 1 per exercise. Tests first.
+- [x] **Speech** (`src/speech.ts`, web only): is it available, start/stop, one phrase per tap, error kinds; default language from the browser (`ja` → `ja-JP`, else `en-US`, tested).
+- [x] **Log screen:** "Voice | Form" and "日本語 | EN" switches remembered on the phone; Voice: mic, editable line list, "+ Line", fallback text box; Form: cards, "+ Set", "+ Exercise", remove. Save, outbox and sync as before.
+- [x] **Demo mode:** fake sheet with a `sets` tab; "Fail next send" still fails the next send.
+- [x] **Checks:** `tsc`, `npm test`, `npm run export:web`, and both modes in `npm run web:demo` on a port other than 8081.
+
+Done 2026-12-11. Checked: `tsc` clean, Jest 89/89, export passes with no demo code, both modes driven in a separate headless browser against `npm run web:demo` (speech faked; a real mic needs a real phone).
