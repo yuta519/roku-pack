@@ -13,12 +13,20 @@ const reply = (status: number, body: unknown = {}): FakeResponse => ({
 
 type FakeGoogleOptions = {
   sheets?: FakeSheet[];
-  // Called after each change to the sheets, e.g. to save them.
+  // Gets the sheets as they will be after a change, before the change is made, e.g. to save them.
+  // If it throws, the change is not made.
   onChange?: (sheets: FakeSheet[]) => void;
   isOnline?: () => boolean;
+  // Tests set this to check which calls were made.
+  recordRequests?: boolean;
 };
 
-export function createFakeGoogle({ sheets = [], onChange = () => {}, isOnline = () => true }: FakeGoogleOptions = {}) {
+export function createFakeGoogle({
+  sheets = [],
+  onChange = () => {},
+  isOnline = () => true,
+  recordRequests = false,
+}: FakeGoogleOptions = {}) {
   const fake = {
     sheets,
     requests: [] as string[],
@@ -27,17 +35,13 @@ export function createFakeGoogle({ sheets = [], onChange = () => {}, isOnline = 
     appendsBeforeNetworkError: Infinity,
     // Store the next appended row, then fail as if the reply was lost.
     loseNextAppendResponse: false,
-    // The next call fails with a server error.
-    failNextCall: false,
+    // The next append fails with a server error.
+    failNextAppend: false,
     appendCount: 0,
     fetch: (async (input: string, init: { method?: string; body?: string } = {}) => {
       const method = init.method ?? 'GET';
-      fake.requests.push(`${method} ${input}`);
+      if (recordRequests) fake.requests.push(`${method} ${input}`);
       if (!isOnline()) throw new TypeError('Network request failed');
-      if (fake.failNextCall) {
-        fake.failNextCall = false;
-        return reply(500, { error: { message: 'Backend Error' } });
-      }
       if (fake.rejectTokens) return reply(401);
       return handle(method, new URL(input), init.body ? JSON.parse(init.body) : undefined);
     }) as unknown as typeof fetch,
@@ -68,8 +72,8 @@ export function createFakeGoogle({ sheets = [], onChange = () => {}, isOnline = 
         tab: tab.properties.title,
         rows: [header],
       };
+      onChange([...fake.sheets, sheet]);
       fake.sheets.push(sheet);
-      onChange(fake.sheets);
       return reply(200, { spreadsheetId: sheet.id });
     }
 
@@ -82,9 +86,14 @@ export function createFakeGoogle({ sheets = [], onChange = () => {}, isOnline = 
 
       if (method === 'POST' && append) {
         if (fake.appendCount >= fake.appendsBeforeNetworkError) throw new TypeError('Network request failed');
+        if (fake.failNextAppend) {
+          fake.failNextAppend = false;
+          return reply(500, { error: { message: 'Backend Error' } });
+        }
+        const rows = [...sheet.rows, ...body.values];
+        onChange(fake.sheets.map((s) => (s === sheet ? { ...s, rows } : s)));
+        sheet.rows = rows;
         fake.appendCount += 1;
-        sheet.rows.push(...body.values);
-        onChange(fake.sheets);
         if (fake.loseNextAppendResponse) {
           fake.loseNextAppendResponse = false;
           throw new TypeError('Network request failed');

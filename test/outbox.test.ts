@@ -17,7 +17,7 @@ const entry = (n: number) =>
   makeEntry(`set ${n}`, new Date(`2026-12-10T1${n}:00:00Z`), `id-${n}`);
 
 async function setup() {
-  const google = createFakeGoogle();
+  const google = createFakeGoogle({ recordRequests: true });
   const client = createSheetsClient(() => 'token', google.fetch);
   const sheetId = await client.createSheet();
   const storage = memoryStorage();

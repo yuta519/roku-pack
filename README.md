@@ -31,11 +31,11 @@ For local testing before you have a client ID. Demo mode uses a fake Google shee
 3. Save a few notes and open **History**. They are still there after a page reload.
 4. Offline: in DevTools > Network, choose **Offline**, then save. The note shows "waiting to sync". Go back online and it is sent.
 5. The demo panel on the Log screen:
-   - **Expire sign-in**: the next save shows **Sign in again**.
+   - **Expire sign-in**: the next save shows **Sign in again**. The first sign-in after this is refused once on purpose, as when Google turns down a new sign-in; tap **Sign in again** and it works.
    - **Delete sheet**: the next save shows "Sheet missing. Create a new one?"
-   - **Fail next send**: the next save shows "Could not sync, will retry."
+   - **Fail next send**: the next save shows "Could not sync, will retry." Reading the sheet (e.g. opening History) does not use it up.
 
-Demo mode is on only with `EXPO_PUBLIC_DEMO_MODE=true`, which only `npm run web:demo` sets. `npm run web`, the export and the deploy workflow do not set it.
+Demo mode is on only in a development build with `EXPO_PUBLIC_DEMO_MODE=true`, which only `npm run web:demo` sets. `npm run web`, the export and the deploy workflow do not set it.
 
 ## OAuth client ID
 

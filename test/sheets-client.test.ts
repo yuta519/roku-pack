@@ -5,7 +5,7 @@ import { createFakeGoogle } from '../src/demo/fake-google';
 const entry = makeEntry('bench 60 kilo 10 reps then 8', new Date('2026-12-11T00:42:05Z'), 'id-1');
 
 function setup() {
-  const google = createFakeGoogle();
+  const google = createFakeGoogle({ recordRequests: true });
   const client = createSheetsClient(() => 'token', google.fetch);
   return { google, client };
 }
@@ -50,7 +50,7 @@ test('reads no rows from a new sheet', async () => {
 });
 
 test('throws AuthError with no token, without calling Google', async () => {
-  const google = createFakeGoogle();
+  const google = createFakeGoogle({ recordRequests: true });
   const client = createSheetsClient(() => null, google.fetch);
 
   await expect(client.findOrCreateSheet()).rejects.toBeInstanceOf(AuthError);

@@ -21,7 +21,7 @@ beforeEach(async () => {
   jest.mocked(getAccessToken).mockReturnValue('token');
   jest.mocked(clearAccessToken).mockClear();
   jest.mocked(isOnline).mockReturnValue(true);
-  google = createFakeGoogle();
+  google = createFakeGoogle({ recordRequests: true });
   globalThis.fetch = google.fetch;
 });
 

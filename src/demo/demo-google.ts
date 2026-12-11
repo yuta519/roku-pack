@@ -1,25 +1,26 @@
 import { isOnline } from '../connectivity';
 import { createFakeGoogle, type FakeSheet } from './fake-google';
 
-const STORAGE_KEY = 'roku-pack.demo.sheets';
+const STORAGE_KEY = 'demo.roku-pack.sheets';
 
 type SyncStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
 // A fake Google kept in browser storage, so demo entries survive a reload.
-export function createDemoGoogle(storage: SyncStorage, isOnline: () => boolean) {
+export function createDemoGoogle(storage: SyncStorage, online: () => boolean) {
   const saved = storage.getItem(STORAGE_KEY);
   const sheets: FakeSheet[] = saved ? JSON.parse(saved) : [];
-  const save = () => storage.setItem(STORAGE_KEY, JSON.stringify(fake.sheets));
-  const fake = createFakeGoogle({ sheets, onChange: save, isOnline });
+  const save = (next: FakeSheet[]) => storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  const fake = createFakeGoogle({ sheets, onChange: save, isOnline: online });
 
   return {
     fetch: fake.fetch,
     deleteSheets() {
+      // Save first, so a failed save leaves the sheets as they were.
+      save(fake.sheets.map((sheet) => ({ ...sheet, trashed: true })));
       for (const sheet of fake.sheets) sheet.trashed = true;
-      save();
     },
-    failNextCall() {
-      fake.failNextCall = true;
+    failNextSend() {
+      fake.failNextAppend = true;
     },
   };
 }

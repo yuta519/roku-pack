@@ -16,7 +16,7 @@ const ACTIONS = [
     },
   },
   { label: 'Delete sheet', note: 'Sheet deleted. The next save shows "Sheet missing".', run: () => getDemoGoogle().deleteSheets() },
-  { label: 'Fail next send', note: 'The next call to Google will fail.', run: () => getDemoGoogle().failNextCall() },
+  { label: 'Fail next send', note: 'The next send will fail.', run: () => getDemoGoogle().failNextSend() },
 ];
 
 export function DemoPanel() {

@@ -1,18 +1,32 @@
 import { createDemoGoogle } from '../src/demo/demo-google';
 import { makeEntry } from '../src/entry';
+import { createOutbox } from '../src/outbox';
 import { createSheetsClient, GoogleApiError, SheetMissingError } from '../src/sheets-client';
 
 const entry = makeEntry('squat 80 5x5', new Date('2026-12-11T00:42:05Z'), 'id-1');
 
 function setup() {
   const data = new Map<string, string>();
-  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) };
+  let storageFull = false;
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (storageFull) throw new Error('QuotaExceededError');
+      data.set(key, value);
+    },
+  };
   let online = true;
   const open = () => {
     const google = createDemoGoogle(storage, () => online);
     return { google, client: createSheetsClient(() => 'demo-token', google.fetch) };
   };
-  return { open, goOffline: () => (online = false), goOnline: () => (online = true) };
+  return {
+    open,
+    data,
+    goOffline: () => (online = false),
+    goOnline: () => (online = true),
+    setStorageFull: (full: boolean) => (storageFull = full),
+  };
 }
 
 test('keeps the sheet and its rows across a reload', async () => {
@@ -51,14 +65,65 @@ test('a deleted sheet is reported missing, also after a reload', async () => {
   await expect(open().client.assertSheetExists(sheetId)).rejects.toBeInstanceOf(SheetMissingError);
 });
 
-test('fail next send makes only the next call fail with a Google error', async () => {
+test('fail next send makes only the next send fail, not reads before it', async () => {
   const { open } = setup();
   const { google, client } = open();
   const sheetId = await client.createSheet();
 
-  google.failNextCall();
+  google.failNextSend();
+  // Opening History reads the sheet; that must not use up the failure.
+  await client.readEntries(sheetId);
+  await client.assertSheetExists(sheetId);
 
   await expect(client.appendEntry(sheetId, entry)).rejects.toBeInstanceOf(GoogleApiError);
   await client.appendEntry(sheetId, entry);
   expect(await client.readIds(sheetId)).toEqual(new Set(['id-1']));
+});
+
+test('does not lose a note when saving the demo sheet fails', async () => {
+  const { open, setStorageFull } = setup();
+  const { client } = open();
+  const sheetId = await client.createSheet();
+  const outboxData = new Map<string, string>();
+  const outbox = createOutbox(
+    {
+      getItem: async (key) => outboxData.get(key) ?? null,
+      setItem: async (key, value) => {
+        outboxData.set(key, value);
+      },
+    },
+    client,
+  );
+  await outbox.add(entry);
+
+  setStorageFull(true);
+  await expect(outbox.send(sheetId)).rejects.toThrow('QuotaExceededError');
+  expect(await client.readIds(sheetId)).toEqual(new Set());
+  expect(await outbox.list()).toEqual([entry]);
+
+  setStorageFull(false);
+  await outbox.send(sheetId);
+  expect(await outbox.list()).toEqual([]);
+  expect(await open().client.readEntries(sheetId)).toEqual([entry]);
+});
+
+test('a failed save does not create or delete a sheet', async () => {
+  const { open, setStorageFull } = setup();
+  const { google, client } = open();
+  const sheetId = await client.createSheet();
+
+  setStorageFull(true);
+  await expect(client.createSheet()).rejects.toThrow('QuotaExceededError');
+  expect(() => google.deleteSheets()).toThrow('QuotaExceededError');
+  setStorageFull(false);
+
+  expect(await client.findOrCreateSheet()).toBe(sheetId);
+  await client.assertSheetExists(sheetId);
+});
+
+test('keeps the demo sheets under the demo.roku-pack key', async () => {
+  const { open, data } = setup();
+  await open().client.createSheet();
+
+  expect([...data.keys()]).toEqual(['demo.roku-pack.sheets']);
 });
