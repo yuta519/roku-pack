@@ -16,7 +16,10 @@ const STORAGE_KEY = 'roku-pack.outbox';
 
 export function createOutbox(
   storage: KeyValueStorage,
-  client: Pick<SheetsClient, 'assertSheetExists' | 'readIds' | 'appendEntry'>,
+  client: Pick<
+    SheetsClient,
+    'assertSheetExists' | 'readIds' | 'appendEntry' | 'ensureSetsTab' | 'readSetEntryIds' | 'appendSets'
+  >,
 ): Outbox {
   // Runs storage changes one at a time so an add and a removal never overwrite each other.
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -40,11 +43,26 @@ export function createOutbox(
     await client.assertSheetExists(sheetId);
     // An entry already in the sheet was sent before, but its reply was lost.
     const idsInSheet = await client.readIds(sheetId);
+    // Read only once a form entry needs it.
+    let idsWithSets: Set<string> | null = null;
+
+    // A form entry's sets go first and its workouts row last, so the workouts row means "fully saved".
+    // Sets already there (from a send whose workouts append failed) are not added again.
+    async function sendSets(entry: Entry) {
+      if (!idsWithSets) {
+        await client.ensureSetsTab(sheetId);
+        idsWithSets = await client.readSetEntryIds(sheetId);
+      }
+      if (idsWithSets.has(entry.id)) return;
+      await client.appendSets(sheetId, entry.id, entry.sets!);
+      idsWithSets.add(entry.id);
+    }
 
     // Loop again for entries added while sending.
     while (entries.length > 0) {
       for (const entry of entries) {
         if (!idsInSheet.has(entry.id)) {
+          if (entry.sets?.length) await sendSets(entry);
           await client.appendEntry(sheetId, entry);
           idsInSheet.add(entry.id);
         }

@@ -1,0 +1,55 @@
+import { addSet, emptyExercise, readForm, type FormExercise } from '../src/workout-form';
+
+const exercise = (name: string, ...sets: [string, string][]): FormExercise => ({
+  name,
+  sets: sets.map(([reps, kg]) => ({ reps, kg })),
+});
+
+test('a new card has an empty name and one empty set', () => {
+  expect(emptyExercise()).toEqual({ name: '', sets: [{ reps: '', kg: '' }] });
+});
+
+test('+ Set copies the previous set', () => {
+  expect(addSet(exercise('Bench press', ['10', '60']))).toEqual(exercise('Bench press', ['10', '60'], ['10', '60']));
+});
+
+test('makes readable text, one exercise per line, and one set row per set numbered from 1', () => {
+  const result = readForm([exercise('Bench press', ['10', '60'], ['8', '60']), exercise('Squat', ['5', '102.5'])]);
+
+  expect(result).toEqual({
+    ok: true,
+    rawText: 'Bench press: 10×60kg, 8×60kg\nSquat: 5×102.5kg',
+    sets: [
+      { exercise: 'Bench press', set: 1, reps: 10, weight_kg: 60 },
+      { exercise: 'Bench press', set: 2, reps: 8, weight_kg: 60 },
+      { exercise: 'Squat', set: 1, reps: 5, weight_kg: 102.5 },
+    ],
+  });
+});
+
+test('empty kg means bodyweight (0); a comma works as the decimal mark', () => {
+  const result = readForm([exercise('Pull-up', ['12', '']), exercise('Dip', ['8', '2,5'])]);
+
+  expect(result.ok && result.sets.map((s) => s.weight_kg)).toEqual([0, 2.5]);
+  expect(result.ok && result.rawText).toBe('Pull-up: 12×0kg\nDip: 8×2.5kg');
+});
+
+test('skips empty sets and empty cards, and trims names', () => {
+  const result = readForm([exercise('  Row  ', ['10', '40'], ['', '']), emptyExercise()]);
+
+  expect(result.ok && result.rawText).toBe('Row: 10×40kg');
+  expect(result.ok && result.sets).toHaveLength(1);
+});
+
+test.each([
+  [[emptyExercise()], 'Add an exercise name and at least one set with reps.'],
+  [[exercise('', ['10', '60'])], 'Give each exercise a name.'],
+  [[exercise('Bench press', ['', ''])], 'Each exercise needs at least one set with reps.'],
+  [[exercise('Bench press', ['', '60'])], 'Reps must be a whole number above 0.'],
+  [[exercise('Bench press', ['0', '60'])], 'Reps must be a whole number above 0.'],
+  [[exercise('Bench press', ['8.5', '60'])], 'Reps must be a whole number above 0.'],
+  [[exercise('Bench press', ['8', '-5'])], 'Weight must be a number, 0 or more.'],
+  [[exercise('Bench press', ['8', 'heavy'])], 'Weight must be a number, 0 or more.'],
+])('rejects %j with a message', (exercises, error) => {
+  expect(readForm(exercises)).toEqual({ ok: false, error });
+});

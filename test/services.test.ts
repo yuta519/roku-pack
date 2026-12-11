@@ -57,7 +57,7 @@ describe('syncOutbox', () => {
     await sheetWithOneWaitingEntry();
 
     expect(await syncOutbox()).toBe('done');
-    expect(google.sheets[0].rows.slice(1).map((r) => r[0])).toEqual(['id-1']);
+    expect(google.sheets[0].tabs.workouts.slice(1).map((r) => r[0])).toEqual(['id-1']);
     expect(await outbox.list()).toEqual([]);
   });
 

@@ -1,10 +1,15 @@
 import { randomUUID } from 'expo-crypto';
 
+// One row of the `sets` tab, without its entry_id.
+export type SetRow = { exercise: string; set: number; reps: number; weight_kg: number };
+
 export type Entry = {
   id: string;
   date: string;
   raw_text: string;
   created_at: string;
+  // Only entries saved from the form.
+  sets?: SetRow[];
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');

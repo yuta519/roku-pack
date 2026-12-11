@@ -127,3 +127,16 @@ test('keeps the demo sheets under the demo.roku-pack key', async () => {
 
   expect([...data.keys()]).toEqual(['demo.roku-pack.sheets']);
 });
+
+test('the demo sheet has a sets tab, keeps form sets across a reload, and Fail next send fails a form send', async () => {
+  const { open } = setup();
+  const first = open();
+  const sheetId = await first.client.findOrCreateSheet();
+  const sets = [{ exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }];
+
+  first.google.failNextSend();
+  await expect(first.client.appendSets(sheetId, 'form-1', sets)).rejects.toBeInstanceOf(GoogleApiError);
+  await first.client.appendSets(sheetId, 'form-1', sets);
+
+  expect(await open().client.readSetEntryIds(sheetId)).toEqual(new Set(['form-1']));
+});

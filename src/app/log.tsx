@@ -1,20 +1,32 @@
 import { Link, router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text } from 'react-native';
 
 import { getAccessToken, requestAccessToken, signInErrorMessage } from '../auth';
 import { isOnline, onOnline } from '../connectivity';
 import { DemoPanel } from '../demo/DemoPanel';
 import { DEMO_MODE } from '../demo/demo-mode';
 import { makeEntry } from '../entry';
+import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../log-preferences';
+import type { NoteToSave } from '../log/save-note';
+import { Segmented } from '../log/Segmented';
+import { VoiceInput } from '../log/VoiceInput';
+import { WorkoutForm } from '../log/WorkoutForm';
 import { describeError, getSheetId, outbox, replaceMissingSheet, syncOutbox, type SyncResult } from '../services';
+import { isSpeechAvailable, type SpeechLanguage } from '../speech';
 import { styles } from '../styles';
 
-// Well under the Sheets limit of 50,000 characters per cell; a longer note would block the queue.
-const MAX_NOTE_LENGTH = 5000;
+const MODES: { value: LogMode; label: string }[] = [
+  { value: 'voice', label: 'Voice' },
+  { value: 'form', label: 'Form' },
+];
+const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
+  { value: 'ja-JP', label: '日本語' },
+  { value: 'en-US', label: 'EN' },
+];
 
 export default function LogScreen() {
-  const [text, setText] = useState('');
+  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage } | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [waitingCount, setWaitingCount] = useState(0);
   const [result, setResult] = useState<SyncResult>('done');
@@ -30,6 +42,7 @@ export default function LogScreen() {
   }, []);
 
   useEffect(() => {
+    loadLogPreferences().then(setPreferences);
     getSheetId().then((id) => (id ? sync() : router.replace('/')));
     const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
     const stopOnline = onOnline(sync);
@@ -39,9 +52,9 @@ export default function LogScreen() {
     };
   }, [sync]);
 
-  function onSave() {
-    // trim() only to skip a blank note; raw_text keeps exactly what was typed.
-    if (!text.trim() || saving.current) return;
+  // Called straight from a Save tap. Resolves true once the note is stored on the phone.
+  function saveNote(note: NoteToSave): Promise<boolean> {
+    if (saving.current) return Promise.resolve(false);
     saving.current = true;
     setSignInMessage(null);
     // Ask Google now, inside the tap, so the popup is allowed. Offline, the entry just waits.
@@ -49,22 +62,31 @@ export default function LogScreen() {
       getAccessToken() || !isOnline()
         ? Promise.resolve()
         : requestAccessToken().catch((e) => setSignInMessage(signInErrorMessage(e)));
-    (async () => {
+    return (async () => {
       try {
-        await outbox.add(makeEntry(text));
+        await outbox.add({ ...makeEntry(note.rawText), ...(note.sets && { sets: note.sets }) });
       } catch {
         setSaveMessage('Could not save on this phone. Please try again.');
-        return;
+        return false;
       } finally {
         saving.current = false;
       }
-      // Keep anything typed while saving.
-      setText((current) => (current === text ? '' : current));
       setSaveMessage('Saved');
       setWaitingCount((await outbox.list()).length);
-      await tokenReady;
-      await sync();
+      tokenReady.then(sync);
+      return true;
     })();
+  }
+
+  function changeMode(mode: LogMode) {
+    setPreferences((current) => current && { ...current, mode });
+    setSaveMessage(null);
+    saveLogMode(mode);
+  }
+
+  function changeLanguage(language: SpeechLanguage) {
+    setPreferences((current) => current && { ...current, language });
+    saveSpeechLanguage(language);
   }
 
   function onSignInAgain() {
@@ -86,23 +108,23 @@ export default function LogScreen() {
       });
   }
 
+  const clearSaveMessage = () => setSaveMessage(null);
+
   return (
-    <View style={styles.screen}>
-      <TextInput
-        style={styles.textBox}
-        multiline
-        autoFocus
-        maxLength={MAX_NOTE_LENGTH}
-        placeholder="e.g. bench 60 kilo 10 reps then 8"
-        value={text}
-        onChangeText={(value) => {
-          setText(value);
-          setSaveMessage(null);
-        }}
-      />
-      <Pressable style={styles.button} onPress={onSave}>
-        <Text style={styles.buttonText}>Save</Text>
-      </Pressable>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      {preferences && (
+        <>
+          <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
+          {preferences.mode === 'voice' && isSpeechAvailable() && (
+            <Segmented options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />
+          )}
+          {preferences.mode === 'voice' ? (
+            <VoiceInput language={preferences.language} onSave={saveNote} onEdit={clearSaveMessage} />
+          ) : (
+            <WorkoutForm onSave={saveNote} onEdit={clearSaveMessage} />
+          )}
+        </>
+      )}
       {saveMessage && <Text style={styles.note}>{saveMessage}</Text>}
       {waitingCount > 0 && <Text style={styles.note}>{waitingCount} waiting to sync</Text>}
       {result === 'failed' && <Text style={styles.warning}>Could not sync, will retry.</Text>}
@@ -130,6 +152,6 @@ export default function LogScreen() {
       <Link href="/history" style={styles.link}>
         History
       </Link>
-    </View>
+    </ScrollView>
   );
 }

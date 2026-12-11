@@ -1,8 +1,12 @@
-import type { Entry } from './entry';
+import type { Entry, SetRow } from './entry';
 
 export const SHEET_NAME = 'Roku Pack Workout Log';
 export const TAB_NAME = 'workouts';
 const HEADER = ['id', 'date', 'raw_text', 'created_at'];
+const SETS_TAB_NAME = 'sets';
+const SETS_HEADER = ['entry_id', 'exercise', 'set', 'reps', 'weight_kg'];
+// Fixed internal id for the sets tab added to old sheets, so the tab and its header appear in one request.
+const SETS_TAB_ID = 7_000_001;
 
 const DRIVE_FILES = 'https://www.googleapis.com/drive/v3/files';
 const SPREADSHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -25,10 +29,17 @@ export type SheetsClient = {
   readIds(sheetId: string): Promise<Set<string>>;
   readEntries(sheetId: string): Promise<Entry[]>;
   appendEntry(sheetId: string, entry: Entry): Promise<void>;
+  ensureSetsTab(sheetId: string): Promise<void>;
+  readSetEntryIds(sheetId: string): Promise<Set<string>>;
+  appendSets(sheetId: string, entryId: string, sets: SetRow[]): Promise<void>;
 };
 
-const valuesUrl = (sheetId: string, range: string) =>
-  `${SPREADSHEETS}/${sheetId}/values/${encodeURIComponent(`${TAB_NAME}!${range}`)}`;
+const valuesUrl = (sheetId: string, range: string, tab = TAB_NAME) =>
+  `${SPREADSHEETS}/${sheetId}/values/${encodeURIComponent(`${tab}!${range}`)}`;
+
+const headerRow = (header: string[]) => ({ values: header.map((h) => ({ userEnteredValue: { stringValue: h } })) });
+
+const appendQuery = ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
 
 export function createSheetsClient(
   getToken: () => string | null,
@@ -57,12 +68,14 @@ export function createSheetsClient(
   }
 
   async function createSheet(): Promise<string> {
-    const headerRow = { values: HEADER.map((h) => ({ userEnteredValue: { stringValue: h } })) };
     const data = await call(SPREADSHEETS, {
       method: 'POST',
       body: JSON.stringify({
         properties: { title: SHEET_NAME },
-        sheets: [{ properties: { title: TAB_NAME }, data: [{ rowData: [headerRow] }] }],
+        sheets: [
+          { properties: { title: TAB_NAME }, data: [{ rowData: [headerRow(HEADER)] }] },
+          { properties: { title: SETS_TAB_NAME }, data: [{ rowData: [headerRow(SETS_HEADER)] }] },
+        ],
       }),
     });
     return data.spreadsheetId;
@@ -99,10 +112,51 @@ export function createSheetsClient(
     async appendEntry(sheetId, entry) {
       // RAW stores the text as typed; Google does not turn "=5x5" into a formula.
       await call(
-        `${valuesUrl(sheetId, 'A:D')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        `${valuesUrl(sheetId, 'A:D')}${appendQuery}`,
         {
           method: 'POST',
           body: JSON.stringify({ values: [[entry.id, entry.date, entry.raw_text, entry.created_at]] }),
+        },
+        true,
+      );
+    },
+
+    async ensureSetsTab(sheetId) {
+      const data = await call(`${SPREADSHEETS}/${sheetId}?fields=sheets.properties.title`, {}, true);
+      if (data.sheets.some((tab: { properties: { title: string } }) => tab.properties.title === SETS_TAB_NAME)) return;
+      // Sheets made before version 1.1 have no sets tab.
+      await call(
+        `${SPREADSHEETS}/${sheetId}:batchUpdate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: [
+              { addSheet: { properties: { title: SETS_TAB_NAME, sheetId: SETS_TAB_ID } } },
+              {
+                updateCells: {
+                  start: { sheetId: SETS_TAB_ID, rowIndex: 0, columnIndex: 0 },
+                  rows: [headerRow(SETS_HEADER)],
+                  fields: 'userEnteredValue',
+                },
+              },
+            ],
+          }),
+        },
+        true,
+      );
+    },
+
+    async readSetEntryIds(sheetId) {
+      const data = await call(valuesUrl(sheetId, 'A2:A', SETS_TAB_NAME), {}, true);
+      return new Set<string>((data.values ?? []).map((row: string[]) => row[0]));
+    },
+
+    async appendSets(sheetId, entryId, sets) {
+      await call(
+        `${valuesUrl(sheetId, 'A:E', SETS_TAB_NAME)}${appendQuery}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ values: sets.map((s) => [entryId, s.exercise, s.set, s.reps, s.weight_kg]) }),
         },
         true,
       );

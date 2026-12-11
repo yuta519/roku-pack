@@ -1,6 +1,7 @@
 // Fake of the Drive and Sheets endpoints the app calls. Used by the tests and by demo mode.
 
-export type FakeSheet = { id: string; name: string; trashed: boolean; tab: string; rows: string[][] };
+// Rows of each tab by tab title; the first row is the header.
+export type FakeSheet = { id: string; name: string; trashed: boolean; tabs: Record<string, string[][]> };
 
 type FakeResponse = { ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> };
 
@@ -10,6 +11,9 @@ const reply = (status: number, body: unknown = {}): FakeResponse => ({
   json: async () => body,
   text: async () => JSON.stringify(body),
 });
+
+const headerOf = (rowData: any): string[] =>
+  rowData?.[0]?.values?.map((v: any) => v.userEnteredValue.stringValue) ?? [];
 
 type FakeGoogleOptions = {
   sheets?: FakeSheet[];
@@ -33,7 +37,7 @@ export function createFakeGoogle({
     rejectTokens: false,
     // After this many appends, the next fetch fails like an offline phone.
     appendsBeforeNetworkError: Infinity,
-    // Store the next appended row, then fail as if the reply was lost.
+    // Store the next appended rows, then fail as if the reply was lost.
     loseNextAppendResponse: false,
     // The next append fails with a server error.
     failNextAppend: false,
@@ -46,6 +50,12 @@ export function createFakeGoogle({
       return handle(method, new URL(input), init.body ? JSON.parse(init.body) : undefined);
     }) as unknown as typeof fetch,
   };
+
+  // Saves first, then changes the sheet in memory.
+  function changeTabs(sheet: FakeSheet, tabs: Record<string, string[][]>) {
+    onChange(fake.sheets.map((s) => (s === sheet ? { ...s, tabs } : s)));
+    sheet.tabs = tabs;
+  }
 
   function handle(method: string, url: URL, body: any): FakeResponse {
     const path = decodeURIComponent(url.pathname);
@@ -63,18 +73,27 @@ export function createFakeGoogle({
     }
 
     if (method === 'POST' && path === '/v4/spreadsheets') {
-      const tab = body.sheets[0];
-      const header = tab.data[0].rowData[0].values.map((v: any) => v.userEnteredValue.stringValue);
-      const sheet: FakeSheet = {
-        id: `sheet-${fake.sheets.length + 1}`,
-        name: body.properties.title,
-        trashed: false,
-        tab: tab.properties.title,
-        rows: [header],
-      };
+      const tabs: Record<string, string[][]> = {};
+      for (const tab of body.sheets) tabs[tab.properties.title] = [headerOf(tab.data?.[0]?.rowData)];
+      const sheet: FakeSheet = { id: `sheet-${fake.sheets.length + 1}`, name: body.properties.title, trashed: false, tabs };
       onChange([...fake.sheets, sheet]);
       fake.sheets.push(sheet);
       return reply(200, { spreadsheetId: sheet.id });
+    }
+
+    const spreadsheet = /^\/v4\/spreadsheets\/([^/]+?)(:batchUpdate)?$/.exec(path);
+    if (spreadsheet) {
+      const sheet = fake.sheets.find((s) => s.id === spreadsheet[1]);
+      if (!sheet) return reply(404);
+      if (!spreadsheet[2]) {
+        return reply(200, { sheets: Object.keys(sheet.tabs).map((title) => ({ properties: { title } })) });
+      }
+      // Only what the app sends: addSheet, then updateCells writing its header.
+      const [add, update] = body.requests;
+      const title = add.addSheet.properties.title;
+      if (sheet.tabs[title]) return reply(400, { error: { message: `A sheet named "${title}" already exists.` } });
+      changeTabs(sheet, { ...sheet.tabs, [title]: [headerOf(update?.updateCells?.rows)] });
+      return reply(200, {});
     }
 
     const values = /^\/v4\/spreadsheets\/([^/]+)\/values\/([^!]+)!([A-Z0-9:]+?)(:append)?$/.exec(path);
@@ -82,7 +101,8 @@ export function createFakeGoogle({
       const [, id, tab, range, append] = values;
       const sheet = fake.sheets.find((s) => s.id === id);
       if (!sheet) return reply(404);
-      if (sheet.tab !== tab) return reply(400);
+      const rows = sheet.tabs[tab];
+      if (!rows) return reply(400, { error: { message: `Unable to parse range: ${tab}!${range}` } });
 
       if (method === 'POST' && append) {
         if (fake.appendCount >= fake.appendsBeforeNetworkError) throw new TypeError('Network request failed');
@@ -90,9 +110,9 @@ export function createFakeGoogle({
           fake.failNextAppend = false;
           return reply(500, { error: { message: 'Backend Error' } });
         }
-        const rows = [...sheet.rows, ...body.values];
-        onChange(fake.sheets.map((s) => (s === sheet ? { ...s, rows } : s)));
-        sheet.rows = rows;
+        // Kept as text, as values.get returns cells by default.
+        const added = body.values.map((row: unknown[]) => row.map(String));
+        changeTabs(sheet, { ...sheet.tabs, [tab]: [...rows, ...added] });
         fake.appendCount += 1;
         if (fake.loseNextAppendResponse) {
           fake.loseNextAppendResponse = false;
@@ -101,7 +121,7 @@ export function createFakeGoogle({
         return reply(200, {});
       }
 
-      const data = sheet.rows.slice(1).map((row) => (range.endsWith(':A') ? row.slice(0, 1) : row));
+      const data = rows.slice(1).map((row) => (range.endsWith(':A') ? row.slice(0, 1) : row));
       // Like Google, leave out `values` when there are no rows.
       return reply(200, data.length ? { values: data } : {});
     }

@@ -29,6 +29,7 @@ For local testing before you have a client ID. Demo mode uses a fake Google shee
 1. `nvm use`, then `npm run web:demo`. Every screen shows a **Demo mode** label.
 2. Tap **Sign in with Google**. No Google window opens; a fake sheet is connected.
 3. Save a few notes and open **History**. They are still there after a page reload.
+   - Log has **Voice | Form**. Voice needs a browser with speech recognition, e.g. desktop Chrome (it asks for the microphone); elsewhere it shows a text box. Form entries also fill the fake sheet's `sets` tab.
 4. Offline: in DevTools > Network, choose **Offline**, then save. The note shows "waiting to sync". Go back online and it is sent.
 5. The demo panel on the Log screen:
    - **Expire sign-in**: the next save shows **Sign in again**. The first sign-in after this is refused once on purpose, as when Google turns down a new sign-in; tap **Sign in again** and it works.
