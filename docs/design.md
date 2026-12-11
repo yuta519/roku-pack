@@ -121,7 +121,7 @@ A text box makes people feel they must type. Version 1.1 makes speaking the defa
 
 8. One exercise card: a **name** box (free text) and a set list with **reps** and **kg** boxes.
 9. **"+ Set"** adds a set with the previous set's reps and kg filled in. **"+ Exercise"** adds another card. Sets and cards can be removed.
-10. **Save** needs at least one exercise with a name and one set with reps (a whole number > 0). Empty kg = 0 (bodyweight); kg may have decimals, ≥ 0.
+10. **Save** needs at least one exercise with a name and one set with reps (a whole number from 1 to 1000). Empty kg = 0 (bodyweight); kg may have decimals, from 0 to 1000. A whole note over 5,000 characters is refused with "Too long to save. Please shorten it." and the draft is kept.
 11. On Save, `workouts` gets one row with readable `raw_text` (e.g. `Bench press: 10×60kg, 8×60kg`, one exercise per line). A new `sets` tab gets one row per set. The form then clears.
 
 **Both modes**
@@ -138,9 +138,9 @@ Tab `sets`, one row per set, linked to `workouts` by `entry_id`:
 |---|---|---|
 | `entry_id` | `3f2a…` | The `id` of the entry's `workouts` row. |
 | `exercise` | `Bench press` | As typed in the form. |
-| `set` | `1` | Counts from 1 for each exercise in the entry. |
-| `reps` | `10` | Whole number > 0. |
-| `weight_kg` | `60` | Number ≥ 0; 0 means bodyweight. |
+| `set` | `1` | Counts from 1 on each exercise card in the entry. Two cards with the same name each start at 1. |
+| `reps` | `10` | Whole number from 1 to 1000. |
+| `weight_kg` | `60` | Number from 0 to 1000; 0 means bodyweight. |
 
 This is the tab the later AI step was meant to fill (see "Sheet format"). In version 1.1 only form entries write to it; voice notes still keep only their raw text.
 

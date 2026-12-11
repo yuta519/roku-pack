@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { isSpeechAvailable, listenOnce, type SpeechError, type SpeechLanguage } from '../speech';
+import { isSpeechAvailable, listenOnce, type SpeechLanguage } from '../speech';
 import { styles } from '../styles';
-import type { SaveNote } from './save-note';
-import { MAX_NOTE_LENGTH, TextNoteInput } from './TextNoteInput';
+import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
+import { speechErrorMessage } from './speech-messages';
+import { TextNoteInput } from './TextNoteInput';
+import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voice-lines';
 
-const ERROR_MESSAGES: Record<SpeechError, string> = {
-  denied: 'Microphone access is blocked. Allow it in the browser settings, or type a line.',
-  noSpeech: "Didn't catch that. Tap the mic and try again.",
-  failed: 'Voice input stopped. Try again, or type a line.',
-};
-
-export function VoiceInput({ language, onSave, onEdit }: { language: SpeechLanguage; onSave: SaveNote; onEdit(): void }) {
-  const [lines, setLines] = useState<string[]>([]);
+export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; onSave: SaveNote; onEdit(): void }) {
+  const { language, visible, onSave, onEdit } = props;
+  const [lines, setLines] = useState<VoiceLine[]>([]);
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const stopListening = useRef<(() => void) | null>(null);
 
-  // Stop the mic when the language changes or the screen closes.
-  useEffect(() => () => stopListening.current?.(), [language]);
+  // Stop the mic when the language changes, Form is shown, or the screen closes.
+  useEffect(() => () => stopListening.current?.(), [language, visible]);
 
   if (!isSpeechAvailable()) {
     return (
@@ -30,8 +27,8 @@ export function VoiceInput({ language, onSave, onEdit }: { language: SpeechLangu
     );
   }
 
-  function changeLines(next: string[]) {
-    setLines(next);
+  function changeLines(change: (current: VoiceLine[]) => VoiceLine[]) {
+    setLines(change);
     onEdit();
   }
 
@@ -43,11 +40,8 @@ export function VoiceInput({ language, onSave, onEdit }: { language: SpeechLangu
     setMessage(null);
     setListening(true);
     stopListening.current = listenOnce(language, {
-      onPhrase: (text) => {
-        setLines((current) => [...current, text]);
-        onEdit();
-      },
-      onError: (error) => setMessage(ERROR_MESSAGES[error]),
+      onPhrase: (text) => changeLines((current) => [...current, newLine(text)]),
+      onError: (error) => setMessage(speechErrorMessage(error)),
       onEnd: () => {
         stopListening.current = null;
         setListening(false);
@@ -56,11 +50,12 @@ export function VoiceInput({ language, onSave, onEdit }: { language: SpeechLangu
   }
 
   async function save() {
-    const saved = lines;
-    const rawText = saved.map((line) => line.trim()).filter(Boolean).join('\n');
+    // A phrase still arriving goes into a new line, not into this note.
+    stopListening.current?.();
+    const submitted = lines;
+    const rawText = joinLines(submitted);
     if (!rawText) return;
-    // Keep the list if it changed while saving.
-    if (await onSave({ rawText })) setLines((current) => (current === saved ? [] : current));
+    if (await onSave({ rawText })) setLines((current) => removeSubmittedLines(current, submitted));
   }
 
   return (
@@ -73,23 +68,27 @@ export function VoiceInput({ language, onSave, onEdit }: { language: SpeechLangu
         <Text style={styles.micText}>{listening ? 'Listening… tap to stop' : 'Tap to speak'}</Text>
       </Pressable>
       {message && <Text style={styles.warning}>{message}</Text>}
-      {lines.map((line, index) => (
-        <View key={index} style={styles.lineRow}>
+      {lines.map((line) => (
+        <View key={line.id} style={styles.lineRow}>
           <TextInput
             style={styles.lineInput}
             multiline
             maxLength={MAX_NOTE_LENGTH}
-            value={line}
+            value={line.text}
             placeholder="Type a line"
-            autoFocus={line === ''}
-            onChangeText={(value) => changeLines(lines.map((l, i) => (i === index ? value : l)))}
+            autoFocus={line.text === ''}
+            onChangeText={(text) => changeLines((current) => current.map((l) => (l.id === line.id ? { ...l, text } : l)))}
           />
-          <Pressable accessibilityLabel="Remove line" style={styles.removeButton} onPress={() => changeLines(lines.filter((_, i) => i !== index))}>
+          <Pressable
+            accessibilityLabel="Remove line"
+            style={styles.removeButton}
+            onPress={() => changeLines((current) => current.filter((l) => l.id !== line.id))}
+          >
             <Text style={styles.removeText}>×</Text>
           </Pressable>
         </View>
       ))}
-      <Pressable style={styles.smallButton} onPress={() => changeLines([...lines, ''])}>
+      <Pressable style={styles.smallButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
         <Text style={styles.smallButtonText}>+ Type a line</Text>
       </Pressable>
       <Pressable style={styles.button} onPress={save}>

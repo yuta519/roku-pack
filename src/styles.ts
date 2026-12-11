@@ -4,6 +4,8 @@ export const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 12, backgroundColor: '#fff' },
   scroll: { flex: 1, backgroundColor: '#fff' },
   scrollContent: { flexGrow: 1, padding: 16, gap: 12 },
+  modeContent: { gap: 12 },
+  hidden: { display: 'none' },
   center: { justifyContent: 'center', alignItems: 'center' },
   button: { backgroundColor: '#1a73e8', borderRadius: 8, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
   buttonDisabled: { opacity: 0.5 },

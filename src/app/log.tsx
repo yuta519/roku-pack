@@ -1,6 +1,6 @@
 import { Link, router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, Text } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { getAccessToken, requestAccessToken, signInErrorMessage } from '../auth';
 import { isOnline, onOnline } from '../connectivity';
@@ -8,7 +8,7 @@ import { DemoPanel } from '../demo/DemoPanel';
 import { DEMO_MODE } from '../demo/demo-mode';
 import { makeEntry } from '../entry';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../log-preferences';
-import type { NoteToSave } from '../log/save-note';
+import { noteLengthError, type NoteToSave } from '../log/save-note';
 import { Segmented } from '../log/Segmented';
 import { VoiceInput } from '../log/VoiceInput';
 import { WorkoutForm } from '../log/WorkoutForm';
@@ -55,6 +55,11 @@ export default function LogScreen() {
   // Called straight from a Save tap. Resolves true once the note is stored on the phone.
   function saveNote(note: NoteToSave): Promise<boolean> {
     if (saving.current) return Promise.resolve(false);
+    const tooLong = noteLengthError(note.rawText);
+    if (tooLong) {
+      setSaveMessage(tooLong);
+      return Promise.resolve(false);
+    }
     saving.current = true;
     setSignInMessage(null);
     // Ask Google now, inside the tap, so the popup is allowed. Offline, the entry just waits.
@@ -118,11 +123,18 @@ export default function LogScreen() {
           {preferences.mode === 'voice' && isSpeechAvailable() && (
             <Segmented options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />
           )}
-          {preferences.mode === 'voice' ? (
-            <VoiceInput language={preferences.language} onSave={saveNote} onEdit={clearSaveMessage} />
-          ) : (
+          {/* Both stay mounted so switching modes keeps each unsaved draft. */}
+          <View style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
+            <VoiceInput
+              language={preferences.language}
+              visible={preferences.mode === 'voice'}
+              onSave={saveNote}
+              onEdit={clearSaveMessage}
+            />
+          </View>
+          <View style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
             <WorkoutForm onSave={saveNote} onEdit={clearSaveMessage} />
-          )}
+          </View>
         </>
       )}
       {saveMessage && <Text style={styles.note}>{saveMessage}</Text>}

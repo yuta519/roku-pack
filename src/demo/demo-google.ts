@@ -7,8 +7,7 @@ type SyncStorage = { getItem(key: string): string | null; setItem(key: string, v
 
 // A fake Google kept in browser storage, so demo entries survive a reload.
 export function createDemoGoogle(storage: SyncStorage, online: () => boolean) {
-  const saved = storage.getItem(STORAGE_KEY);
-  const sheets: FakeSheet[] = saved ? JSON.parse(saved) : [];
+  const sheets = readSavedSheets(storage.getItem(STORAGE_KEY));
   const save = (next: FakeSheet[]) => storage.setItem(STORAGE_KEY, JSON.stringify(next));
   const fake = createFakeGoogle({ sheets, onChange: save, isOnline: online });
 
@@ -23,6 +22,16 @@ export function createDemoGoogle(storage: SyncStorage, online: () => boolean) {
       fake.failNextAppend = true;
     },
   };
+}
+
+// Demo data in an older shape, or broken, starts the demo fresh; it is test data only.
+function readSavedSheets(saved: string | null): FakeSheet[] {
+  try {
+    const sheets = saved ? JSON.parse(saved) : [];
+    return Array.isArray(sheets) && sheets.every((sheet) => sheet && typeof sheet.tabs === 'object') ? sheets : [];
+  } catch {
+    return [];
+  }
 }
 
 let demoGoogle: ReturnType<typeof createDemoGoogle> | null = null;

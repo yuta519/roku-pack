@@ -140,3 +140,20 @@ test('the demo sheet has a sets tab, keeps form sets across a reload, and Fail n
 
   expect(await open().client.readSetEntryIds(sheetId)).toEqual(new Set(['form-1']));
 });
+
+test.each([
+  ['the old shape (no tabs)', JSON.stringify([{ id: 'sheet-1', name: 'Roku Pack Workout Log', trashed: false, tab: 'workouts', rows: [['id']] }])],
+  ['broken JSON', '{not json'],
+  ['not a list', JSON.stringify({ sheets: [] })],
+])('starts the demo store fresh instead of crashing on %s', async (_, stored) => {
+  const { open, data } = setup();
+  data.set('demo.roku-pack.sheets', stored);
+
+  const { client } = open();
+  const sheetId = await client.findOrCreateSheet();
+  await client.appendEntry(sheetId, entry);
+
+  expect(sheetId).toBe('sheet-1');
+  expect(await client.readEntries(sheetId)).toEqual([entry]);
+  expect(JSON.parse(data.get('demo.roku-pack.sheets')!)[0].tabs.workouts).toHaveLength(2);
+});

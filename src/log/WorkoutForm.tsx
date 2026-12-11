@@ -5,9 +5,13 @@ import { styles } from '../styles';
 import { addSet, emptyExercise, readForm, type FormExercise, type FormSet } from '../workout-form';
 import type { SaveNote } from './save-note';
 
+const MAX_EXERCISE_NAME_LENGTH = 100;
+
 export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): void }) {
   const [exercises, setExercises] = useState<FormExercise[]>([emptyExercise()]);
   const [error, setError] = useState<string | null>(null);
+  // Inputs are frozen while saving, so the saved form is what gets cleared.
+  const [saving, setSaving] = useState(false);
 
   function change(next: FormExercise[]) {
     setExercises(next);
@@ -30,9 +34,13 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
       setError(result.error);
       return;
     }
-    // Keep the form if it changed while saving.
-    if (await onSave({ rawText: result.rawText, sets: result.sets })) {
-      setExercises((current) => (current === saved ? [emptyExercise()] : current));
+    setSaving(true);
+    try {
+      if (await onSave({ rawText: result.rawText, sets: result.sets })) {
+        setExercises((current) => (current === saved ? [emptyExercise()] : current));
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -43,6 +51,8 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
           <View style={styles.lineRow}>
             <TextInput
               style={styles.lineInput}
+              editable={!saving}
+              maxLength={MAX_EXERCISE_NAME_LENGTH}
               placeholder="Exercise, e.g. Bench press"
               value={exercise.name}
               onChangeText={(name) => changeExercise(exerciseIndex, { ...exercise, name })}
@@ -50,6 +60,7 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
             {exercises.length > 1 && (
               <Pressable
                 accessibilityLabel="Remove exercise"
+                disabled={saving}
                 style={styles.removeButton}
                 onPress={() => change(exercises.filter((_, i) => i !== exerciseIndex))}
               >
@@ -62,6 +73,7 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
               <Text style={styles.setLabel}>Set {setIndex + 1}</Text>
               <TextInput
                 style={styles.numberInput}
+                editable={!saving}
                 keyboardType="number-pad"
                 placeholder="reps"
                 value={set.reps}
@@ -69,6 +81,7 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
               />
               <TextInput
                 style={styles.numberInput}
+                editable={!saving}
                 keyboardType="decimal-pad"
                 placeholder="kg"
                 value={set.kg}
@@ -77,6 +90,7 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
               {exercise.sets.length > 1 && (
                 <Pressable
                   accessibilityLabel="Remove set"
+                  disabled={saving}
                   style={styles.removeButton}
                   onPress={() =>
                     changeExercise(exerciseIndex, { ...exercise, sets: exercise.sets.filter((_, i) => i !== setIndex) })
@@ -87,15 +101,19 @@ export function WorkoutForm({ onSave, onEdit }: { onSave: SaveNote; onEdit(): vo
               )}
             </View>
           ))}
-          <Pressable style={styles.smallButton} onPress={() => changeExercise(exerciseIndex, addSet(exercise))}>
+          <Pressable
+            style={styles.smallButton}
+            disabled={saving}
+            onPress={() => changeExercise(exerciseIndex, addSet(exercise))}
+          >
             <Text style={styles.smallButtonText}>+ Set</Text>
           </Pressable>
         </View>
       ))}
-      <Pressable style={styles.smallButton} onPress={() => change([...exercises, emptyExercise()])}>
+      <Pressable style={styles.smallButton} disabled={saving} onPress={() => change([...exercises, emptyExercise()])}>
         <Text style={styles.smallButtonText}>+ Exercise</Text>
       </Pressable>
-      <Pressable style={styles.button} onPress={save}>
+      <Pressable style={[styles.button, saving && styles.buttonDisabled]} disabled={saving} onPress={save}>
         <Text style={styles.buttonText}>Save</Text>
       </Pressable>
       {error && <Text style={styles.warning}>{error}</Text>}

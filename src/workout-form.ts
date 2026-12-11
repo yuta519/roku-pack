@@ -15,6 +15,26 @@ export function addSet(exercise: FormExercise): FormExercise {
 
 const isBlankSet = (set: FormSet) => !set.reps.trim() && !set.kg.trim();
 
+const MAX_REPS = 1000;
+const MAX_KG = 1000;
+
+// Whole number 1–1000, or null.
+function parseReps(text: string): number | null {
+  const reps = text.trim();
+  if (!/^\d+$/.test(reps)) return null;
+  const value = Number(reps);
+  return Number.isSafeInteger(value) && value >= 1 && value <= MAX_REPS ? value : null;
+}
+
+// 0–1000 with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
+function parseKg(text: string): number | null {
+  const kg = text.trim().replace(',', '.');
+  if (!kg) return 0;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(kg)) return null;
+  const value = Number(kg);
+  return Number.isFinite(value) && value >= 0 && value <= MAX_KG ? value : null;
+}
+
 export function readForm(exercises: FormExercise[]): FormResult {
   const sets: SetRow[] = [];
   const lines: string[] = [];
@@ -28,14 +48,13 @@ export function readForm(exercises: FormExercise[]): FormResult {
 
     const parts: string[] = [];
     for (const [index, set] of filledSets.entries()) {
-      const reps = set.reps.trim();
-      if (!/^\d+$/.test(reps) || Number(reps) === 0) return { ok: false, error: 'Reps must be a whole number above 0.' };
-      // Empty kg means bodyweight.
-      const kg = set.kg.trim().replace(',', '.') || '0';
-      if (!/^\d+(\.\d+)?$/.test(kg)) return { ok: false, error: 'Weight must be a number, 0 or more.' };
+      const reps = parseReps(set.reps);
+      if (reps === null) return { ok: false, error: 'Reps must be a whole number from 1 to 1000.' };
+      const kg = parseKg(set.kg);
+      if (kg === null) return { ok: false, error: 'Weight must be a number from 0 to 1000.' };
 
-      sets.push({ exercise: name, set: index + 1, reps: Number(reps), weight_kg: Number(kg) });
-      parts.push(`${Number(reps)}×${Number(kg)}kg`);
+      sets.push({ exercise: name, set: index + 1, reps, weight_kg: kg });
+      parts.push(`${reps}×${kg}kg`);
     }
     lines.push(`${name}: ${parts.join(', ')}`);
   }

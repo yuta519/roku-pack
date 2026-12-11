@@ -1,3 +1,4 @@
+import { speechErrorMessage } from '../src/log/speech-messages';
 import { isSpeechAvailable, listenOnce, speechLanguageFor } from '../src/speech';
 
 class FakeRecognition {
@@ -66,7 +67,7 @@ test.each([
   ['not-allowed', 'denied'],
   ['service-not-allowed', 'denied'],
   ['no-speech', 'noSpeech'],
-  ['network', 'failed'],
+  ['network', 'offline'],
   ['audio-capture', 'failed'],
 ])('maps the browser error %s to %s', (browserError, kind) => {
   (globalThis as any).SpeechRecognition = FakeRecognition;
@@ -86,4 +87,28 @@ test('stopping on purpose is not an error', () => {
   FakeRecognition.last.onerror?.({ error: 'aborted' });
 
   expect(onError).not.toHaveBeenCalled();
+});
+
+test('a recognizer that fails to start ends at once with a failure, so the mic is not stuck', () => {
+  class BrokenRecognition extends FakeRecognition {
+    start() {
+      throw new Error('InvalidStateError');
+    }
+  }
+  (globalThis as any).SpeechRecognition = BrokenRecognition;
+  const onError = jest.fn();
+  const onEnd = jest.fn();
+
+  const stop = listenOnce('en-US', { onPhrase: jest.fn(), onError, onEnd });
+
+  expect(onError).toHaveBeenCalledWith('failed');
+  expect(onEnd).toHaveBeenCalled();
+  expect(() => stop()).not.toThrow();
+});
+
+test('has a message for each error, offline included', () => {
+  expect(speechErrorMessage('offline')).toBe('Voice needs a signal. Type a line instead; saving works offline.');
+  expect(speechErrorMessage('denied')).toMatch(/Microphone/);
+  expect(speechErrorMessage('noSpeech')).toMatch(/catch/);
+  expect(speechErrorMessage('failed')).toMatch(/stopped/);
 });

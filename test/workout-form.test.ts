@@ -45,11 +45,36 @@ test.each([
   [[emptyExercise()], 'Add an exercise name and at least one set with reps.'],
   [[exercise('', ['10', '60'])], 'Give each exercise a name.'],
   [[exercise('Bench press', ['', ''])], 'Each exercise needs at least one set with reps.'],
-  [[exercise('Bench press', ['', '60'])], 'Reps must be a whole number above 0.'],
-  [[exercise('Bench press', ['0', '60'])], 'Reps must be a whole number above 0.'],
-  [[exercise('Bench press', ['8.5', '60'])], 'Reps must be a whole number above 0.'],
-  [[exercise('Bench press', ['8', '-5'])], 'Weight must be a number, 0 or more.'],
-  [[exercise('Bench press', ['8', 'heavy'])], 'Weight must be a number, 0 or more.'],
+  [[exercise('Bench press', ['', '60'])], 'Reps must be a whole number from 1 to 1000.'],
+  [[exercise('Bench press', ['0', '60'])], 'Reps must be a whole number from 1 to 1000.'],
+  [[exercise('Bench press', ['8.5', '60'])], 'Reps must be a whole number from 1 to 1000.'],
+  [[exercise('Bench press', ['1001', '60'])], 'Reps must be a whole number from 1 to 1000.'],
+  [[exercise('Bench press', ['9'.repeat(400), '60'])], 'Reps must be a whole number from 1 to 1000.'],
+  [[exercise('Bench press', ['8', '-5'])], 'Weight must be a number from 0 to 1000.'],
+  [[exercise('Bench press', ['8', 'heavy'])], 'Weight must be a number from 0 to 1000.'],
+  [[exercise('Bench press', ['8', '1000.5'])], 'Weight must be a number from 0 to 1000.'],
+  [[exercise('Bench press', ['8', '9'.repeat(400)])], 'Weight must be a number from 0 to 1000.'],
+  [[exercise('Bench press', ['8', '.'])], 'Weight must be a number from 0 to 1000.'],
 ])('rejects %j with a message', (exercises, error) => {
   expect(readForm(exercises)).toEqual({ ok: false, error });
+});
+
+test('accepts .5 and 5. style kg, and uses the parsed numbers in the text and the sets', () => {
+  const result = readForm([exercise('Curl', ['010', '.5'], ['12', '5.'], ['1000', '1000'])]);
+
+  expect(result).toEqual({
+    ok: true,
+    rawText: 'Curl: 10×0.5kg, 12×5kg, 1000×1000kg',
+    sets: [
+      { exercise: 'Curl', set: 1, reps: 10, weight_kg: 0.5 },
+      { exercise: 'Curl', set: 2, reps: 12, weight_kg: 5 },
+      { exercise: 'Curl', set: 3, reps: 1000, weight_kg: 1000 },
+    ],
+  });
+});
+
+test('counts sets from 1 on each card, even for the same exercise name', () => {
+  const result = readForm([exercise('Squat', ['5', '100']), exercise('Squat', ['3', '110'])]);
+
+  expect(result.ok && result.sets.map((s) => s.set)).toEqual([1, 1]);
 });

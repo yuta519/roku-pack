@@ -2,10 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 
 import { styles } from '../styles';
-import type { SaveNote } from './save-note';
-
-// Well under the Sheets limit of 50,000 characters per cell; a longer note would block the queue.
-export const MAX_NOTE_LENGTH = 5000;
+import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
 export function TextNoteInput({ onSave, onEdit }: { onSave: SaveNote; onEdit(): void }) {

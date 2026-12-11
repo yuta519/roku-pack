@@ -1,7 +1,7 @@
 // Speech recognition for the web. The native app will swap this file (like connectivity.ts).
 
 export type SpeechLanguage = 'ja-JP' | 'en-US';
-export type SpeechError = 'denied' | 'noSpeech' | 'failed';
+export type SpeechError = 'denied' | 'noSpeech' | 'offline' | 'failed';
 
 type Recognition = {
   lang: string;
@@ -32,7 +32,12 @@ export function listenOnce(
   handlers: { onPhrase(text: string): void; onError(error: SpeechError): void; onEnd(): void },
 ): () => void {
   const Recognition = recognitionClass()!;
-  const recognition = new Recognition();
+  let recognition: Recognition;
+  try {
+    recognition = new Recognition();
+  } catch {
+    return failedToStart(handlers);
+  }
   recognition.lang = language;
   recognition.continuous = false;
   recognition.interimResults = false;
@@ -45,9 +50,21 @@ export function listenOnce(
     if (event.error === 'aborted') return;
     if (event.error === 'not-allowed' || event.error === 'service-not-allowed') handlers.onError('denied');
     else if (event.error === 'no-speech') handlers.onError('noSpeech');
+    else if (event.error === 'network') handlers.onError('offline');
     else handlers.onError('failed');
   };
   recognition.onend = handlers.onEnd;
-  recognition.start();
+  try {
+    recognition.start();
+  } catch {
+    // e.g. already started, or blocked by the browser.
+    return failedToStart(handlers);
+  }
   return () => recognition.stop();
+}
+
+function failedToStart(handlers: { onError(error: SpeechError): void; onEnd(): void }) {
+  handlers.onError('failed');
+  handlers.onEnd();
+  return () => {};
 }
