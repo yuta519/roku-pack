@@ -382,3 +382,74 @@ describe('fix round 2', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('round 3', () => {
+  const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const onAndroid = () =>
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Linux; Android 15' }, configurable: true });
+  afterEach(() => {
+    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
+    else delete (globalThis as any).navigator;
+  });
+
+  test.each([
+    [['squat 100', '10'], 'squat 100 10'],
+    [['18 reps', '8 reps'], '18 reps 8 reps'],
+    [['bench 60', 'ten reps', 'bench 60 ten reps then eight'], 'bench 60 ten reps then eight'],
+    [['bench 60 kilo', 'bench 60'], 'bench 60 kilo'],
+    [['bench 60', 'bench 60'], 'bench 60'],
+  ])('Android drops only real repeats: %j gives %s', (finals, expected) => {
+    onAndroid();
+    const { session, onDone } = hold();
+    for (const text of finals) FakeRecognition.last.say(text);
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith(expected);
+  });
+
+  test('Android Japanese: a repeat of the start is dropped with no word boundary', () => {
+    onAndroid();
+    const { session, onDone } = hold('ja-JP');
+    FakeRecognition.last.say('ベンチ60キロ');
+    FakeRecognition.last.say('ベンチ');
+    FakeRecognition.last.say('10回');
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('ベンチ60キロ10回');
+  });
+
+  test('if stop() throws, the recognizer is aborted and the hold finishes once', () => {
+    const { session, onDone } = hold();
+    const recognition = FakeRecognition.last;
+    recognition.say('squat 80');
+    recognition.stop = () => {
+      throw new Error('InvalidStateError');
+    };
+
+    session.release();
+
+    expect(recognition.aborted).toBe(true);
+    expect(onDone).toHaveBeenCalledWith('squat 80');
+    recognition.end();
+    jest.advanceTimersByTime(3000);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test('when the 2 s watchdog fires, the recognizer is aborted and the hold finishes once', () => {
+    const { session, onDone } = hold();
+    const recognition = FakeRecognition.last;
+    recognition.say('row 40');
+
+    session.release();
+    jest.advanceTimersByTime(2000);
+
+    expect(recognition.aborted).toBe(true);
+    expect(onDone).toHaveBeenCalledWith('row 40');
+    recognition.end();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});

@@ -107,7 +107,9 @@ export function startHoldToTalk(
     // On Android, compare with everything heard so far in this round.
     const soFar = round.join(separator);
     if (soFar && text.startsWith(soFar)) round.splice(0, round.length, text);
-    else if (!soFar.includes(text)) round.push(text);
+    // Drop only a real repeat of the start (at a word boundary; Japanese has no spaces), not a phrase found
+    // inside earlier words: "squat 100" then "10" keeps "10".
+    else if (!(soFar === text || soFar.startsWith(text + separator))) round.push(text);
   }
 
   function begin() {
@@ -158,10 +160,25 @@ export function startHoldToTalk(
       if (!held) return;
       held = false;
       // Between rounds nothing is listening, so finish now.
-      if (restartTimer !== null) done();
-      else {
-        recognition?.stop();
-        stopTimer = setTimeout(done, STOP_TIMEOUT_MS);
+      if (restartTimer !== null) {
+        done();
+        return;
+      }
+      const stopping = recognition;
+      const closeAndFinish = () => {
+        try {
+          stopping?.abort();
+        } catch {
+          // Already closed.
+        }
+        done();
+      };
+      // Armed before stop(), so a stop() that throws or never ends still closes the mic.
+      stopTimer = setTimeout(closeAndFinish, STOP_TIMEOUT_MS);
+      try {
+        stopping?.stop();
+      } catch {
+        closeAndFinish();
       }
     },
     cancel() {
