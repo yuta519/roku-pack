@@ -264,6 +264,7 @@ describe('version 1.1 hold fixes', () => {
   });
 
   test('Android repeats: a final that starts with the previous final replaces it', () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Linux; Android 15' }, configurable: true });
     const { session, onDone } = hold();
     FakeRecognition.last.say('bench');
     FakeRecognition.last.say('bench 60');
@@ -277,6 +278,7 @@ describe('version 1.1 hold fixes', () => {
   });
 
   test('a shorter repeat of the previous final is dropped, and non-final results are ignored', () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Linux; Android 15' }, configurable: true });
     const { session, onDone } = hold();
     FakeRecognition.last.say('bench 60 kilo');
     FakeRecognition.last.say('bench 60');
@@ -304,5 +306,79 @@ describe('version 1.1 hold fixes', () => {
 
       expect(onDone).toHaveBeenCalledWith(expected);
     }
+  });
+});
+
+describe('fix round 2', () => {
+  const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  function setUserAgent(userAgent: string) {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent, language: 'en-US' }, configurable: true });
+  }
+  afterEach(() => {
+    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
+    else delete (globalThis as any).navigator;
+  });
+
+  test('not on Android, a real repeat is kept: "8 reps", pause, "8 reps"', () => {
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)');
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('8 reps');
+    FakeRecognition.last.say('8 reps');
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('8 reps 8 reps');
+  });
+
+  test('on Android, a cumulative final replaces everything heard so far in the round', () => {
+    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0');
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('bench 60');
+    FakeRecognition.last.say('ten reps');
+    FakeRecognition.last.say('bench 60 ten reps then eight');
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('bench 60 ten reps then eight');
+  });
+
+  test('on Android, a final already contained in the round is dropped; new words are added', () => {
+    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0');
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('bench 60 kilo');
+    FakeRecognition.last.say('bench 60');
+    FakeRecognition.last.say('then 8');
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('bench 60 kilo then 8');
+  });
+
+  test('if onend never comes after release, it finishes after 2 s with the words heard', () => {
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('squat 80');
+
+    session.release();
+    jest.advanceTimersByTime(1999);
+    expect(onDone).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+
+    expect(onDone).toHaveBeenCalledWith('squat 80');
+    // A late onend does not report twice.
+    FakeRecognition.last.end();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test('the safety timer does nothing once onend has come', () => {
+    const { session, onDone } = hold();
+
+    session.release();
+    FakeRecognition.last.end();
+    jest.advanceTimersByTime(5000);
+
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

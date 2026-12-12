@@ -37,6 +37,13 @@ export function attachHoldPress(
     [page.window, 'pointerup', endIfSamePointer],
     [page.window, 'pointercancel', endIfSamePointer],
     [page.window, 'mouseup', (event: MouseEvent) => event.button === 0 && holding?.pointerType === 'mouse' && end()],
+    // Mouse chord: primary let go while another button stays down fires only pointermove, with the primary bit clear.
+    [
+      page.window,
+      'pointermove',
+      (event: PointerEvent) =>
+        holding?.pointerType === 'mouse' && event.pointerId === holding.pointerId && (event.buttons & 1) === 0 && end(),
+    ],
     [page.window, 'blur', end],
     [page.document, 'visibilitychange', () => page.document.visibilityState === 'hidden' && end()],
   ];

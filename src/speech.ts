@@ -41,6 +41,11 @@ const RESTART_DELAY_MS = 150;
 // This many ends in a row, each quick and with nothing heard, means recognition is not working.
 const MAX_QUICK_EMPTY_ENDS = 5;
 const QUICK_END_MS = 1000;
+// If the browser never ends after stop(), finish anyway.
+const STOP_TIMEOUT_MS = 2000;
+
+// Android Chrome in continuous mode can repeat earlier words in a new final.
+const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
 
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
 // it restarts after a moment. Results that arrive after release, before the browser ends, are kept.
@@ -58,6 +63,8 @@ export function startHoldToTalk(
   let finished = false;
   let recognition: Recognition | null = null;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopTimer: ReturnType<typeof setTimeout> | null = null;
+  const androidRepeats = isAndroid();
   let roundStartedAt = 0;
   let quickEmptyEnds = 0;
 
@@ -69,7 +76,9 @@ export function startHoldToTalk(
 
   function stopRestart() {
     if (restartTimer !== null) clearTimeout(restartTimer);
+    if (stopTimer !== null) clearTimeout(stopTimer);
     restartTimer = null;
+    stopTimer = null;
   }
 
   function done() {
@@ -89,11 +98,16 @@ export function startHoldToTalk(
     handlers.onError(error);
   }
 
-  // Android Chrome in continuous mode can repeat earlier words in a new final; keep the longer one.
+  // Elsewhere a repeat is really said twice ("8 reps", pause, "8 reps"), so it is kept.
   function addFinal(round: string[], text: string) {
-    const previous = round[round.length - 1];
-    if (previous !== undefined && text.startsWith(previous)) round[round.length - 1] = text;
-    else if (previous === undefined || !previous.startsWith(text)) round.push(text);
+    if (!androidRepeats) {
+      round.push(text);
+      return;
+    }
+    // On Android, compare with everything heard so far in this round.
+    const soFar = round.join(separator);
+    if (soFar && text.startsWith(soFar)) round.splice(0, round.length, text);
+    else if (!soFar.includes(text)) round.push(text);
   }
 
   function begin() {
@@ -145,7 +159,10 @@ export function startHoldToTalk(
       held = false;
       // Between rounds nothing is listening, so finish now.
       if (restartTimer !== null) done();
-      else recognition?.stop();
+      else {
+        recognition?.stop();
+        stopTimer = setTimeout(done, STOP_TIMEOUT_MS);
+      }
     },
     cancel() {
       held = false;

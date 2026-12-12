@@ -163,3 +163,36 @@ test('detach removes every listener, during a hold too', () => {
   expect(win.count()).toBe(0);
   expect(doc.count()).toBe(0);
 });
+
+describe('mouse chords', () => {
+  test('primary let go while another button stays down ends a mouse hold, with no mouseup', () => {
+    const { element, win, onEnd } = setup();
+    element.fire('pointerdown', { pointerType: 'mouse', pointerId: 1 });
+
+    // Secondary pressed: primary still down.
+    win.fire('pointermove', { pointerType: 'mouse', pointerId: 1, buttons: 3 });
+    expect(onEnd).not.toHaveBeenCalled();
+    // Primary let go, secondary still down: only a pointermove fires.
+    win.fire('pointermove', { pointerType: 'mouse', pointerId: 1, buttons: 2 });
+
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  test('a moving mouse with the primary button still down keeps the hold', () => {
+    const { element, win, onEnd } = setup();
+    element.fire('pointerdown', { pointerType: 'mouse', pointerId: 1 });
+
+    win.fire('pointermove', { pointerType: 'mouse', pointerId: 1, buttons: 1 });
+
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  test('touch moves do not end a touch hold', () => {
+    const { element, win, onEnd } = setup();
+    element.fire('pointerdown', { pointerType: 'touch', pointerId: 4 });
+
+    win.fire('pointermove', { pointerType: 'touch', pointerId: 4, buttons: 0 });
+
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+});
