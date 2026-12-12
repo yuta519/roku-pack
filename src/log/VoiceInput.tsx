@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { isSpeechAvailable, listenOnce, type SpeechLanguage } from '../speech';
+import { isSpeechAvailable, startHoldToTalk, type HoldSession, type SpeechLanguage } from '../speech';
 import { styles } from '../styles';
+import { attachHoldPress } from './hold-press';
+import { whatLettingGoMeans } from './mic-hold';
 import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
 import { speechErrorMessage } from './speech-messages';
 import { TextNoteInput } from './TextNoteInput';
@@ -13,10 +15,30 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
   const [lines, setLines] = useState<VoiceLine[]>([]);
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const stopListening = useRef<(() => void) | null>(null);
+  const session = useRef<HoldSession | null>(null);
+  const pressedAt = useRef(0);
+  const micButton = useRef<ComponentRef<typeof View>>(null);
+  // The press listeners are attached once; they call the latest handlers through this ref.
+  const holdHandlers = useRef({ onStart: () => {}, onEnd: () => {} });
 
-  // Stop the mic when the language changes, Form is shown, or the screen closes.
-  useEffect(() => () => stopListening.current?.(), [language, visible]);
+  useEffect(() => {
+    const element = micButton.current as unknown as Parameters<typeof attachHoldPress>[0] | null;
+    if (!element?.addEventListener) return;
+    return attachHoldPress(element, {
+      onStart: () => holdHandlers.current.onStart(),
+      onEnd: () => holdHandlers.current.onEnd(),
+    });
+  }, []);
+
+  // Drop the hold when the language changes, Form is shown, or the screen closes.
+  useEffect(
+    () => () => {
+      session.current?.cancel();
+      session.current = null;
+      setListening(false);
+    },
+    [language, visible],
+  );
 
   if (!isSpeechAvailable()) {
     return (
@@ -32,26 +54,48 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
     onEdit();
   }
 
-  function onMic() {
-    if (listening) {
-      stopListening.current?.();
-      return;
-    }
+  function startHold() {
+    if (session.current) return;
     setMessage(null);
     setListening(true);
-    stopListening.current = listenOnce(language, {
-      onPhrase: (text) => changeLines((current) => [...current, newLine(text)]),
-      onError: (error) => setMessage(speechErrorMessage(error)),
-      onEnd: () => {
-        stopListening.current = null;
-        setListening(false);
+    pressedAt.current = Date.now();
+    let started: HoldSession | null = null;
+    let failedAtStart = false;
+    started = startHoldToTalk(language, {
+      onDone: (text) => {
+        if (text) changeLines((current) => [...current, newLine(text)]);
+        else setMessage(speechErrorMessage('noSpeech'));
+      },
+      onError: (error) => {
+        setMessage(speechErrorMessage(error));
+        if (started === null) failedAtStart = true;
+        if (started === null || session.current === started) {
+          session.current = null;
+          setListening(false);
+        }
       },
     });
+    if (!failedAtStart) session.current = started;
   }
+
+  function endHold() {
+    const current = session.current;
+    if (!current) return;
+    session.current = null;
+    setListening(false);
+    if (whatLettingGoMeans(Date.now() - pressedAt.current) === 'quickTap') {
+      current.cancel();
+      setMessage('Hold to talk');
+    } else {
+      current.release();
+    }
+  }
+
+  holdHandlers.current = { onStart: startHold, onEnd: endHold };
 
   async function save() {
     // A phrase still arriving goes into a new line, not into this note.
-    stopListening.current?.();
+    endHold();
     const submitted = lines;
     const rawText = joinLines(submitted);
     if (!rawText) return;
@@ -60,13 +104,14 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
+      <View
+        ref={micButton}
+        role="button"
+        aria-label="Hold to talk"
         style={[styles.micButton, listening && styles.micButtonListening]}
-        onPress={onMic}
       >
-        <Text style={styles.micText}>{listening ? 'Listening… tap to stop' : 'Tap to speak'}</Text>
-      </Pressable>
+        <Text style={styles.micText}>{listening ? 'Listening… release to stop' : 'Hold to talk'}</Text>
+      </View>
       {message && <Text style={styles.warning}>{message}</Text>}
       {lines.map((line) => (
         <View key={line.id} style={styles.lineRow}>

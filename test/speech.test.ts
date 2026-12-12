@@ -1,29 +1,55 @@
 import { speechErrorMessage } from '../src/log/speech-messages';
-import { isSpeechAvailable, listenOnce, speechLanguageFor } from '../src/speech';
+import { isSpeechAvailable, speechLanguageFor, startHoldToTalk } from '../src/speech';
 
+// A fake browser recognizer. Each start() makes a new session; tests drive its events.
 class FakeRecognition {
-  static last: FakeRecognition;
+  static all: FakeRecognition[] = [];
+  static get last() {
+    return FakeRecognition.all[FakeRecognition.all.length - 1];
+  }
   lang = '';
-  continuous = true;
+  continuous = false;
   interimResults = true;
-  started = false;
+  started = 0;
   stopped = false;
+  aborted = false;
+  private results: { transcript: string }[][] = [];
   onresult: ((event: unknown) => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
   constructor() {
-    FakeRecognition.last = this;
+    FakeRecognition.all.push(this);
   }
   start() {
-    this.started = true;
+    this.started += 1;
   }
   stop() {
     this.stopped = true;
   }
+  abort() {
+    this.aborted = true;
+  }
+  // Continuous mode: results grow; resultIndex points at the new one.
   say(text: string) {
-    this.onresult?.({ results: [[{ transcript: text }]] });
+    this.results.push([{ transcript: text }]);
+    this.onresult?.({ resultIndex: this.results.length - 1, results: this.results });
+  }
+  end() {
+    this.onend?.();
   }
 }
+
+function hold(language: 'ja-JP' | 'en-US' = 'en-US') {
+  const onDone = jest.fn();
+  const onError = jest.fn();
+  const session = startHoldToTalk(language, { onDone, onError });
+  return { session, onDone, onError };
+}
+
+beforeEach(() => {
+  FakeRecognition.all = [];
+  (globalThis as any).SpeechRecognition = FakeRecognition;
+});
 
 afterEach(() => {
   delete (globalThis as any).SpeechRecognition;
@@ -41,74 +67,116 @@ test.each([
 });
 
 test('is available with SpeechRecognition or the webkit name, not without', () => {
+  delete (globalThis as any).SpeechRecognition;
   expect(isSpeechAvailable()).toBe(false);
   (globalThis as any).webkitSpeechRecognition = FakeRecognition;
   expect(isSpeechAvailable()).toBe(true);
 });
 
-test('listens once in the chosen language and passes on the phrase', () => {
-  (globalThis as any).SpeechRecognition = FakeRecognition;
-  const onPhrase = jest.fn();
-  const onEnd = jest.fn();
+test('listens continuously in the chosen language while held', () => {
+  hold('ja-JP');
 
-  const stop = listenOnce('ja-JP', { onPhrase, onError: jest.fn(), onEnd });
-  const recognition = FakeRecognition.last;
-  recognition.say(' ベンチ 60キロ 10回 ');
-  recognition.onend?.();
+  expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: false, started: 1 });
+});
 
-  expect(recognition).toMatchObject({ lang: 'ja-JP', continuous: false, interimResults: false, started: true });
-  expect(onPhrase).toHaveBeenCalledWith('ベンチ 60キロ 10回');
-  expect(onEnd).toHaveBeenCalled();
-  stop();
-  expect(recognition.stopped).toBe(true);
+test('on release, what was said becomes one line, pauses included', () => {
+  const { session, onDone } = hold();
+  FakeRecognition.last.say(' bench 60 kilo ');
+  FakeRecognition.last.say('10 reps then 8');
+
+  session.release();
+  expect(FakeRecognition.last.stopped).toBe(true);
+  expect(onDone).not.toHaveBeenCalled();
+  FakeRecognition.last.end();
+
+  expect(onDone).toHaveBeenCalledWith('bench 60 kilo 10 reps then 8');
+});
+
+test('a final result that arrives just after release is still added', () => {
+  const { session, onDone } = hold();
+  FakeRecognition.last.say('squat 80');
+
+  session.release();
+  FakeRecognition.last.say('five reps');
+  FakeRecognition.last.end();
+
+  expect(onDone).toHaveBeenCalledWith('squat 80 five reps');
+});
+
+test('if the browser ends while still held, it restarts quietly and keeps what was said', () => {
+  const { session, onDone, onError } = hold();
+  const first = FakeRecognition.last;
+  first.say('bench 60');
+  first.onerror?.({ error: 'no-speech' });
+  first.end();
+
+  expect(FakeRecognition.all).toHaveLength(2);
+  expect(FakeRecognition.last.started).toBe(1);
+  FakeRecognition.last.say('ten reps');
+  session.release();
+  FakeRecognition.last.end();
+
+  expect(onError).not.toHaveBeenCalled();
+  expect(onDone).toHaveBeenCalledWith('bench 60 ten reps');
+});
+
+test('nothing recognised gives an empty line, so the screen can say so', () => {
+  const { session, onDone } = hold();
+
+  session.release();
+  FakeRecognition.last.onerror?.({ error: 'no-speech' });
+  FakeRecognition.last.end();
+
+  expect(onDone).toHaveBeenCalledWith('');
+});
+
+test('cancel (a quick tap) records nothing and does not restart', () => {
+  const { session, onDone, onError } = hold();
+  FakeRecognition.last.say('oops');
+
+  session.cancel();
+  FakeRecognition.last.onerror?.({ error: 'aborted' });
+  FakeRecognition.last.end();
+
+  expect(FakeRecognition.last.aborted).toBe(true);
+  expect(FakeRecognition.all).toHaveLength(1);
+  expect(onDone).not.toHaveBeenCalled();
+  expect(onError).not.toHaveBeenCalled();
 });
 
 test.each([
   ['not-allowed', 'denied'],
   ['service-not-allowed', 'denied'],
-  ['no-speech', 'noSpeech'],
   ['network', 'offline'],
   ['audio-capture', 'failed'],
-])('maps the browser error %s to %s', (browserError, kind) => {
-  (globalThis as any).SpeechRecognition = FakeRecognition;
-  const onError = jest.fn();
+])('the browser error %s ends the hold as %s, without restarting', (browserError, kind) => {
+  const { onDone, onError } = hold();
 
-  listenOnce('en-US', { onPhrase: jest.fn(), onError, onEnd: jest.fn() });
   FakeRecognition.last.onerror?.({ error: browserError });
+  FakeRecognition.last.end();
 
   expect(onError).toHaveBeenCalledWith(kind);
+  expect(onDone).not.toHaveBeenCalled();
+  expect(FakeRecognition.all).toHaveLength(1);
 });
 
-test('stopping on purpose is not an error', () => {
-  (globalThis as any).SpeechRecognition = FakeRecognition;
-  const onError = jest.fn();
-
-  listenOnce('en-US', { onPhrase: jest.fn(), onError, onEnd: jest.fn() });
-  FakeRecognition.last.onerror?.({ error: 'aborted' });
-
-  expect(onError).not.toHaveBeenCalled();
-});
-
-test('a recognizer that fails to start ends at once with a failure, so the mic is not stuck', () => {
+test('a recognizer that fails to start reports a failure at once', () => {
   class BrokenRecognition extends FakeRecognition {
     start() {
       throw new Error('InvalidStateError');
     }
   }
   (globalThis as any).SpeechRecognition = BrokenRecognition;
-  const onError = jest.fn();
-  const onEnd = jest.fn();
 
-  const stop = listenOnce('en-US', { onPhrase: jest.fn(), onError, onEnd });
+  const { session, onError } = hold();
 
   expect(onError).toHaveBeenCalledWith('failed');
-  expect(onEnd).toHaveBeenCalled();
-  expect(() => stop()).not.toThrow();
+  expect(() => session.release()).not.toThrow();
 });
 
-test('has a message for each error, offline included', () => {
+test('has a message for each error', () => {
   expect(speechErrorMessage('offline')).toBe('Voice needs a signal. Type a line instead; saving works offline.');
+  expect(speechErrorMessage('noSpeech')).toBe("Didn't catch that. Hold and speak.");
   expect(speechErrorMessage('denied')).toMatch(/Microphone/);
-  expect(speechErrorMessage('noSpeech')).toMatch(/catch/);
   expect(speechErrorMessage('failed')).toMatch(/stopped/);
 });

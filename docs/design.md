@@ -111,8 +111,8 @@ A text box makes people feel they must type. Version 1.1 makes speaking the defa
 
 1. Log opens with a **"Voice | Form"** switch at the top, set to the mode used last time (Voice the first time), and a **"日本語 | EN"** switch, set to the phone's language the first time (`ja-JP` if the browser language starts with `ja`, else `en-US`). Both choices are remembered on the phone.
 2. If the browser has no speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`), Voice shows the text box from version 1 instead, with a short note: "Voice input isn't available here."
-3. The user taps a big **mic** button and speaks. It shows that it's listening; they tap again to stop. Recognition also stops on its own after a pause.
-4. Each recognised phrase is added as a new line in a list under the mic. Each tap adds another line.
+3. The user presses and holds a big **mic** button ("Hold to talk") and speaks; it shows "Listening… release to stop". Letting go stops it, and sliding the finger off the button counts as letting go. Pauses while holding do not stop it; if the browser ends recognition while the button is still held, it restarts quietly. A quick tap (under about 300 ms) records nothing and shows "Hold to talk". On iPhone, holding does not select text or open the long-press menu.
+4. What was said during one hold is added as one line in a list under the mic, including a final result that arrives just after letting go. Each hold adds another line. If nothing was recognised, no line is added and "Didn't catch that. Hold and speak." shows.
 5. The user can tap a line to edit it, or remove it.
 6. **Save** puts all lines into one note (one line each, joined with newlines) and saves it as today. The list then clears.
 7. If recognition fails or mic permission is refused, a short message shows and the list is kept. The user can also type a line.
