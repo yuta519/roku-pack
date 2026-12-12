@@ -7,7 +7,9 @@ type Recognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult:
+    | ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void)
+    | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -34,26 +36,71 @@ export type HoldSession = {
   cancel(): void;
 };
 
+// Restarting at once after the browser ends can loop; wait a moment.
+const RESTART_DELAY_MS = 150;
+// This many ends in a row, each quick and with nothing heard, means recognition is not working.
+const MAX_QUICK_EMPTY_ENDS = 5;
+const QUICK_END_MS = 1000;
+
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
-// it restarts quietly. Results that arrive after release, before the browser ends, are kept.
+// it restarts after a moment. Results that arrive after release, before the browser ends, are kept.
+// If an error ends the hold, words already heard are still passed to onDone, then onError.
 export function startHoldToTalk(
   language: SpeechLanguage,
   handlers: { onDone(text: string): void; onError(error: SpeechError): void },
 ): HoldSession {
   const Recognition = recognitionClass()!;
-  const phrases: string[] = [];
+  // Japanese is written without spaces between phrases.
+  const separator = language === 'ja-JP' ? '' : ' ';
+  // Final phrases of each recognition round (one round per restart).
+  const rounds: string[][] = [];
   let held = true;
   let finished = false;
   let recognition: Recognition | null = null;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let roundStartedAt = 0;
+  let quickEmptyEnds = 0;
+
+  const heardText = () =>
+    rounds
+      .map((round) => round.join(separator))
+      .filter(Boolean)
+      .join(separator);
+
+  function stopRestart() {
+    if (restartTimer !== null) clearTimeout(restartTimer);
+    restartTimer = null;
+  }
+
+  function done() {
+    if (finished) return;
+    finished = true;
+    stopRestart();
+    handlers.onDone(heardText());
+  }
 
   function fail(error: SpeechError) {
     if (finished) return;
     finished = true;
     held = false;
+    stopRestart();
+    const text = heardText();
+    if (text) handlers.onDone(text);
     handlers.onError(error);
   }
 
+  // Android Chrome in continuous mode can repeat earlier words in a new final; keep the longer one.
+  function addFinal(round: string[], text: string) {
+    const previous = round[round.length - 1];
+    if (previous !== undefined && text.startsWith(previous)) round[round.length - 1] = text;
+    else if (previous === undefined || !previous.startsWith(text)) round.push(text);
+  }
+
   function begin() {
+    restartTimer = null;
+    const round: string[] = [];
+    rounds.push(round);
+    roundStartedAt = Date.now();
     try {
       recognition = new Recognition();
       recognition.lang = language;
@@ -61,8 +108,9 @@ export function startHoldToTalk(
       recognition.interimResults = false;
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          const text = event.results[i]?.[0]?.transcript.trim();
-          if (text) phrases.push(text);
+          const result = event.results[i];
+          const text = result?.[0]?.transcript.trim();
+          if (text && result.isFinal !== false) addFinal(round, text);
         }
       };
       recognition.onerror = (event) => {
@@ -74,11 +122,14 @@ export function startHoldToTalk(
       };
       recognition.onend = () => {
         if (finished) return;
-        if (held) begin();
-        else {
-          finished = true;
-          handlers.onDone(phrases.join(' '));
+        if (!held) {
+          done();
+          return;
         }
+        const quickAndEmpty = round.length === 0 && Date.now() - roundStartedAt < QUICK_END_MS;
+        quickEmptyEnds = quickAndEmpty ? quickEmptyEnds + 1 : 0;
+        if (quickEmptyEnds >= MAX_QUICK_EMPTY_ENDS) fail('failed');
+        else restartTimer = setTimeout(begin, RESTART_DELAY_MS);
       };
       recognition.start();
     } catch {
@@ -92,11 +143,14 @@ export function startHoldToTalk(
     release() {
       if (!held) return;
       held = false;
-      recognition?.stop();
+      // Between rounds nothing is listening, so finish now.
+      if (restartTimer !== null) done();
+      else recognition?.stop();
     },
     cancel() {
       held = false;
       finished = true;
+      stopRestart();
       recognition?.abort();
     },
   };

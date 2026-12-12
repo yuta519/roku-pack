@@ -110,7 +110,9 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
         aria-label="Hold to talk"
         style={[styles.micButton, listening && styles.micButtonListening]}
       >
-        <Text style={styles.micText}>{listening ? 'Listening… release to stop' : 'Hold to talk'}</Text>
+        <Text selectable={false} style={styles.micText}>
+          {listening ? 'Listening… release to stop' : 'Hold to talk'}
+        </Text>
       </View>
       {message && <Text style={styles.warning}>{message}</Text>}
       {lines.map((line) => (

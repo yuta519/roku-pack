@@ -1,12 +1,16 @@
 // Press-and-hold for the web, using pointer events so touch and a held mouse button both work.
 // The native app will swap this file.
 
-type HoldElement = Pick<HTMLElement, 'addEventListener' | 'removeEventListener' | 'releasePointerCapture'> & {
-  style: Record<string, string>;
-};
+type Listen = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+type HoldElement = Listen & Pick<HTMLElement, 'releasePointerCapture'> & { style: Record<string, string> };
+type Page = { window: Listen; document: Listen & { visibilityState: string } };
 
 // Returns a function that detaches the listeners.
-export function attachHoldPress(element: HoldElement, handlers: { onStart(): void; onEnd(): void }): () => void {
+export function attachHoldPress(
+  element: HoldElement,
+  handlers: { onStart(): void; onEnd(): void },
+  page: Page = { window, document },
+): () => void {
   // Holding must not select text, open the iPhone long-press menu, or scroll the page.
   Object.assign(element.style, {
     userSelect: 'none',
@@ -15,17 +19,33 @@ export function attachHoldPress(element: HoldElement, handlers: { onStart(): voi
     touchAction: 'none',
   });
 
-  let holding = false;
+  // The pointer that started the hold; other fingers are ignored.
+  let holding: { pointerId: number; pointerType: string } | null = null;
+
   const end = () => {
     if (!holding) return;
-    holding = false;
+    holding = null;
+    for (const [target, type, listener] of whileHeld) target.removeEventListener(type, listener);
     handlers.onEnd();
   };
-  const listeners: [string, (event: any) => void][] = [
+  const endIfSamePointer = (event: PointerEvent) => {
+    if (holding && event.pointerId === holding.pointerId) end();
+  };
+
+  // A release the button misses (outside the page, a lost focus, the app sent to the background) still ends the hold.
+  const whileHeld: [Listen, string, (event: any) => void][] = [
+    [page.window, 'pointerup', endIfSamePointer],
+    [page.window, 'pointercancel', endIfSamePointer],
+    [page.window, 'mouseup', (event: MouseEvent) => event.button === 0 && holding?.pointerType === 'mouse' && end()],
+    [page.window, 'blur', end],
+    [page.document, 'visibilitychange', () => page.document.visibilityState === 'hidden' && end()],
+  ];
+
+  const onButton: [string, (event: any) => void][] = [
     [
       'pointerdown',
       (event: PointerEvent) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || holding) return;
         event.preventDefault();
         // Touch pointers stick to the button they started on; release it so sliding off fires pointerleave.
         try {
@@ -33,17 +53,21 @@ export function attachHoldPress(element: HoldElement, handlers: { onStart(): voi
         } catch {
           // Not captured.
         }
-        holding = true;
+        holding = { pointerId: event.pointerId, pointerType: event.pointerType };
+        for (const [target, type, listener] of whileHeld) target.addEventListener(type, listener);
         handlers.onStart();
       },
     ],
-    ['pointerup', end],
-    ['pointerleave', end],
-    ['pointercancel', end],
+    ['pointerup', endIfSamePointer],
+    ['pointerleave', endIfSamePointer],
+    ['pointercancel', endIfSamePointer],
     ['contextmenu', (event: Event) => event.preventDefault()],
   ];
-  for (const [type, listener] of listeners) element.addEventListener(type, listener);
+  for (const [type, listener] of onButton) element.addEventListener(type, listener);
+
   return () => {
-    for (const [type, listener] of listeners) element.removeEventListener(type, listener);
+    for (const [type, listener] of onButton) element.removeEventListener(type, listener);
+    for (const [target, type, listener] of whileHeld) target.removeEventListener(type, listener);
+    holding = null;
   };
 }

@@ -30,8 +30,8 @@ class FakeRecognition {
     this.aborted = true;
   }
   // Continuous mode: results grow; resultIndex points at the new one.
-  say(text: string) {
-    this.results.push([{ transcript: text }]);
+  say(text: string, isFinal = true) {
+    this.results.push(Object.assign([{ transcript: text }], { isFinal }));
     this.onresult?.({ resultIndex: this.results.length - 1, results: this.results });
   }
   end() {
@@ -47,11 +47,13 @@ function hold(language: 'ja-JP' | 'en-US' = 'en-US') {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   FakeRecognition.all = [];
   (globalThis as any).SpeechRecognition = FakeRecognition;
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   delete (globalThis as any).SpeechRecognition;
   delete (globalThis as any).webkitSpeechRecognition;
 });
@@ -110,6 +112,9 @@ test('if the browser ends while still held, it restarts quietly and keeps what w
   first.onerror?.({ error: 'no-speech' });
   first.end();
 
+  // The restart waits a moment.
+  expect(FakeRecognition.all).toHaveLength(1);
+  jest.advanceTimersByTime(150);
   expect(FakeRecognition.all).toHaveLength(2);
   expect(FakeRecognition.last.started).toBe(1);
   FakeRecognition.last.say('ten reps');
@@ -179,4 +184,125 @@ test('has a message for each error', () => {
   expect(speechErrorMessage('noSpeech')).toBe("Didn't catch that. Hold and speak.");
   expect(speechErrorMessage('denied')).toMatch(/Microphone/);
   expect(speechErrorMessage('failed')).toMatch(/stopped/);
+});
+
+describe('version 1.1 hold fixes', () => {
+  test('letting go while a restart is waiting ends at once, and no restart happens later', () => {
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('bench 60');
+    FakeRecognition.last.end();
+
+    session.release();
+    jest.advanceTimersByTime(1000);
+
+    expect(FakeRecognition.all).toHaveLength(1);
+    expect(onDone).toHaveBeenCalledWith('bench 60');
+  });
+
+  test('a cancel while a restart is waiting stops it too', () => {
+    const { session, onDone } = hold();
+    FakeRecognition.last.end();
+
+    session.cancel();
+    jest.advanceTimersByTime(1000);
+
+    expect(FakeRecognition.all).toHaveLength(1);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test('stops with "failed" after 5 quick ends with nothing heard, instead of looping', () => {
+    const { onDone, onError } = hold();
+
+    for (let round = 0; round < 5; round++) {
+      jest.advanceTimersByTime(100);
+      FakeRecognition.last.end();
+      jest.advanceTimersByTime(150);
+    }
+
+    expect(onError).toHaveBeenCalledWith('failed');
+    expect(onDone).not.toHaveBeenCalled();
+    expect(FakeRecognition.all).toHaveLength(5);
+  });
+
+  test('slow ends, or ends after a result, keep restarting while held', () => {
+    const { onError } = hold();
+
+    for (let round = 0; round < 8; round++) {
+      jest.advanceTimersByTime(round % 2 ? 1500 : 100);
+      if (round % 3 === 0) FakeRecognition.last.say(`word ${round}`);
+      FakeRecognition.last.end();
+      jest.advanceTimersByTime(150);
+    }
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(FakeRecognition.all).toHaveLength(9);
+  });
+
+  test.each([
+    ['network', 'offline'],
+    ['audio-capture', 'failed'],
+  ])('an error (%s) still keeps the words already heard, and shows the error', (browserError, kind) => {
+    const { onDone, onError } = hold();
+    FakeRecognition.last.say('bench 60 kilo');
+
+    FakeRecognition.last.onerror?.({ error: browserError });
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('bench 60 kilo');
+    expect(onError).toHaveBeenCalledWith(kind);
+  });
+
+  test('a quick tap still discards what was heard, even if an error follows', () => {
+    const { session, onDone, onError } = hold();
+    FakeRecognition.last.say('oops');
+
+    session.cancel();
+    FakeRecognition.last.onerror?.({ error: 'network' });
+
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  test('Android repeats: a final that starts with the previous final replaces it', () => {
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('bench');
+    FakeRecognition.last.say('bench 60');
+    FakeRecognition.last.say('bench 60 kilo');
+    FakeRecognition.last.say('then 8');
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('bench 60 kilo then 8');
+  });
+
+  test('a shorter repeat of the previous final is dropped, and non-final results are ignored', () => {
+    const { session, onDone } = hold();
+    FakeRecognition.last.say('bench 60 kilo');
+    FakeRecognition.last.say('bench 60');
+    FakeRecognition.last.say('ten', false);
+
+    session.release();
+    FakeRecognition.last.end();
+
+    expect(onDone).toHaveBeenCalledWith('bench 60 kilo');
+  });
+
+  test('Japanese rounds are joined with no space; English with a space', () => {
+    for (const [language, expected] of [
+      ['ja-JP', 'ベンチ60キロ10回'],
+      ['en-US', 'ベンチ60キロ 10回'],
+    ] as const) {
+      FakeRecognition.all = [];
+      const { session, onDone } = hold(language);
+      FakeRecognition.last.say('ベンチ60キロ');
+      FakeRecognition.last.end();
+      jest.advanceTimersByTime(150);
+      FakeRecognition.last.say('10回');
+      session.release();
+      FakeRecognition.last.end();
+
+      expect(onDone).toHaveBeenCalledWith(expected);
+    }
+  });
 });
