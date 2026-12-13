@@ -225,7 +225,7 @@ Friends want to see each other's workouts. With one sheet per user that is impos
 
 **Setup (Yuta, once)**
 
-1. A spreadsheet "Roku Pack DB" in Yuta's Drive with tabs `members` (`email`, `display_name`, `joined_at`, `google_sub`), `workouts` (`id`, `user_email`, `date`, `raw_text`, `created_at`) and `sets` (`entry_id`, `exercise`, `set`, `reps`, `weight_kg`). The script creates missing tabs and headers, and saves the spreadsheet's id for requests (`setup`, run once from the editor: a web app cannot use its bound spreadsheet).
+1. A spreadsheet "Roku Pack DB" in Yuta's Drive with tabs `members` (`email`, `display_name`, `joined_at`, `google_sub`), `workouts` (`id`, `user_email`, `date`, `raw_text`, `created_at`, `user_sub`) and `sets` (`entry_id`, `exercise`, `set`, `reps`, `weight_kg`). The script creates missing tabs and headers, and saves the spreadsheet's id for requests (`setup`, run once from the editor: a web app cannot use its bound spreadsheet).
 2. The script is pasted into Extensions > Apps Script and deployed as a web app: Execute as **Me**, Who has access **Anyone**. The script itself refuses every non-member.
 3. A Google OAuth web client asking only for `openid email profile` (no Drive). Repo variables: `GOOGLE_CLIENT_ID` and `ROKU_API_URL` (the web app URL); the script also needs the client ID (Script Properties `GOOGLE_CLIENT_ID`).
 
@@ -247,7 +247,7 @@ One spreadsheet, "Roku Pack DB":
 | Tab | One row per | Columns |
 |---|---|---|
 | `members` | Friend allowed in | `email` (Google account), `display_name` (shown in the feed), `joined_at`, `google_sub` (the Google account id, recorded on first sign-in) |
-| `workouts` | Saved note (voice or form) | `id`, `user_email` (from the verified token), `date`, `raw_text`, `created_at` |
+| `workouts` | Saved note (voice or form) | `id`, `user_email`, `date`, `raw_text`, `created_at`, `user_sub` (the Google account id, both from the verified token) |
 | `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
 
 Every text cell is written with a leading `'`, so Sheets stores it as text: nothing becomes a formula (`=`, `+`, `-`, `@`) or a date. Numbers (`set`, `reps`, `weight_kg`) are stored as numbers. Sets rows with no `workouts` row (a half-finished save) are ignored by every read.
@@ -295,6 +295,14 @@ Error codes: `unauthenticated` (token missing, invalid or expired), `not_member`
 - **Refused for good.** The form checks the same limits as the backend before queueing (≤ 50 exercises, ≤ 500 sets, the value ranges). An entry the script still refuses for good (`bad_request`, `conflict`) leaves the queue for a "Couldn't save" list on Log, with Copy and Remove, so later entries are not blocked.
 - `not_configured` (no web app URL, or the backend not set up) shows "The app is not set up yet."
 - A quiet renewal gives up after about 5 s, so "Sign in again" appears quickly.
+
+### After the second review
+
+- **One session generation.** The app keeps one session: who is signed in, their token, and a generation that moves on with every sign-in, sign-out or account change (so A → B → A is noticed). Every request (send, History, last time, feed, membership check) captures `{account, token, generation}` before any await, picks the queue or saved data of that account, and checks the generation after every await before it writes state, removes from the queue, saves or shows anything. Screens listen to the session and clear private views at once when it changes.
+- **Errors belong to their request.** A `not_member` or a refused token applies only to the account that made the request: only its data is deleted and marked, and a token is cleared only if it is still the active one.
+- **One denial handler.** Any `not_member`, from any read or write (an empty-queue Log open included), clears that account's saved feed and rows, sets the mark and invalidates the session, so an older successful answer cannot fill the screens again. While marked, reads answer "not a member" without asking the script.
+- **The mark can clear.** While marked, with a valid token, Sign in (and Friends ↻ Refresh) ask the script again quietly; a member now goes straight to Log. Google's button stays under the message, with "Signed in with the wrong account? Use another Google account".
+- **Rows belong to a Google account.** `workouts.user_sub` (from the verified token) owns each row. History, last time, retries and conflicts compare it with the caller's account, and the feed shows a row only if its `user_sub` is a current member's `google_sub`. So a recycled email address never shows or claims the old holder's rows.
 
 ### Risks (version 2.0)
 

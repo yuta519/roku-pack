@@ -53,10 +53,10 @@ One spreadsheet, **Roku Pack DB**:
 | Tab | One row per | Columns |
 |---|---|---|
 | `members` | Friend allowed in | `email`, `display_name`, `joined_at`, `google_sub` (Google account id, fixed on first sign-in) |
-| `workouts` | Saved note (voice or form) | `id`, `user_email`, `date`, `raw_text`, `created_at` |
+| `workouts` | Saved note (voice or form) | `id`, `user_email`, `date`, `raw_text`, `created_at`, `user_sub` (owner: the Google account id) |
 | `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
 
-Every text cell is written with a leading `'`, so nothing typed or spoken becomes a formula or a date. `user_email` comes only from the verified token.
+Every text cell is written with a leading `'`, so nothing typed or spoken becomes a formula or a date. `user_email` and `user_sub` come only from the verified token. Rows belong to `user_sub`, not to the email: History, retries and conflicts compare it with the caller's account, and the feed shows a row only if its `user_sub` is a current member's `google_sub`.
 
 On the phone (browser storage, per device):
 
@@ -99,6 +99,27 @@ sequenceDiagram
 - The browser sends a `text/plain` body, so there is no CORS preflight; it follows the Apps Script redirect to the answer.
 - The script never takes an email, a user, an owner or a spreadsheet id from the request body. It opens Roku Pack DB by the id `setup` saved in Script Properties (a web app cannot use its bound spreadsheet).
 - A member's first sign-in records their Google account id (`google_sub`); later requests must come from that same account.
+
+## The session on the phone
+
+```mermaid
+flowchart LR
+  AUTH["auth: who is signed in, token,<br/>generation (moves on with every<br/>sign-in, sign-out, denial)"]
+  REQ["Each request<br/>captures account + token + generation<br/>before any await"]
+  CHECK{"Same generation<br/>after the await?"}
+  USE["Write state, remove from queue,<br/>save, show"]
+  DROP["Drop the answer"]
+  DENY["One denial handler:<br/>delete that account's saved feed and rows,<br/>mark it, invalidate the session"]
+  SCREENS["Screens listen: clear private views,<br/>load again for the new session"]
+  AUTH --> REQ --> CHECK
+  CHECK -- yes --> USE
+  CHECK -- no --> DROP
+  REQ -- "not_member" --> DENY --> AUTH
+  AUTH -. "changed" .-> SCREENS
+```
+
+- A refused token is cleared only if it is still the active one; a late `not_member` marks only the account that asked.
+- While marked "not a member", reads answer that without asking the script; Sign in and Friends ↻ Refresh ask again quietly (with a valid token), and a member now goes straight to Log.
 
 ## Main flows
 
