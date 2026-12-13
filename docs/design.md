@@ -2,7 +2,7 @@
 
 | Status | Last updated |
 |---|---|
-| Version 1 built; version 1.1 approved | 2026-12-11 |
+| Version 1.1 built; version 1.2 approved | 2026-12-12 |
 
 ## Problem
 
@@ -170,3 +170,42 @@ Exercise suggestions, rest or time fields, editing saved entries, and AI formatt
 5. Screens: Sign in, Log, History.
 6. Service worker for offline open.
 7. Real-phone tests, then share the link with friends.
+
+## Version 1.2: new look, last time's numbers, History by day
+
+Version 1.1 works but looks plain, and the form does not help people remember what they lifted last time. Version 1.2 gives the app its own look (approved mockups: warm maple for light, dark gym for dark), shows last time's numbers in the form, and groups History by day with simple totals.
+
+### Use-case details
+
+**Look**
+
+1. The app follows the phone's light/dark setting and switches live. Light = warm maple (off-white `#fbf7f2`, maple red `#d6342c`); dark = dark gym (`#121417`, lime `#c6f432`). Colours come from one theme file; no screen hard-codes colours.
+
+**Navigation**
+
+2. Log and History have bottom tabs **Log | History**, replacing the History link. Sign in has no tabs.
+
+**Voice**
+
+3. A big round mic in the middle labelled "Hold to talk", with the hint "Hold, speak one set, let go". The language switch sits top right. Lines show as cards with a ✕. "+ Type a line" stays. Save reads "Save (N lines)" and is disabled with no lines. Hold-to-talk behaviour does not change.
+
+**Form: last time's numbers**
+
+4. When an exercise name is filled in, the app finds the most recent saved form entry with the same name (trimmed, case-insensitive). It looks in the sheet's `sets` rows (joined to `workouts` for the date) and in entries still waiting in the outbox.
+5. If found, the card shows "Last time, <date>: 60×10, 60×8 · Use". Tapping **Use** replaces this card's sets with last time's sets (reps and kg).
+6. Each set row shows last time's set with the same number, in grey, in a "Last" column. It is empty if there is none.
+7. If nothing is found, nothing is shown. If the sheet cannot be read (offline, signed out), it uses what was already loaded plus the outbox, and shows no error.
+8. The app reads the sheet's `sets` and `workouts` rows when Log opens and after each successful sync, and keeps them in memory. No extra request per keystroke.
+
+**History by day**
+
+9. Entries are grouped by `date`, newest day first. The day header reads "Today · Thu Dec 11", "Yesterday · Wed Dec 10", or "Mon Dec 8" (English).
+10. Each day shows stats from its form entries only: the number of distinct exercises, the number of sets, and total kg (sum of kg × reps), e.g. "2 exercises · 5 sets · 2,915 kg". Voice notes are not counted. A day with no form entries has no stats line.
+11. Inside a day, entries are newest first. Entries still waiting show "· waiting to sync". Reading errors and sign-in messages stay as in version 1.1.
+
+**Unchanged:** saving, the outbox, sync, offline, errors, demo mode (it supports everything above, including last time's numbers from the fake sheet), and the sheet format.
+
+### Notes
+
+- The mockups show last time's sets as kg×reps (`60×10`) and the form's columns as SET, LAST, KG, REPS; the app follows them. The readable `raw_text` saved to `workouts` keeps its version 1.1 form (`10×60kg`) so the sheet format does not change.
+- Totals are a simple sum of kg × reps; bodyweight sets (0 kg) count their sets but add no kg.

@@ -242,3 +242,15 @@ Spec: "Version 1.1" in `docs/design.md`.
 - [x] **Checks:** `tsc`, `npm test`, `npm run export:web`, and both modes in `npm run web:demo` on a port other than 8081.
 
 Done 2026-12-11. Checked: `tsc` clean, Jest 89/89, export passes with no demo code, both modes driven in a separate headless browser against `npm run web:demo` (speech faked; a real mic needs a real phone).
+
+## Version 1.2 tasks (2026-12-12)
+
+Spec: "Version 1.2" in `docs/design.md`; mockups approved by Yuta (warm maple light, dark gym dark).
+
+- [ ] **Theme:** `src/theme.ts` with the light and dark palettes, picked from the phone setting (`useColorScheme`, live). Styles built from the theme; a test fails if a screen or component file contains a colour literal.
+- [ ] **Navigation:** Log and History move into a tab group with bottom tabs **Log | History**; Sign in stays outside. Screens draw their own title row (title left, language switch and demo label right).
+- [ ] **Sheet reads:** `sheets client` gets `readSetRows` (the `sets` tab with numbers). Tests first.
+- [ ] **Last time:** `src/last-time.ts` finds the latest form entry per exercise name (trimmed, case-insensitive) from sheet rows joined to `workouts`, plus the outbox; formats "Dec 8" and `60×10, 60×8`. Form logic gets "Use" (copy last sets into the card). Tests first.
+- [ ] **Log:** loads `workouts` + `sets` rows on open and after each successful sync (kept in memory; read errors are silent). Voice: round mic, hint, line cards, "Save (N lines)". Form: "Last time … · Use" line, SET / LAST / KG / REPS rows.
+- [ ] **History by day:** `src/history.ts` groups by `date` with "Today · …", "Yesterday · …" or "Mon Dec 8" titles, per-day stats from form entries (exercises, sets, total kg), entries newest first. Tests first.
+- [ ] **Checks:** `tsc`, `npm test`, `npm run export:web`, and `npm run web:demo` in light and dark in a separate headless browser, with screenshots at `/tmp/roku-v12-*.png`.
