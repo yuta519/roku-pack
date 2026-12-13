@@ -39,3 +39,39 @@
 - `_layout` now ignores a failed Google load at startup, so a missing client ID no longer shows the red dev error; the Sign in button still shows the message.
 - Mistake: while testing, `roku` stopped Yuta's dev server on 8081. It now stops only processes it started.
 - Checked: `tsc` clean, Jest 36/36 under Node 24. Still uncommitted.
+
+## 2026-12-11 — Demo mode, commits
+
+- Yuta wanted to try the app without Google sign-in. Added demo mode (`npm run web:demo`): fake sign-in, a fake sheet in browser storage, a panel with Expire sign-in / Delete sheet / Fail next send.
+- Yuta authorised commits. `7763e3c` feat: Roku Pack v1 web app with demo mode (the whole app).
+- Demo review: Codex found 1 Blocking (a demo note lost when storage is full) and 2 Important (the flag could switch on in a real export; "Fail next send" used up by History). Fixed in `9b7b3ca` fix: Harden demo mode, with 4 Nits. Jest 49/49; an export with the flag set produces the same files as a normal export.
+- `roku` asked to run `rm -rf` on a command substitution; I declined it and had it delete its temp folder by the literal path.
+- Demo re-review: no Blocking points. Codex rated the key rename (old demo data no longer read) Important. Dropped: demo data only, so migration code is overkill. If it shows up, clear site data for `localhost:8081`. The uncaught "Delete sheet" error when storage is full was also skipped (demo-only Nit).
+
+## 2026-12-11 — v1.1 decided: voice-first Log and a workout form
+
+- Yuta: a text box makes people feel they must type. Decided:
+  - a big mic button using the browser's speech recognition, with the text box as fallback;
+  - a list of spoken lines, saved as one note;
+  - a "日本語 | EN" switch that follows the phone's language at first;
+  - a "Voice | Form" switch, with the last mode remembered;
+  - a form with free-text exercise names and sets of reps + kg;
+  - form saves also write a new `sets` tab (`entry_id, exercise, set, reps, weight_kg`).
+- My constraint for the build: append `sets` rows first and the `workouts` row last, and skip sets already in the tab, so a retry never loses or doubles them.
+- Still open: mic support inside an iPhone home-screen app. It needs HTTPS, so it waits for GitHub Pages or a tunnel.
+
+## 2026-12-11 — v1.1 built and review round 1
+
+- `6c2ac4b` docs and `a953cf0` feat: Voice | Form Log. Jest 89/89. Checked in a headless browser with fake speech.
+- Review: Codex raised 2 Blocking (a speech result during Save saved lines twice; old demo data crashed the demo) and 4 Important (mode switch drops drafts, no total length cap, a blank `sets` tab made by hand, huge numbers). The Claude reviewer raised 1 Important (mode switch).
+- Fixed in `03014cc`: 8 points. Jest 106/106. Skipped: a hand-made or renamed `sets` tab, and two phones adding the tab at once.
+- Yuta: keep `12×0kg` for bodyweight for now. Offline voice-to-text is not possible without a server, so we keep the "needs a signal" message.
+- Review round 2 of v1.1: no Blocking points. Last edge cases fixed in `e31a1f8`: trimmed-line comparison after Save, demo reset also clears the demo sheet id, form errors name the exercise and set. Checked by me: `tsc` clean, Jest 111/111.
+
+## 2026-12-11 — Hold to talk
+
+- Yuta: record only while the mic button is held; release stops it. Built in `72ee36a` (Jest 122/122).
+- Review: the main finding from both reviewers was that a missed release (Alt-Tab, a call, a second mouse button) left the mic on. That breaks Yuta's rule. Also: a second finger ended the hold, the restart loop had no limit, an error dropped words already heard, Android may repeat words in continuous mode, and Japanese rounds were joined with spaces.
+- Not changed: recognition starts on press, and a quick tap is thrown away after it. Starting late would cut off the first word. Codex called this Blocking; I disagree, since the audio is still taken only while the button is held.
+- Rounds 2 and 3: no Blocking points on phones. Fixed: a mouse chord kept the mic on (`33f5b19`); the repeat filter is Android-only, so real repeats are kept elsewhere; a quick tap plus an early error now discards; a 2 s safety timer. Last fix in `1c86aee`: Android drops only a true repeated start, so "squat 100" then "10" keeps both; the timer aborts the recognizer. I checked the diff: `tsc` clean, Jest 162/162.
+- Accepted limits (Android only): a phrase really said twice in one hold is dropped. In Japanese there are no word boundaries, so a short phrase that matches the start of the earlier text (e.g. "100" then "10") is also dropped. Workaround: let go between sets.
