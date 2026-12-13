@@ -45,7 +45,7 @@ function setup() {
       ['member-a@example.com', 'Member A', '2026-12-01', ''],
       ['Member-B@Example.com ', 'Member B', '2026-12-01', ''],
     ],
-    workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at']],
+    workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub']],
     sets: [['entry_id', 'exercise', 'set', 'reps', 'weight_kg']],
   });
   const tokens = createFakeTokenInfo(Object.fromEntries(Object.entries(tokenClaims).map(([name, c]) => [TOKENS[name as keyof typeof TOKENS], c])));
@@ -171,7 +171,14 @@ describe('save', () => {
     const result = t.call({ action: 'save', idToken: TOKENS.a, email: 'member-b@example.com', entry: { ...entry(ID.e1), user_email: 'member-b@example.com' } });
 
     expect(result).toEqual({ ok: true, saved: true });
-    expect(t.db.tabs.workouts[1]).toEqual([ID.e1, 'member-a@example.com', '2026-12-12', 'Bench press: 10×60kg, 8×60kg', '2026-12-12T14:00:00-05:00']);
+    expect(t.db.tabs.workouts[1]).toEqual([
+      ID.e1,
+      'member-a@example.com',
+      '2026-12-12',
+      'Bench press: 10×60kg, 8×60kg',
+      '2026-12-12T14:00:00-05:00',
+      'sub-member-a@example.com',
+    ]);
   });
 
   test('writes the sets rows before the workouts row, under the lock', () => {
@@ -355,7 +362,7 @@ describe('the Apps Script entry points', () => {
 
     expect(db.tabs).toEqual({
       members: [['email', 'display_name', 'joined_at', 'google_sub']],
-      workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at']],
+      workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub']],
       sets: [['entry_id', 'exercise', 'set', 'reps', 'weight_kg']],
     });
   });
@@ -503,5 +510,59 @@ describe('fix round: v2.0 backend', () => {
       expect(t.call({ action: 'whoami', idToken: forged })).toEqual({ ok: false, error: 'unauthenticated' });
       expect(t.tokens.calls).toBe(1);
     });
+  });
+});
+
+describe('fix round 2: rows belong to a Google account, not an email', () => {
+  // The owner clears Member A's google_sub, and the address now belongs to someone else (a recycled email).
+  function recycled() {
+    const t = setup();
+    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1, { sets: benchSets }) });
+    t.db.tabs.members = t.db.tabs.members.map((row) => (row[0] === 'member-a@example.com' ? [row[0], row[1], row[2], ''] : row));
+    expect(t.call({ action: 'whoami', idToken: TOKENS.other_account_a }).ok).toBe(true);
+    return t;
+  }
+
+  test("the new holder of a recycled email sees none of the old holder's rows in History", () => {
+    expect(recycled().call({ action: 'history', idToken: TOKENS.other_account_a })).toEqual({ ok: true, workouts: [], sets: [] });
+  });
+
+  test("the old holder's rows leave the feed; they are not shown as the new holder's", () => {
+    const result = recycled().call({ action: 'feed', idToken: TOKENS.b });
+
+    expect(result.items.map((i: { id: string }) => i.id)).toEqual([]);
+  });
+
+  test("the new holder cannot claim the old holder's entry id", () => {
+    const t = recycled();
+
+    expect(t.call({ action: 'save', idToken: TOKENS.other_account_a, entry: entry(ID.a1) })).toEqual({ ok: false, error: 'conflict' });
+  });
+
+  test("a member's own retry is still matched by their Google account", () => {
+    const t = setup();
+    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1) });
+
+    expect(t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1) })).toEqual({ ok: true, saved: false });
+  });
+
+  test('old rows with no user_sub are left out of History and the feed', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    t.db.appendRows('workouts', [[`'${ID.a2}`, "'member-a@example.com", "'2026-12-12", "'old row", "'2026-12-12T10:00:00-05:00", '']]);
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts).toEqual([]);
+    expect(t.call({ action: 'feed', idToken: TOKENS.a }).items).toEqual([]);
+  });
+
+  test('members are read once per request', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    let reads = 0;
+    const db = { ...t.db, readRows: (tab: string) => { if (tab === 'members') reads += 1; return t.db.readRows(tab); } };
+
+    t.call({ action: 'feed', idToken: TOKENS.a }, { db });
+
+    expect(reads).toBe(1);
   });
 });

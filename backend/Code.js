@@ -11,10 +11,13 @@
 var TABS = {
   // google_sub: the member's Google account id, recorded on their first sign-in.
   members: ['email', 'display_name', 'joined_at', 'google_sub'],
-  workouts: ['id', 'user_email', 'date', 'raw_text', 'created_at'],
+  // user_sub: the Google account id from the verified token. Rows belong to it, not to the email,
+  // so someone who later gets a recycled email address never sees or claims the old holder's rows.
+  workouts: ['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub'],
   sets: ['entry_id', 'exercise', 'set', 'reps', 'weight_kg'],
 };
 var MEMBER_SUB_COLUMN = 3;
+var WORKOUT_SUB_COLUMN = 5;
 
 var LIMITS = {
   noteChars: 5000,
@@ -74,7 +77,8 @@ function verifyIdToken(idToken, deps) {
   var nowSeconds = Math.floor(deps.nowMs() / 1000);
 
   // Quota guard: read the payload (no signature check) and refuse tokens that cannot be ours before asking
-  // Google. tokeninfo below is the real check.
+  // Google. This stops junk and scanners using up the tokeninfo quota; it does not stop a caller who sends
+  // a well-formed token. tokeninfo below is the real check.
   var unverified = readJwtPayload(idToken, deps);
   if (!unverified || unverified.aud !== deps.clientId || !(Number(unverified.exp) > nowSeconds)) return null;
 
@@ -138,19 +142,23 @@ function readMembers(db) {
 
 // Trust on first use: the first sign-in records the Google account id; later requests must match it,
 // so someone who gets a recycled email address cannot take over the member.
+// Returns the members map for the rest of the request (members is read once), or null if refused.
 function checkMemberAccount(caller, deps) {
-  var member = readMembers(deps.db).get(caller.email);
+  var members = readMembers(deps.db);
+  var member = members.get(caller.email);
   if (!member) return null;
-  if (member.sub) return member.sub === caller.sub ? member : null;
+  if (member.sub) return member.sub === caller.sub ? members : null;
   return deps.lock.withLock(function () {
-    var fresh = readMembers(deps.db).get(caller.email);
-    if (!fresh) return null;
-    if (!fresh.sub) {
-      deps.db.setCell('members', fresh.row, MEMBER_SUB_COLUMN, asText(caller.sub));
+    var fresh = readMembers(deps.db);
+    var row = fresh.get(caller.email);
+    if (!row) return null;
+    if (!row.sub) {
+      deps.db.setCell('members', row.row, MEMBER_SUB_COLUMN, asText(caller.sub));
       deps.flush();
+      row.sub = caller.sub;
       return fresh;
     }
-    return fresh.sub === caller.sub ? fresh : null;
+    return row.sub === caller.sub ? fresh : null;
   });
 }
 
@@ -164,12 +172,12 @@ function handleRequest(body, deps) {
     var caller = verifyIdToken(body.idToken, deps);
     if (!caller) return fail('unauthenticated');
 
-    if (!checkMemberAccount(caller, deps)) return fail('not_member');
-    var members = readMembers(deps.db);
+    var members = checkMemberAccount(caller, deps);
+    if (!members) return fail('not_member');
 
     var action = typeof body.action === 'string' ? ACTIONS.get(body.action) : undefined;
     if (!action) return fail('unknown_action');
-    return action(body, { email: caller.email, members: members }, deps);
+    return action(body, { email: caller.email, sub: caller.sub, members: members }, deps);
   } catch (e) {
     // Never return or log details: they could include data or the token.
     return fail('server_error');
@@ -193,8 +201,8 @@ var ACTIONS = new Map([
           return cellText(row[0]) === entry.id;
         })[0];
         if (existing) {
-          // A retry of the caller's own save writes nothing; someone else's id is refused.
-          return normaliseEmail(existing[1]) === caller.email ? ok({ saved: false }) : fail('conflict');
+          // A retry of the caller's own save writes nothing; anyone else's id (by Google account) is refused.
+          return cellText(existing[WORKOUT_SUB_COLUMN]) === caller.sub ? ok({ saved: false }) : fail('conflict');
         }
         deps.db.ensureTab('workouts', TABS.workouts);
         deps.db.ensureTab('sets', TABS.sets);
@@ -213,7 +221,7 @@ var ACTIONS = new Map([
         }
         deps.flush();
         deps.db.appendRows('workouts', [
-          [asText(entry.id), asText(caller.email), asText(entry.date), asText(entry.raw_text), asText(entry.created_at)],
+          [asText(entry.id), asText(caller.email), asText(entry.date), asText(entry.raw_text), asText(entry.created_at), asText(caller.sub)],
         ]);
         deps.flush();
         return ok({ saved: true });
@@ -226,7 +234,7 @@ var ACTIONS = new Map([
       var workouts = deps.db
         .readRows('workouts')
         .filter(function (row) {
-          return normaliseEmail(row[1]) === caller.email;
+          return cellText(row[WORKOUT_SUB_COLUMN]) === caller.sub;
         })
         .map(workoutFromRow);
       return ok({ workouts: workouts, sets: setsFor(deps.db, workouts) });
@@ -242,17 +250,21 @@ var ACTIONS = new Map([
         if (!cursor) return fail('bad_request');
       }
 
-      // Only current members; by display name, never by email.
+      // Only rows whose Google account is a current member's (members.google_sub); by display name, never by email.
+      var memberBySub = new Map();
+      caller.members.forEach(function (member) {
+        if (member.sub) memberBySub.set(member.sub, member);
+      });
       var posts = deps.db
         .readRows('workouts')
         .filter(function (row) {
-          return caller.members.has(normaliseEmail(row[1]));
+          return memberBySub.has(cellText(row[WORKOUT_SUB_COLUMN]));
         })
         .map(function (row) {
-          var email = normaliseEmail(row[1]);
+          var sub = cellText(row[WORKOUT_SUB_COLUMN]);
           var workout = workoutFromRow(row);
-          workout.author = caller.members.get(email).name;
-          workout.isYou = email === caller.email;
+          workout.author = memberBySub.get(sub).name;
+          workout.isYou = sub === caller.sub;
           workout.time = Math.max(0, Date.parse(workout.created_at) || 0);
           return workout;
         })

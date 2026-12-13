@@ -15,8 +15,8 @@ const SEED_IDS = {
   mio1: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0a03',
 };
 const FRIENDS = [
-  { email: 'kai.demo@example.com', name: 'Kai (demo)' },
-  { email: 'mio.demo@example.com', name: 'Mio (demo)' },
+  { email: 'kai.demo@example.com', name: 'Kai (demo)', sub: 'demo-sub-kai' },
+  { email: 'mio.demo@example.com', name: 'Mio (demo)', sub: 'demo-sub-mio' },
 ];
 
 type SyncStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
@@ -25,21 +25,21 @@ type Tabs = Record<string, FakeCell[][]>;
 // Clearly fake friends with a few posts, so the feed has something in it.
 function seed(nowMs: number): Tabs {
   const hoursAgo = (h: number) => new Date(nowMs - h * 3_600_000);
-  const post = (email: string, rawText: string, at: Date, id: string) => {
+  const post = (friend: (typeof FRIENDS)[number], rawText: string, at: Date, id: string) => {
     const e = makeEntry(rawText, at, id);
-    return [e.id, email, e.date, e.raw_text, e.created_at];
+    return [e.id, friend.email, e.date, e.raw_text, e.created_at, friend.sub];
   };
   return {
     members: [
       ['email', 'display_name', 'joined_at', 'google_sub'],
       [DEMO_USER.email, DEMO_USER.name, '2026-12-01', ''],
-      ...FRIENDS.map((f) => [f.email, f.name, '2026-12-01', `demo-sub-${f.name}`]),
+      ...FRIENDS.map((f) => [f.email, f.name, '2026-12-01', f.sub]),
     ],
     workouts: [
-      ['id', 'user_email', 'date', 'raw_text', 'created_at'],
-      post(FRIENDS[0].email, 'Pull-up: 10×0kg, 8×0kg\nRow: 10×40kg', hoursAgo(26), SEED_IDS.kai2),
-      post(FRIENDS[1].email, 'ベンチ60キロ10回\n懸垂 12回 3セット', hoursAgo(3), SEED_IDS.mio1),
-      post(FRIENDS[0].email, 'Bench press: 10×62.5kg, 8×62.5kg\nSquat: 8×80kg, 8×80kg, 6×85kg', hoursAgo(1), SEED_IDS.kai1),
+      ['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub'],
+      post(FRIENDS[0], 'Pull-up: 10×0kg, 8×0kg\nRow: 10×40kg', hoursAgo(26), SEED_IDS.kai2),
+      post(FRIENDS[1], 'ベンチ60キロ10回\n懸垂 12回 3セット', hoursAgo(3), SEED_IDS.mio1),
+      post(FRIENDS[0], 'Bench press: 10×62.5kg, 8×62.5kg\nSquat: 8×80kg, 8×80kg, 6×85kg', hoursAgo(1), SEED_IDS.kai1),
     ],
     sets: [
       ['entry_id', 'exercise', 'set', 'reps', 'weight_kg'],
@@ -58,8 +58,8 @@ function seed(nowMs: number): Tabs {
 function readStore(saved: string | null): Tabs | null {
   try {
     const tabs = saved ? JSON.parse(saved) : null;
-    // Demo data from before the google_sub column starts fresh.
-    return tabs && Array.isArray(tabs.members) && tabs.members[0]?.length === 4 && Array.isArray(tabs.workouts) && Array.isArray(tabs.sets) ? tabs : null;
+    // Demo data from before the google_sub / user_sub columns starts fresh.
+    return tabs && tabs.members?.[0]?.length === 4 && tabs.workouts?.[0]?.length === 6 && Array.isArray(tabs.sets) ? tabs : null;
   } catch {
     return null;
   }
