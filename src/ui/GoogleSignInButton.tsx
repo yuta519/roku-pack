@@ -27,7 +27,7 @@ export function GoogleSignInButton({ onSignedIn: signedIn }: { onSignedIn(): voi
 
   if (DEMO_MODE) {
     return (
-      <Pressable style={styles.button} onPress={demoSignIn}>
+      <Pressable style={styles.button} onPress={() => demoSignIn()}>
         <Text style={styles.buttonText}>Sign in (demo)</Text>
       </Pressable>
     );

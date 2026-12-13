@@ -58,6 +58,16 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   const outboxes = new Map<string, Outbox>();
   // The last good History rows per account, shared by History and last time.
   const historyBySub = new Map<string, History>();
+  // Accounts denied in this run of the app: marked at once, before the stored mark is written.
+  const deniedSubs = new Set<string>();
+  // Storage work for one account runs one at a time (saving its feed copy, denial cleanup, clearing the
+  // mark), so an older answer cannot write in the middle of a cleanup.
+  const chains = new Map<string, Promise<unknown>>();
+  function oneAtATimeFor<T>(sub: string, work: () => Promise<T>): Promise<T> {
+    const run = (chains.get(sub) ?? Promise.resolve()).then(work);
+    chains.set(sub, run.catch(() => {}));
+    return run;
+  }
 
   const feedKey = (sub: string) => `roku-pack.feed.${sub}`;
   const notMemberKey = (sub: string) => `roku-pack.notMember.${sub}`;
@@ -72,7 +82,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     return outbox;
   }
 
-  const isMarked = async (sub: string) => (await storage.getItem(notMemberKey(sub))) === 'true';
+  const isMarked = async (sub: string) => deniedSubs.has(sub) || (await storage.getItem(notMemberKey(sub))) === 'true';
   const savedFeedFor = async (sub: string): Promise<FeedItem[]> => {
     const raw = await storage.getItem(feedKey(sub));
     return raw ? JSON.parse(raw) : [];
@@ -82,10 +92,15 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   // remembered. If it is the signed-in session, the session is invalidated, so older answers cannot
   // fill the screens again and the screens clear themselves.
   async function deny(ctx: RequestContext, wasCurrent: boolean) {
+    // At once, before any await: from here no answer for this account fills a screen or a cache, and a
+    // switch during the cleanup below cannot invalidate the new session.
+    deniedSubs.add(ctx.sub);
     historyBySub.delete(ctx.sub);
-    await storage.removeItem(feedKey(ctx.sub));
-    await storage.setItem(notMemberKey(ctx.sub), 'true');
     if (wasCurrent) invalidateSession();
+    await oneAtATimeFor(ctx.sub, async () => {
+      await storage.removeItem(feedKey(ctx.sub));
+      await storage.setItem(notMemberKey(ctx.sub), 'true');
+    });
   }
 
   // A failed request, for the account that made it. Throws AccountChangedError if that account is no
@@ -110,16 +125,19 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     return result;
   }
 
-  // Asks the script whether the signed-in account is a member (after sign-in, or quietly while marked).
-  // A member clears the mark; a non-member is denied as everywhere else.
-  async function checkMembership(): Promise<SyncResult> {
-    const ctx = capture();
+  // Asks the script whether the account of `ctx` is a member (after sign-in, or quietly while marked).
+  // A member clears the mark; a non-member is denied as everywhere else. 'stale' if the session changed.
+  async function checkMembership(ctx: RequestContext | null = capture()): Promise<SyncResult> {
     if (!ctx?.token) return 'needsSignIn';
     try {
       await api.whoami(ctx.token);
       ctx.check();
-      await storage.removeItem(notMemberKey(ctx.sub));
-      return 'done';
+      await oneAtATimeFor(ctx.sub, async () => {
+        if (!ctx.current()) return;
+        deniedSubs.delete(ctx.sub);
+        await storage.removeItem(notMemberKey(ctx.sub));
+      });
+      return ctx.current() ? 'done' : 'stale';
     } catch (error) {
       try {
         return await handleError(error, ctx);
@@ -129,11 +147,22 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     }
   }
 
+  // Marked "not a member", with a valid token: ask again quietly, for the session captured now.
+  // True only if they are a member now and the session is still the same.
+  async function recheckMembership(): Promise<boolean> {
+    const ctx = capture();
+    if (!ctx?.token) return false;
+    const marked = await isMarked(ctx.sub);
+    if (!ctx.current() || !marked) return false;
+    return (await checkMembership(ctx)) === 'done' && ctx.current();
+  }
+
   return {
     api,
     outboxFor,
     savedFeedFor,
-    checkMembership,
+    checkMembership: () => checkMembership(),
+    recheckMembership,
 
     async isMarkedNotMember(sub = getSession()?.sub): Promise<boolean> {
       return !!sub && isMarked(sub);
@@ -218,8 +247,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       try {
         const page = await api.feed(null, ctx.token);
         ctx.check();
-        // Saved for the account it was asked for, to show offline.
-        await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
+        // Saved for the account it was asked for, to show offline; not if it was denied meanwhile.
+        await oneAtATimeFor(ctx.sub, async () => {
+          if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
+        });
         ctx.check();
         return { result: 'done', items: page.items, nextCursor: page.nextCursor };
       } catch (error) {
@@ -242,11 +273,11 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       }
     },
 
-    // Marked "not a member", with a valid token: ask again quietly. True if they are a member now.
-    async recheckMembership(): Promise<boolean> {
-      const ctx = capture();
-      if (!ctx?.token || !(await isMarked(ctx.sub))) return false;
-      return (await checkMembership()) === 'done';
+    // The Friends feed. Only a refresh the user asks for (↻ Refresh) re-checks a "not a member" mark, so the
+    // session change that follows a denial does not ask again: at most one whoami per denial.
+    async refreshFeed(options: { recheck: boolean }) {
+      if (options.recheck && (await this.isMarkedNotMember())) await recheckMembership();
+      return this.loadFeed();
     },
   };
 }

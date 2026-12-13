@@ -1,6 +1,6 @@
 import { isOnline } from '../connectivity';
 import { makeEntry } from '../entry';
-import { DEMO_CLIENT_ID, DEMO_USER } from './demo-identity';
+import { DEMO_CLIENT_ID, DEMO_OTHER_USER, DEMO_USER } from './demo-identity';
 import { createFakeCache, createFakeDb, createFakeLock, fakeSha256Hex, type FakeCell } from './fake-backend';
 
 // Demo mode's backend: the real Apps Script logic (backend/Code.js) on a fake spreadsheet kept in browser storage.
@@ -33,6 +33,7 @@ function seed(nowMs: number): Tabs {
     members: [
       ['email', 'display_name', 'joined_at', 'google_sub'],
       [DEMO_USER.email, DEMO_USER.name, '2026-12-01', ''],
+      [DEMO_OTHER_USER.email, DEMO_OTHER_USER.name, '2026-12-01', ''],
       ...FRIENDS.map((f) => [f.email, f.name, '2026-12-01', f.sub]),
     ],
     workouts: [
@@ -58,8 +59,13 @@ function seed(nowMs: number): Tabs {
 function readStore(saved: string | null): Tabs | null {
   try {
     const tabs = saved ? JSON.parse(saved) : null;
-    // Demo data from before the google_sub / user_sub columns starts fresh.
-    return tabs && tabs.members?.[0]?.length === 4 && tabs.workouts?.[0]?.length === 6 && Array.isArray(tabs.sets) ? tabs : null;
+    // Demo data from before the google_sub / user_sub columns, or without the second demo account, starts fresh.
+    const current =
+      tabs?.members?.[0]?.length === 4 &&
+      tabs.members.some((row: FakeCell[]) => row[0] === DEMO_OTHER_USER.email) &&
+      tabs.workouts?.[0]?.length === 6 &&
+      Array.isArray(tabs.sets);
+    return current ? tabs : null;
   } catch {
     return null;
   }

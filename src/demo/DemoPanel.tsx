@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { clearIdToken } from '../auth';
+import { clearIdToken, demoSignIn, getSignedInUser } from '../auth';
 import { useStyles } from '../styles';
 import { getDemoBackend } from './demo-backend';
+import { DEMO_OTHER_USER, DEMO_USER } from './demo-identity';
 import { refuseNextDemoSignIn } from './demo-sign-in';
 
 export function DemoPanel() {
@@ -38,6 +39,11 @@ export function DemoPanel() {
           },
         },
     { label: 'Fail next send', note: 'The next send will fail.', run: () => getDemoBackend().failNextSend() },
+    {
+      label: 'Switch demo account',
+      note: 'Signed in as the other demo account; unsaved drafts were cleared.',
+      run: () => demoSignIn(getSignedInUser()?.sub === DEMO_OTHER_USER.sub ? DEMO_USER : DEMO_OTHER_USER),
+    },
   ];
 
   return (

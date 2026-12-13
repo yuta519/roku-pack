@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { getIdToken, getSignedInUser } from '../auth';
+import { getIdToken, getSession, getSignedInUser } from '../auth';
 import { services } from '../services';
 import { useStyles } from '../styles';
 import { GoogleSignInButton } from '../ui/GoogleSignInButton';
@@ -23,8 +23,12 @@ export default function SignInScreen() {
       }
       // Signed in before: go to Log, unless the last answer was "not a member". Then, with a valid token,
       // ask again quietly: a friend added since goes straight on.
+      const generation = getSession()?.generation;
       const marked = await services.isMarkedNotMember();
-      if (!marked || (getIdToken() && (await services.recheckMembership()))) {
+      const memberNow = marked && !!getIdToken() && (await services.recheckMembership());
+      // Only for the session this check was made in.
+      if (getSession()?.generation !== generation) return;
+      if (!marked || memberNow) {
         router.replace('/log');
         return;
       }
@@ -36,10 +40,13 @@ export default function SignInScreen() {
   // After Google signs the user in: only a member goes on.
   async function onSignedIn() {
     setMessage(null);
+    const generation = getSession()?.generation;
     const result = await services.checkMembership();
+    // A result for an earlier session (another sign-in happened meanwhile) is ignored.
+    if (result === 'stale' || getSession()?.generation !== generation) return;
     if (result === 'done') router.replace('/log');
     else if (result === 'notMember') setNotMember(true);
-    else if (result !== 'stale') {
+    else {
       setNotMember(false);
       setMessage(result === 'notConfigured' ? 'The app is not set up yet.' : 'Sign-in failed. Please try again.');
     }

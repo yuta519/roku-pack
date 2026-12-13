@@ -11,6 +11,7 @@ import { DEMO_MODE } from '../../demo/demo-mode';
 import { makeEntry, type Entry } from '../../entry';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
+import { createDraftOwner } from '../../log/draft-owner';
 import { syncThenReadSheet } from '../../log/open-log';
 import { noteLengthError, type NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
@@ -46,6 +47,14 @@ export default function LogScreen() {
   const [copied, setCopied] = useState<string | null>(null);
   // A ref, not state, so a second tap in the same moment is already blocked.
   const saving = useRef(false);
+  // Unsaved drafts belong to one account: the editors start empty for another account, after sign-out,
+  // or after a denial, so A's text can never be saved under B. A token renewal keeps them.
+  const draftOwner = useRef(createDraftOwner(getSession()?.sub ?? null));
+  const [draftKey, setDraftKey] = useState(() => draftOwner.current.key());
+  const draftsDenied = useCallback(() => {
+    draftOwner.current.denied();
+    setDraftKey(draftOwner.current.key());
+  }, []);
 
   // Rows for last time. A failed read keeps the last good rows; a denial shows the message.
   const refreshHistory = useCallback(async () => {
@@ -54,11 +63,14 @@ export default function LogScreen() {
       const loaded = await services.loadHistory();
       if (getSession()?.generation !== generation) return;
       setHistory(loaded.rows);
-      if (loaded.result === 'notMember') setResult('notMember');
+      if (loaded.result === 'notMember') {
+        setResult('notMember');
+        draftsDenied();
+      }
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     }
-  }, []);
+  }, [draftsDenied]);
 
   // Returns the result, so opening Log can still read when the sync did not succeed.
   const sync = useCallback(async (): Promise<SyncResult> => {
@@ -71,11 +83,14 @@ export default function LogScreen() {
     if (getSession()?.generation !== generation) return 'stale';
     setWaiting(nowWaiting);
     setFailed(nowFailed);
-    if (synced === 'notMember') setHistory(null);
+    if (synced === 'notMember') {
+      setHistory(null);
+      draftsDenied();
+    }
     // Fresh rows after each successful sync.
     if (synced === 'done') await refreshHistory();
     return synced;
-  }, [refreshHistory]);
+  }, [refreshHistory, draftsDenied]);
 
   const lastTime = useMemo(() => {
     const rows = history ?? { workouts: [], sets: [] };
@@ -108,6 +123,8 @@ export default function LogScreen() {
 
   // Another account, a sign-out or a denial: clear this account's views at once, then open again.
   useSessionChange(() => {
+    draftOwner.current.sessionChanged(getSession()?.sub ?? null);
+    setDraftKey(draftOwner.current.key());
     setHistory(null);
     setWaiting([]);
     setFailed([]);
@@ -179,7 +196,7 @@ export default function LogScreen() {
           <>
             <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
-            <View style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
+            <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
                 language={preferences.language}
                 visible={preferences.mode === 'voice'}
@@ -187,7 +204,7 @@ export default function LogScreen() {
                 onEdit={clearSaveMessage}
               />
             </View>
-            <View style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
+            <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm lastTime={lastTime} onSave={saveNote} onEdit={clearSaveMessage} />
             </View>
           </>

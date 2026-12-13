@@ -68,7 +68,8 @@ export default function FriendsScreen() {
   const [result, setResult] = useState<SyncResult>('done');
   const [loading, setLoading] = useState(false);
 
-  const refresh = useCallback(async () => {
+  // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
+  const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
     if (!getSignedInUser()) {
       router.replace('/');
       return;
@@ -77,9 +78,7 @@ export default function FriendsScreen() {
     const generation = getSession()?.generation;
     setLoading(true);
     try {
-      // Marked "not a member": ask again quietly first (they may have been added).
-      if (await services.isMarkedNotMember()) await services.recheckMembership();
-      const loaded = await services.loadFeed();
+      const loaded = await services.refreshFeed(options);
       if (getSession()?.generation !== generation) return;
       setFeed({ items: loaded.items, nextCursor: loaded.nextCursor });
       setResult(loaded.result);
@@ -136,7 +135,7 @@ export default function FriendsScreen() {
             accessibilityLabel="Refresh the feed"
             disabled={loading}
             style={styles.headerButton}
-            onPress={refresh}
+            onPress={() => refresh({ recheck: true })}
           >
             <Text style={styles.headerButtonText}>↻ Refresh</Text>
           </Pressable>
@@ -150,7 +149,7 @@ export default function FriendsScreen() {
         ListHeaderComponent={
           <>
             {result === 'offline' && <Text style={styles.status}>Offline · showing saved feed</Text>}
-            <SyncProblem result={result} onSignedIn={refresh} />
+            <SyncProblem result={result} onSignedIn={() => refresh()} />
           </>
         }
         ListEmptyComponent={

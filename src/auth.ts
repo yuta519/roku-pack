@@ -2,7 +2,7 @@
 // The app sends the ID token with every request; the Apps Script backend verifies it with Google.
 // The native app will swap this file for native Google Sign-In.
 
-import { makeDemoIdToken } from './demo/demo-identity';
+import { DEMO_OTHER_USER, DEMO_USER, makeDemoIdToken } from './demo/demo-identity';
 import { DEMO_MODE } from './demo/demo-mode';
 import { takeDemoSignInRefusal } from './demo/demo-sign-in';
 
@@ -223,10 +223,11 @@ export function renewSignIn(): Promise<string> {
   });
 }
 
-// Demo mode only: a fake member, no Google window.
-export function demoSignIn() {
+// Demo mode only: a fake member, no Google window. Renewal keeps the same fake account.
+export function demoSignIn(demoUser?: typeof DEMO_USER) {
   if (!DEMO_MODE) return;
-  acceptCredential(makeDemoIdToken(Date.now()));
+  const same = demoUser ?? (user?.sub === DEMO_OTHER_USER.sub ? DEMO_OTHER_USER : DEMO_USER);
+  acceptCredential(makeDemoIdToken(Date.now(), same));
 }
 
 // Message for a failed sign-in.

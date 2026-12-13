@@ -53,7 +53,13 @@ const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
 function setup(options: { url?: string } = {}) {
   const data = new Map<string, string>();
   const backend = createDemoBackend({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }, () => isOnline(), () => NOW);
-  const during = { request: null as null | (() => void), read: null as null | (() => void) };
+  const during = {
+    request: null as null | (() => void),
+    read: null as null | (() => void),
+    // Holds the next storage write (or removal) until released.
+    holdWrite: null as null | Promise<void>,
+    onWrite: null as null | ((key: string) => void),
+  };
   const requests: { action: string; idToken: string }[] = [];
   const fetchFn = (async (url: string, init: { body: string }) => {
     requests.push(JSON.parse(init.body));
@@ -71,11 +77,25 @@ function setup(options: { url?: string } = {}) {
       run?.();
       return value;
     },
-    setItem: (key: string, value: string) => AsyncStorage.setItem(key, value),
-    removeItem: (key: string) => AsyncStorage.removeItem(key),
+    setItem: async (key: string, value: string) => {
+      const hold = during.holdWrite;
+      during.holdWrite = null;
+      during.onWrite?.(key);
+      if (hold) await hold;
+      return AsyncStorage.setItem(key, value);
+    },
+    removeItem: async (key: string) => {
+      const hold = during.holdWrite;
+      during.holdWrite = null;
+      during.onWrite?.(key);
+      if (hold) await hold;
+      return AsyncStorage.removeItem(key);
+    },
   };
   const api = createApiClient({ url: options.url ?? 'demo', getIdToken: () => session.current?.token ?? null, fetchFn });
-  return { backend, during, requests, services: createServices(api, storage) };
+  // A new services on the same storage, as after the app restarts (nothing held in memory).
+  const restart = () => createServices(api, storage);
+  return { backend, during, requests, restart, services: createServices(api, storage) };
 }
 
 beforeEach(async () => {
@@ -293,5 +313,102 @@ describe('reads', () => {
     expect(online.items.length).toBeGreaterThan(0);
     expect(offline).toMatchObject({ result: 'offline', items: online.items });
     expect(await t.services.savedFeedFor(B)).toEqual([]);
+  });
+});
+
+describe('final round: denial and recheck are serialised and tied to their session', () => {
+  const whoamis = (t: ReturnType<typeof setup>) => t.requests.filter((r) => r.action === 'whoami').length;
+
+  test('the mark and the invalidation happen at once, before any storage write', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    const atFirstWrite: { invalidations: number; marked: Promise<boolean> }[] = [];
+    t.during.onWrite = () => {
+      if (atFirstWrite.length === 0) atFirstWrite.push({ invalidations: session.invalidations, marked: t.services.isMarkedNotMember(A) });
+    };
+
+    await t.services.loadHistory();
+
+    expect(atFirstWrite[0].invalidations).toBe(1);
+    expect(await atFirstWrite[0].marked).toBe(true);
+  });
+
+  test('an older successful feed save cannot repopulate the saved feed during denial cleanup', async () => {
+    const t = setup();
+    // An older feed read for A is in the middle of saving its copy when A is denied.
+    let release!: () => void;
+    t.during.holdWrite = new Promise<void>((r) => (release = r));
+    const older = t.services.loadFeed();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    t.backend.setMember(false);
+    const denial = t.services.loadHistory();
+    release();
+    await Promise.allSettled([older, denial]);
+
+    expect(await t.services.savedFeedFor(A)).toEqual([]);
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+  });
+
+  test('a switch during denial cleanup does not touch the new account', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    let release!: () => void;
+    t.during.holdWrite = new Promise<void>((r) => (release = r));
+
+    const denial = t.services.loadHistory();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    session.signIn(B, TOKEN_B);
+    const generationOfB = session.current!.generation;
+    release();
+    await denial.catch(() => {});
+
+    expect(session.invalidations).toBe(1);
+    expect(session.current!.generation).toBe(generationOfB);
+    expect(await t.services.isMarkedNotMember(B)).toBe(false);
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+  });
+
+  test('the recheck keeps its own session: a switch while it reads the mark asks nothing and clears nothing', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+    t.backend.setMember(true);
+    session.signIn(A, TOKEN_A);
+    const before = whoamis(t);
+    // After a restart the mark is only in storage, so the recheck reads it; the switch happens then.
+    const restarted = t.restart();
+    t.during.read = () => session.signIn(B, TOKEN_B);
+
+    expect(await restarted.recheckMembership()).toBe(false);
+    expect(whoamis(t)).toBe(before);
+    expect(await restarted.isMarkedNotMember(A)).toBe(true);
+  });
+
+  test('the recheck is stale if the session changes during its last write', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+    t.backend.setMember(true);
+    session.signIn(A, TOKEN_A);
+    t.during.onWrite = () => session.signIn(B, TOKEN_B);
+
+    expect(await t.services.recheckMembership()).toBe(false);
+  });
+
+  test('refreshing the feed after a denial asks whoami only when the user asks for it (at most one per denial)', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+    session.signIn(A, TOKEN_A);
+
+    // What the session listener does after the denial's invalidation: no recheck.
+    await t.services.refreshFeed({ recheck: false });
+    expect(whoamis(t)).toBe(0);
+
+    // ↻ Refresh by the user: one quiet recheck.
+    await t.services.refreshFeed({ recheck: true });
+    expect(whoamis(t)).toBe(1);
   });
 });
