@@ -5,7 +5,7 @@ import path from 'node:path';
 import { darkTheme, lightTheme, themeFor } from '../src/theme';
 
 test('light is warm maple and dark is dark gym', () => {
-  expect(lightTheme).toMatchObject({ background: '#fbf7f2', accent: '#d6342c' });
+  expect(lightTheme).toMatchObject({ background: '#fbf7f2', accent: '#c62d25' });
   expect(darkTheme).toMatchObject({ background: '#121417', accent: '#c6f432' });
 });
 
@@ -34,4 +34,43 @@ test('no screen, component or style file hard-codes a colour', () => {
   const offenders = files.filter((file) => /#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(readFileSync(file, 'utf8')));
 
   expect(offenders.map((f) => path.relative(path.join(__dirname, '..'), f))).toEqual([]);
+});
+
+// WCAG 2 contrast ratio.
+function contrast(a: string, b: string) {
+  const luminance = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+describe.each([
+  ['light', lightTheme],
+  ['dark', darkTheme],
+])('contrast in the %s theme', (_, t) => {
+  test.each(['text', 'muted', 'accent', 'danger'] as const)('%s text reaches 4.5:1 on the background and on cards', (token) => {
+    expect(contrast(t[token], t.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t[token], t.surface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('button text reaches 4.5:1 on its button', () => {
+    expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.accent, t.accentSoft)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.text, t.segmentBackground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.demoText, t.demoBackground)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("last time's numbers reach 3:1, and placeholders are lighter so they do not look the same", () => {
+    expect(contrast(t.ghost, t.surface)).toBeGreaterThanOrEqual(3);
+    expect(contrast(t.placeholder, t.field)).toBeLessThan(contrast(t.ghost, t.field));
+  });
+
+  test('input borders reach 3:1 against the card', () => {
+    expect(contrast(t.inputBorder, t.surface)).toBeGreaterThanOrEqual(3);
+  });
 });

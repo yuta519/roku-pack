@@ -1,18 +1,23 @@
 import { useColorScheme } from 'react-native';
 
-// The only place colours are written. Light = warm maple, dark = dark gym (approved mockups, version 1.2).
+// The only place colours are written. Light = warm maple, dark = dark gym (approved mockups, version 1.2),
+// adjusted to reach WCAG AA contrast (checked in test/theme.test.ts).
 export const lightTheme = {
   background: '#fbf7f2',
   surface: '#ffffff',
   text: '#2a2320',
-  muted: '#9a8f86',
+  muted: '#756a61',
   // Last time's numbers.
-  ghost: '#b8aca2',
+  ghost: '#8f857c',
+  // Lighter than ghost, so hints do not look like last time's numbers.
+  placeholder: '#b8aca2',
+  // Card edges.
   border: '#eadfd3',
+  inputBorder: '#9c8d80',
   field: '#fbf7f2',
-  accent: '#d6342c',
+  accent: '#c62d25',
   onAccent: '#ffffff',
-  accentSoft: '#f6e3df',
+  accentSoft: '#f8e9e6',
   segmentBackground: '#efe7dd',
   danger: '#b3261e',
   recording: '#a8231c',
@@ -30,7 +35,9 @@ export const darkTheme: Theme = {
   text: '#f2f2f2',
   muted: '#9aa0a6',
   ghost: '#7c8188',
+  placeholder: '#5d636b',
   border: '#262a30',
+  inputBorder: '#636a74',
   field: '#262a30',
   accent: '#c6f432',
   onAccent: '#121417',

@@ -192,7 +192,7 @@ Version 1.1 works but looks plain, and the form does not help people remember wh
 **Form: last time's numbers**
 
 4. When an exercise name is filled in, the app finds the most recent saved form entry with the same name (trimmed, case-insensitive). It looks in the sheet's `sets` rows (joined to `workouts` for the date) and in entries still waiting in the outbox.
-5. If found, the card shows "Last time, <date>: 60×10, 60×8 · Use". Tapping **Use** replaces this card's sets with last time's sets (reps and kg).
+5. If found, the card shows "Last time, <date>: 60 kg × 10, 60 kg × 8" and a **Use** button. Tapping **Use** replaces this card's sets with last time's sets (reps and kg).
 6. Each set row shows last time's set with the same number, in grey, in a "Last" column. It is empty if there is none.
 7. If nothing is found, nothing is shown. If the sheet cannot be read (offline, signed out), it uses what was already loaded plus the outbox, and shows no error.
 8. The app reads the sheet's `sets` and `workouts` rows when Log opens and after each successful sync, and keeps them in memory. No extra request per keystroke.
@@ -209,3 +209,8 @@ Version 1.1 works but looks plain, and the form does not help people remember wh
 
 - The mockups show last time's sets as kg×reps (`60×10`) and the form's columns as SET, LAST, KG, REPS; the app follows them. The readable `raw_text` saved to `workouts` keeps its version 1.1 form (`10×60kg`) so the sheet format does not change.
 - Totals are a simple sum of kg × reps; bodyweight sets (0 kg) count their sets but add no kg.
+- Last time's sets follow their stored `set` number, so rows sorted in the sheet still map set 1 to set 1. If two cards in one entry have the same name, their sets merge into one "last time", ordered by set number; sets with the same number keep the order they were saved in, and the Last column shows the first of them.
+- Last time's sets read `60 kg × 10` (with the unit) so they cannot be confused with History's `10×60kg`.
+- **Use** replaces the card's sets. If the card already had typed values, "Replaced · Undo" shows for a few seconds, and Undo puts the typed sets back.
+- The sheet is read with unformatted values, so a locale or number format ("62,5", "62.50 kg") cannot drop or round a set.
+- Colours reach WCAG AA: 4.5:1 for text, muted text and the accent on the background and on cards; 3:1 for last time's numbers and input borders. Tap targets are at least 44 px.

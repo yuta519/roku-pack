@@ -44,6 +44,13 @@ const valuesUrl = (sheetId: string, range: string, tab = TAB_NAME) =>
 const headerRow = (header: string[]) => ({ values: header.map((h) => ({ userEnteredValue: { stringValue: h } })) });
 
 const appendQuery = ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
+// Numbers as stored, so a locale or number format ("62,5", "62.50 kg") cannot drop or round them; dates stay text.
+const readQuery = '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+
+type Cell = string | number | boolean;
+const text = (cell: Cell | undefined) => (cell === undefined ? '' : String(cell));
+const number = (cell: Cell | undefined) =>
+  typeof cell === 'number' ? cell : typeof cell === 'string' && cell.trim() !== '' ? Number(cell) : NaN;
 
 export function createSheetsClient(
   getToken: () => string | null,
@@ -99,17 +106,17 @@ export function createSheetsClient(
     },
 
     async readIds(sheetId) {
-      const data = await call(valuesUrl(sheetId, 'A2:A'), {}, true);
-      return new Set<string>((data.values ?? []).map((row: string[]) => row[0]));
+      const data = await call(valuesUrl(sheetId, 'A2:A') + readQuery, {}, true);
+      return new Set<string>((data.values ?? []).map((row: Cell[]) => text(row[0])));
     },
 
     async readEntries(sheetId) {
-      const data = await call(valuesUrl(sheetId, 'A2:D'), {}, true);
-      return (data.values ?? []).map(([id = '', date = '', raw_text = '', created_at = '']: string[]) => ({
-        id,
-        date,
-        raw_text,
-        created_at,
+      const data = await call(valuesUrl(sheetId, 'A2:D') + readQuery, {}, true);
+      return (data.values ?? []).map(([id, date, raw_text, created_at]: Cell[]) => ({
+        id: text(id),
+        date: text(date),
+        raw_text: text(raw_text),
+        created_at: text(created_at),
       }));
     },
 
@@ -151,18 +158,25 @@ export function createSheetsClient(
     },
 
     async readSetEntryIds(sheetId) {
-      const data = await call(valuesUrl(sheetId, 'A2:A', SETS_TAB_NAME), {}, true);
-      return new Set<string>((data.values ?? []).map((row: string[]) => row[0]));
+      const data = await call(valuesUrl(sheetId, 'A2:A', SETS_TAB_NAME) + readQuery, {}, true);
+      return new Set<string>((data.values ?? []).map((row: Cell[]) => text(row[0])));
     },
 
     async readSetRows(sheetId) {
-      const data = await call(valuesUrl(sheetId, 'A2:E', SETS_TAB_NAME), {}, true);
+      let data;
+      try {
+        data = await call(valuesUrl(sheetId, 'A2:E', SETS_TAB_NAME) + readQuery, {}, true);
+      } catch (error) {
+        // A sheet made before version 1.1 has no sets tab, so it has no form data. Other errors are not hidden.
+        if (error instanceof GoogleApiError && error.status === 400 && /Unable to parse range/i.test(error.message)) return [];
+        throw error;
+      }
       const rows: SheetSetRow[] = [];
-      for (const [entry_id = '', exercise = '', set = '', reps = '', weight_kg = ''] of (data.values ?? []) as string[][]) {
-        const numbers = [set, reps, weight_kg].map((cell) => (cell.trim() === '' ? NaN : Number(cell)));
+      for (const [entry_id, exercise, set, reps, weight_kg] of (data.values ?? []) as Cell[][]) {
+        const numbers = [set, reps, weight_kg].map(number);
         // Skip rows edited by hand into something that is not a set.
-        if (!entry_id || numbers.some((n) => !Number.isFinite(n))) continue;
-        rows.push({ entry_id, exercise, set: numbers[0], reps: numbers[1], weight_kg: numbers[2] });
+        if (!text(entry_id) || numbers.some((n) => !Number.isFinite(n))) continue;
+        rows.push({ entry_id: text(entry_id), exercise: text(exercise), set: numbers[0], reps: numbers[1], weight_kg: numbers[2] });
       }
       return rows;
     },

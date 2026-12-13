@@ -14,6 +14,9 @@ export const withLastSets = (exercise: FormExercise, sets: { reps: number; weigh
   sets: sets.map((set) => ({ reps: String(set.reps), kg: String(set.weight_kg) })),
 });
 
+// Whether "Use" would replace something the user typed.
+export const hasTypedSets = (exercise: FormExercise) => exercise.sets.some((set) => !isBlankSet(set));
+
 export function addSet(exercise: FormExercise): FormExercise {
   const last = exercise.sets[exercise.sets.length - 1] ?? { reps: '', kg: '' };
   return { ...exercise, sets: [...exercise.sets, { ...last }] };

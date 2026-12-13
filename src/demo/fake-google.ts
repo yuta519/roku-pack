@@ -1,7 +1,9 @@
 // Fake of the Drive and Sheets endpoints the app calls. Used by the tests and by demo mode.
 
+// A cell as Sheets stores it with RAW input: text, or a number.
+export type FakeCell = string | number;
 // Rows of each tab by tab title; the first row is the header.
-export type FakeSheet = { id: string; name: string; trashed: boolean; tabs: Record<string, string[][]> };
+export type FakeSheet = { id: string; name: string; trashed: boolean; tabs: Record<string, FakeCell[][]> };
 
 type FakeResponse = { ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> };
 
@@ -23,6 +25,8 @@ type FakeGoogleOptions = {
   isOnline?: () => boolean;
   // Tests set this to check which calls were made.
   recordRequests?: boolean;
+  // How a cell looks when read formatted (the default read), e.g. a locale's "62,50 kg".
+  formatCell?: (value: FakeCell) => string;
 };
 
 export function createFakeGoogle({
@@ -30,6 +34,7 @@ export function createFakeGoogle({
   onChange = () => {},
   isOnline = () => true,
   recordRequests = false,
+  formatCell = String,
 }: FakeGoogleOptions = {}) {
   const fake = {
     sheets,
@@ -41,6 +46,8 @@ export function createFakeGoogle({
     loseNextAppendResponse: false,
     // The next append fails with a server error.
     failNextAppend: false,
+    // The next values read fails with this status.
+    failNextRead: null as number | null,
     appendCount: 0,
     fetch: (async (input: string, init: { method?: string; body?: string } = {}) => {
       const method = init.method ?? 'GET';
@@ -52,7 +59,7 @@ export function createFakeGoogle({
   };
 
   // Saves first, then changes the sheet in memory.
-  function changeTabs(sheet: FakeSheet, tabs: Record<string, string[][]>) {
+  function changeTabs(sheet: FakeSheet, tabs: Record<string, FakeCell[][]>) {
     onChange(fake.sheets.map((s) => (s === sheet ? { ...s, tabs } : s)));
     sheet.tabs = tabs;
   }
@@ -73,7 +80,7 @@ export function createFakeGoogle({
     }
 
     if (method === 'POST' && path === '/v4/spreadsheets') {
-      const tabs: Record<string, string[][]> = {};
+      const tabs: Record<string, FakeCell[][]> = {};
       for (const tab of body.sheets) tabs[tab.properties.title] = [headerOf(tab.data?.[0]?.rowData)];
       const sheet: FakeSheet = { id: `sheet-${fake.sheets.length + 1}`, name: body.properties.title, trashed: false, tabs };
       onChange([...fake.sheets, sheet]);
@@ -110,8 +117,7 @@ export function createFakeGoogle({
           fake.failNextAppend = false;
           return reply(500, { error: { message: 'Backend Error' } });
         }
-        // Kept as text, as values.get returns cells by default.
-        const added = body.values.map((row: unknown[]) => row.map(String));
+        const added: FakeCell[][] = body.values;
         changeTabs(sheet, { ...sheet.tabs, [tab]: [...rows, ...added] });
         fake.appendCount += 1;
         if (fake.loseNextAppendResponse) {
@@ -121,7 +127,16 @@ export function createFakeGoogle({
         return reply(200, {});
       }
 
-      const data = rows.slice(1).map((row) => (range.endsWith(':A') ? row.slice(0, 1) : row));
+      if (fake.failNextRead !== null) {
+        const status = fake.failNextRead;
+        fake.failNextRead = null;
+        return reply(status, { error: { message: 'Backend Error' } });
+      }
+      const unformatted = url.searchParams.get('valueRenderOption') === 'UNFORMATTED_VALUE';
+      const data = rows
+        .slice(1)
+        .map((row) => (range.endsWith(':A') ? row.slice(0, 1) : row))
+        .map((row) => (unformatted ? row : row.map(formatCell)));
       // Like Google, leave out `values` when there are no rows.
       return reply(200, data.length ? { values: data } : {});
     }

@@ -125,8 +125,8 @@ test('appends one sets row per set and reads back which entries have sets', asyn
   await client.appendSets(id, formEntry.id, formEntry.sets);
 
   expect(google.sheets[0].tabs.sets.slice(1)).toEqual([
-    ['form-1', 'Bench press', '1', '10', '60'],
-    ['form-1', 'Bench press', '2', '8', '60'],
+    ['form-1', 'Bench press', 1, 10, 60],
+    ['form-1', 'Bench press', 2, 8, 60],
   ]);
   expect(await client.readSetEntryIds(id)).toEqual(new Set(['form-1']));
   expect(google.requests.some((r) => r.includes('sets') && r.includes('valueInputOption=RAW'))).toBe(true);
@@ -163,4 +163,58 @@ test('reads no sets rows from a new sheet', async () => {
   const id = await client.createSheet();
 
   expect(await client.readSetRows(id)).toEqual([]);
+});
+
+describe('reading real numbers', () => {
+  test('a locale or number format cannot drop or round a set: cells are read unformatted', async () => {
+    // As a sheet in a comma-decimal locale with a "0.00 kg" format would show them.
+    const google = createFakeGoogle({ recordRequests: true, formatCell: (value) => (typeof value === 'number' ? `${value.toFixed(2).replace('.', ',')} kg` : value) });
+    const client = createSheetsClient(() => 'token', google.fetch);
+    const id = await client.createSheet();
+    await client.appendSets(id, 'form-1', [{ exercise: 'Bench press', set: 1, reps: 10, weight_kg: 62.5 }]);
+
+    expect(await client.readSetRows(id)).toEqual([{ entry_id: 'form-1', exercise: 'Bench press', set: 1, reps: 10, weight_kg: 62.5 }]);
+    const reads = google.requests.filter((r) => r.startsWith('GET') && r.includes('/values/'));
+    expect(reads.every((r) => r.includes('valueRenderOption=UNFORMATTED_VALUE'))).toBe(true);
+  });
+
+  test('workouts are read unformatted too, with dates kept as text', async () => {
+    const { google, client } = setup();
+    const id = await client.createSheet();
+    await client.appendEntry(id, entry);
+
+    expect(await client.readEntries(id)).toEqual([entry]);
+    const read = google.requests.find((r) => r.startsWith('GET') && r.includes('A2%3AD'))!;
+    expect(read).toContain('valueRenderOption=UNFORMATTED_VALUE');
+    expect(read).toContain('dateTimeRenderOption=FORMATTED_STRING');
+  });
+
+  test('numeric cells typed by hand are read as numbers; text that is not a number is skipped', async () => {
+    const { google, client } = setup();
+    const id = await client.createSheet();
+    google.sheets[0].tabs.sets.push(['hand-1', 'Row', 1, 12, 40], ['hand-2', 'Row', 'one', 12, 40]);
+
+    expect(await client.readSetRows(id)).toEqual([{ entry_id: 'hand-1', exercise: 'Row', set: 1, reps: 12, weight_kg: 40 }]);
+  });
+});
+
+describe('a sheet with no sets tab', () => {
+  test('gives no sets rows (it was made before version 1.1)', async () => {
+    const { google, client } = setup();
+    const id = oldSheet(google);
+
+    expect(await client.readSetRows(id)).toEqual([]);
+  });
+
+  test('other errors on the sets read are not hidden', async () => {
+    const { google, client } = setup();
+    const id = await client.createSheet();
+
+    google.rejectTokens = true;
+    await expect(client.readSetRows(id)).rejects.toBeInstanceOf(AuthError);
+
+    google.rejectTokens = false;
+    google.failNextRead = 503;
+    await expect(client.readSetRows(id)).rejects.toMatchObject({ status: 503 });
+  });
 });

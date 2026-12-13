@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
 import { getAccessToken, requestAccessToken, signInErrorMessage } from '../../auth';
@@ -33,6 +33,8 @@ export default function HistoryScreen() {
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [signInMessage, setSignInMessage] = useState<string | null>(null);
+  // The last rows read without an error; a failed read shows them again.
+  const lastGood = useRef<{ rows: Entry[]; sets: SheetSetRow[] }>({ rows: [], sets: [] });
 
   const load = useCallback(async () => {
     const sheetId = await getSheetId();
@@ -41,21 +43,19 @@ export default function HistoryScreen() {
       return;
     }
     const waiting = await outbox.list();
-    let rows: Entry[] = [];
-    let sets: SheetSetRow[] = [];
     setNeedsSignIn(!getAccessToken());
     setLoadError(false);
     if (getAccessToken()) {
       try {
-        rows = await sheetsClient.readEntries(sheetId);
-        // A sheet made before version 1.1 has no sets tab; its days just have no stats.
-        sets = await sheetsClient.readSetRows(sheetId).catch(() => []);
+        // A sheet with no sets tab (made before version 1.1) gives no sets; any other error lands below.
+        const [rows, sets] = await Promise.all([sheetsClient.readEntries(sheetId), sheetsClient.readSetRows(sheetId)]);
+        lastGood.current = { rows, sets };
       } catch (error) {
         if (describeError(error) === 'needsSignIn') setNeedsSignIn(true);
         else setLoadError(true);
       }
     }
-    setDays(buildHistoryDays(waiting, rows, sets, new Date()));
+    setDays(buildHistoryDays(waiting, lastGood.current.rows, lastGood.current.sets, new Date()));
   }, []);
 
   useFocusEffect(

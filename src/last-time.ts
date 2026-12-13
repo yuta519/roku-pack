@@ -1,7 +1,7 @@
 import type { Entry } from './entry';
 import type { SheetSetRow } from './sheets-client';
 
-export type PastSet = { reps: number; weight_kg: number };
+export type PastSet = { set: number; reps: number; weight_kg: number };
 export type LastTime = { date: string; sets: PastSet[] };
 
 // Names match when trimmed and in any case.
@@ -17,7 +17,7 @@ export function findLastTime(sheetWorkouts: Entry[], sheetSets: SheetSetRow[], w
     const workout = workoutsById.get(row.entry_id);
     if (!workout) continue;
     const entry = entries.get(row.entry_id) ?? { date: workout.date, createdAt: Date.parse(workout.created_at), sets: [] };
-    entry.sets.push({ exercise: row.exercise, set: { reps: row.reps, weight_kg: row.weight_kg } });
+    entry.sets.push({ exercise: row.exercise, set: { set: row.set, reps: row.reps, weight_kg: row.weight_kg } });
     entries.set(row.entry_id, entry);
   }
   for (const entry of waiting) {
@@ -25,7 +25,7 @@ export function findLastTime(sheetWorkouts: Entry[], sheetSets: SheetSetRow[], w
     entries.set(entry.id, {
       date: entry.date,
       createdAt: Date.parse(entry.created_at),
-      sets: entry.sets.map((s) => ({ exercise: s.exercise, set: { reps: s.reps, weight_kg: s.weight_kg } })),
+      sets: entry.sets.map((s) => ({ exercise: s.exercise, set: { set: s.set, reps: s.reps, weight_kg: s.weight_kg } })),
     });
   }
 
@@ -36,7 +36,10 @@ export function findLastTime(sheetWorkouts: Entry[], sheetSets: SheetSetRow[], w
       const key = lastTimeKey(exercise);
       setsByName.set(key, [...(setsByName.get(key) ?? []), set]);
     }
-    for (const [key, sets] of setsByName) {
+    for (const [key, saved] of setsByName) {
+      // By the stored set number, so rows sorted in the sheet still map set 1 to 1. Same-name cards in one entry
+      // merge; sets with the same number keep the order they were saved in (the sort is stable).
+      const sets = [...saved].sort((a, b) => a.set - b.set);
       const known = lastTime.get(key);
       if (!known || entry.createdAt > known.createdAt) lastTime.set(key, { date: entry.date, sets, createdAt: entry.createdAt });
     }
@@ -52,6 +55,9 @@ export function formatShortDate(date: string): string {
   return `${MONTHS[month - 1]} ${day}`;
 }
 
-// As on the card, kg×reps: "60×10, 60×8".
-export const formatPastSet = (set: PastSet) => `${set.weight_kg}×${set.reps}`;
+// The Last column: the first set saved with this number.
+export const lastSetNumbered = (lastTime: LastTime, setNumber: number) => lastTime.sets.find((s) => s.set === setNumber);
+
+// With the unit, "60 kg × 10", so it cannot be confused with History's "10×60kg".
+export const formatPastSet = (set: PastSet) => `${set.weight_kg} kg × ${set.reps}`;
 export const formatLastSets = (sets: PastSet[]) => sets.map(formatPastSet).join(', ');

@@ -1,13 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { formatLastSets, formatPastSet, formatShortDate, lastTimeKey, type LastTime } from '../last-time';
+import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, lastTimeKey, type LastTime } from '../last-time';
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
-import { addSet, emptyExercise, readForm, withLastSets, type FormExercise, type FormSet } from '../workout-form';
+import {
+  addSet,
+  emptyExercise,
+  hasTypedSets,
+  readForm,
+  withLastSets,
+  type FormExercise,
+  type FormSet,
+} from '../workout-form';
 import type { SaveNote } from './save-note';
 
 const MAX_EXERCISE_NAME_LENGTH = 100;
+// How long "Replaced · Undo" stays after Use replaced typed sets.
+const UNDO_MS = 6000;
 
 export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: SaveNote; onEdit(): void }) {
   const { lastTime, onSave, onEdit } = props;
@@ -17,6 +27,30 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
   const [error, setError] = useState<string | null>(null);
   // Inputs are frozen while saving, so the saved form is what gets cleared.
   const [saving, setSaving] = useState(false);
+  // The typed sets that Use replaced, for Undo.
+  const [replaced, setReplaced] = useState<{ card: number; sets: FormSet[] } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => clearTimeout(undoTimer.current ?? undefined), []);
+
+  function applyLastTime(card: number, exercise: FormExercise, last: LastTime) {
+    if (saving) return;
+    clearTimeout(undoTimer.current ?? undefined);
+    if (hasTypedSets(exercise)) {
+      setReplaced({ card, sets: exercise.sets });
+      undoTimer.current = setTimeout(() => setReplaced(null), UNDO_MS);
+    } else {
+      setReplaced(null);
+    }
+    changeExercise(card, withLastSets(exercise, last.sets));
+  }
+
+  function undo() {
+    if (!replaced) return;
+    const exercise = exercises[replaced.card];
+    if (exercise) changeExercise(replaced.card, { ...exercise, sets: replaced.sets });
+    clearTimeout(undoTimer.current ?? undefined);
+    setReplaced(null);
+  }
 
   function change(next: FormExercise[]) {
     setExercises(next);
@@ -61,7 +95,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
                 editable={!saving}
                 maxLength={MAX_EXERCISE_NAME_LENGTH}
                 placeholder="Exercise, e.g. Bench press"
-                placeholderTextColor={theme.ghost}
+                placeholderTextColor={theme.placeholder}
                 value={exercise.name}
                 onChangeText={(name) => changeExercise(exerciseIndex, { ...exercise, name })}
               />
@@ -77,17 +111,33 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
               )}
             </View>
             {last && (
-              <Text style={styles.lastTime}>
-                Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets)}</Text>
-                {' · '}
-                <Text
-                  role="button"
-                  style={styles.useLink}
-                  onPress={() => !saving && changeExercise(exerciseIndex, withLastSets(exercise, last.sets))}
-                >
-                  Use
+              <View style={styles.lastTimeRow}>
+                <Text style={[styles.lastTime, styles.lastTimeText]}>
+                  Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets)}</Text>
                 </Text>
-              </Text>
+                {replaced?.card === exerciseIndex ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Undo, put my typed sets back"
+                    style={styles.useButton}
+                    onPress={undo}
+                  >
+                    <Text style={styles.lastTime}>
+                      Replaced · <Text style={styles.useLink}>Undo</Text>
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Use last time's sets"
+                    disabled={saving}
+                    style={styles.useButton}
+                    onPress={() => applyLastTime(exerciseIndex, exercise, last)}
+                  >
+                    <Text style={styles.useLink}>Use</Text>
+                  </Pressable>
+                )}
+              </View>
             )}
             <View style={styles.setRow}>
               <Text style={[styles.setNumber, styles.setHeader]}>SET</Text>
@@ -99,13 +149,16 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
             {exercise.sets.map((set, setIndex) => (
               <View key={setIndex} style={styles.setRow}>
                 <Text style={styles.setNumber}>{setIndex + 1}</Text>
-                <Text style={styles.lastCell}>{last?.sets[setIndex] ? formatPastSet(last.sets[setIndex]) : ''}</Text>
+                <Text style={styles.lastCell}>{(() => {
+                    const past = last && lastSetNumbered(last, setIndex + 1);
+                    return past ? formatPastSet(past) : '';
+                  })()}</Text>
                 <TextInput
                   style={styles.numberInput}
                   editable={!saving}
                   keyboardType="decimal-pad"
                   placeholder="kg"
-                  placeholderTextColor={theme.ghost}
+                  placeholderTextColor={theme.placeholder}
                   value={set.kg}
                   onChangeText={(kg) => changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, kg }))}
                 />
@@ -114,7 +167,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
                   editable={!saving}
                   keyboardType="number-pad"
                   placeholder="reps"
-                  placeholderTextColor={theme.ghost}
+                  placeholderTextColor={theme.placeholder}
                   value={set.reps}
                   onChangeText={(reps) => changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, reps }))}
                 />

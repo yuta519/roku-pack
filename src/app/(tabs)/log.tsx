@@ -9,6 +9,7 @@ import { DEMO_MODE } from '../../demo/demo-mode';
 import { makeEntry, type Entry } from '../../entry';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
+import { syncThenReadSheet } from '../../log/open-log';
 import { noteLengthError, type NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
 import { VoiceInput } from '../../log/VoiceInput';
@@ -50,29 +51,40 @@ export default function LogScreen() {
   const saving = useRef(false);
   const creating = useRef(false);
 
+  // A failed read keeps the last good rows.
+  const refreshSheetRows = useCallback(async () => {
+    const rows = await readSheetRows();
+    if (rows) setSheetRows(rows);
+  }, []);
+
+  // Returns the result, so opening Log can still read the sheet when the sync did not succeed.
   const sync = useCallback(async () => {
     const synced = await syncOutbox();
     setResult(synced);
     setWaiting(await outbox.list());
-    // Read on open and after each successful sync; a failed read keeps what was loaded.
-    if (synced === 'done') {
-      const rows = await readSheetRows();
-      if (rows) setSheetRows(rows);
-    }
-  }, []);
+    // Fresh rows after each successful sync.
+    if (synced === 'done') await refreshSheetRows();
+    return synced;
+  }, [refreshSheetRows]);
 
   const lastTime = useMemo(() => findLastTime(sheetRows.workouts, sheetRows.sets, waiting), [sheetRows, waiting]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
-    getSheetId().then((id) => (id ? sync() : router.replace('/')));
+    getSheetId().then(async (id) => {
+      if (!id) {
+        router.replace('/');
+        return;
+      }
+      await syncThenReadSheet(sync, refreshSheetRows);
+    });
     const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
     const stopOnline = onOnline(sync);
     return () => {
       appState.remove();
       stopOnline();
     };
-  }, [sync]);
+  }, [sync, refreshSheetRows]);
 
   // Called straight from a Save tap. Resolves true once the note is stored on the phone.
   function saveNote(note: NoteToSave): Promise<boolean> {

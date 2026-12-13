@@ -1,4 +1,4 @@
-import { addSet, emptyExercise, readForm, withLastSets, type FormExercise } from '../src/workout-form';
+import { addSet, emptyExercise, hasTypedSets, readForm, withLastSets, type FormExercise } from '../src/workout-form';
 
 const exercise = (name: string, ...sets: [string, string][]): FormExercise => ({
   name,
@@ -91,4 +91,10 @@ test('Use replaces the card\'s sets with last time\'s sets, keeping the name', (
       { reps: 8, weight_kg: 62.5 },
     ]),
   ).toEqual(exercise('Bench press', ['10', '60'], ['8', '62.5']));
+});
+
+test('a card has typed sets once any reps or kg is filled in', () => {
+  expect(hasTypedSets(exercise('Bench press', ['', '']))).toBe(false);
+  expect(hasTypedSets(exercise('Bench press', ['', ''], ['8', '']))).toBe(true);
+  expect(hasTypedSets(exercise('Bench press', ['', ' 60 ']))).toBe(true);
 });

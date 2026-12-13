@@ -26,7 +26,7 @@ export function TextNoteInput({ onSave, onEdit }: { onSave: SaveNote; onEdit(): 
         autoFocus
         maxLength={MAX_NOTE_LENGTH}
         placeholder="e.g. bench 60 kilo 10 reps then 8"
-        placeholderTextColor={theme.ghost}
+        placeholderTextColor={theme.placeholder}
         value={text}
         onChangeText={(value) => {
           setText(value);

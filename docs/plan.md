@@ -256,3 +256,7 @@ Spec: "Version 1.2" in `docs/design.md`; mockups approved by Yuta (warm maple li
 - [x] **Checks:** `tsc`, `npm test`, `npm run export:web`, and `npm run web:demo` in light and dark in a separate headless browser, with screenshots at `/tmp/roku-v12-*.png`.
 
 Done 2026-12-12. Checked: `tsc` clean, Jest 180/180, export passes with no demo code; `npm run web:demo` driven in a separate headless browser in light and dark (speech faked), screenshots at `/tmp/roku-v12-*.png`, live light/dark switch without a reload.
+
+## For later (noted 2026-12-12)
+
+- Each Save (each successful sync) reads the whole `workouts` and `sets` tabs for last time's numbers. Fine for a few friends; once sheets get large, read only recent rows (e.g. the last N rows) instead.

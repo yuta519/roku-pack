@@ -105,7 +105,7 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
           </Pressable>
         </View>
       ))}
-      <Pressable onPress={() => changeLines((current) => [...current, newLine('')])}>
+      <Pressable style={styles.textLinkButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
         <Text style={styles.textLink}>+ Type a line</Text>
       </Pressable>
       <Pressable
@@ -132,7 +132,7 @@ function LineInput({ text, onChangeText }: { text: string; onChangeText(text: st
       maxLength={MAX_NOTE_LENGTH}
       value={text}
       placeholder="Type a line"
-      placeholderTextColor={theme.ghost}
+      placeholderTextColor={theme.placeholder}
       autoFocus={text === ''}
       onContentSizeChange={(event) => setHeight(event.nativeEvent.contentSize.height)}
       onChangeText={onChangeText}
