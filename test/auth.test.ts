@@ -3,7 +3,7 @@
 type Config = { client_id: string; callback(response: { credential: string }): void; auto_select?: boolean };
 type Notification = { isNotDisplayed?(): boolean; isSkippedMoment?(): boolean };
 
-let google: { config: Config | null; buttons: unknown[]; prompts: ((n: Notification) => void)[] };
+let google: { config: Config | null; buttons: unknown[]; prompts: ((n: Notification) => void)[]; autoSelectDisabled: number };
 let scriptsAdded = 0;
 
 // An ID token shaped like Google's (header.payload.signature); the payload is what the app reads.
@@ -22,7 +22,7 @@ const userClaims = (sub: string, extra: Record<string, unknown> = {}) => ({
 
 function setUpBrowser() {
   const storage = new Map<string, string>();
-  google = { config: null, buttons: [], prompts: [] };
+  google = { config: null, buttons: [], prompts: [], autoSelectDisabled: 0 };
   scriptsAdded = 0;
   Object.assign(globalThis, {
     localStorage: {
@@ -45,6 +45,7 @@ function setUpBrowser() {
           initialize: (config: Config) => (google.config = config),
           renderButton: (element: unknown, options: unknown) => google.buttons.push({ element, options }),
           prompt: (listener: (n: Notification) => void) => google.prompts.push(listener),
+          disableAutoSelect: () => (google.autoSelectDisabled += 1),
         },
       },
     },
@@ -158,14 +159,32 @@ test.each(['isNotDisplayed', 'isSkippedMoment'] as const)('renewing fails when G
   await expect(renewed).rejects.toThrow();
 });
 
-test('renewing gives up after a while if Google never answers', async () => {
+test('renewing gives up after about 5 s if Google never answers', async () => {
   const auth = loadAuth({ clientId: 'client-id' });
   await auth.loadGoogleIdentity();
+  let settled = false;
 
   const renewed = auth.renewSignIn();
-  jest.advanceTimersByTime(20_000);
+  renewed.catch(() => {}).finally(() => (settled = true));
+  jest.advanceTimersByTime(4_900);
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  jest.advanceTimersByTime(100);
 
   await expect(renewed).rejects.toThrow();
+});
+
+test('"Use another Google account" forgets the user and token, and stops Google picking the same account', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+  google.config!.callback({ credential: idToken(userClaims('user-1')) });
+
+  auth.forgetSignedInUser();
+
+  expect(auth.getIdToken()).toBeNull();
+  expect(auth.getSignedInUser()).toBeNull();
+  expect(google.autoSelectDisabled).toBe(1);
+  expect(loadAuth({ clientId: 'client-id' }).getSignedInUser()).toBeNull();
 });
 
 test('before Google has loaded, renewing says to try again', async () => {

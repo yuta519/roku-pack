@@ -27,12 +27,17 @@ export class ApiError extends Error {
   }
 }
 
+// Each call can take a token snapshot, so a request started for one account is sent with that account's token.
 export type ApiClient = {
-  whoami(): Promise<{ displayName: string }>;
-  save(entry: Entry): Promise<void>;
-  history(): Promise<History>;
-  feed(cursor?: string | null): Promise<FeedPage>;
+  whoami(idToken?: string): Promise<{ displayName: string }>;
+  save(entry: Entry, idToken?: string): Promise<void>;
+  history(idToken?: string): Promise<History>;
+  feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
 };
+
+// The script refuses these for good: sending the same entry again will never work.
+export const isPermanentRejection = (error: unknown) =>
+  error instanceof ApiError && (error.code === 'bad_request' || error.code === 'conflict');
 
 export function createApiClient(options: {
   url: string;
@@ -42,9 +47,9 @@ export function createApiClient(options: {
 }): ApiClient {
   const fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
 
-  async function call(action: string, extra: Record<string, unknown> = {}): Promise<any> {
+  async function call(action: string, extra: Record<string, unknown>, tokenSnapshot?: string): Promise<any> {
     if (!options.url) throw new ApiError('not_configured');
-    const idToken = options.getIdToken();
+    const idToken = tokenSnapshot ?? options.getIdToken();
     if (!idToken) throw new AuthError('No ID token');
     // text/plain is a "simple" request, so the browser sends no CORS preflight; Apps Script answers
     // through a redirect, which fetch follows.
@@ -69,19 +74,19 @@ export function createApiClient(options: {
   }
 
   return {
-    async whoami() {
-      const data = await call('whoami');
+    async whoami(idToken) {
+      const data = await call('whoami', {}, idToken);
       return { displayName: String(data.displayName) };
     },
-    async save(entry) {
-      await call('save', { entry });
+    async save(entry, idToken) {
+      await call('save', { entry }, idToken);
     },
-    async history() {
-      const data = await call('history');
+    async history(idToken) {
+      const data = await call('history', {}, idToken);
       return { workouts: data.workouts ?? [], sets: data.sets ?? [] };
     },
-    async feed(cursor) {
-      const data = await call('feed', cursor ? { cursor } : {});
+    async feed(cursor, idToken) {
+      const data = await call('feed', cursor ? { cursor } : {}, idToken);
       return { items: data.items ?? [], nextCursor: data.nextCursor ?? null };
     },
   };

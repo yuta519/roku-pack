@@ -6,7 +6,7 @@ import type { History } from '../../api-client';
 import { getIdToken, getSignedInUser } from '../../auth';
 import { isOnline } from '../../connectivity';
 import { buildHistoryDays, type HistoryDay } from '../../history';
-import { services, type SyncResult } from '../../services';
+import { AccountChangedError, services, type SyncResult } from '../../services';
 import { useStyles, type Styles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyncProblem } from '../../ui/SyncProblem';
@@ -47,13 +47,23 @@ export default function HistoryScreen() {
     setProblem(getIdToken() ? 'done' : 'needsSignIn');
     if (getIdToken() && isOnline()) {
       try {
-        lastGood.current = { sub: user.sub, rows: await services.api.history() };
+        lastGood.current = await services.fetchHistory();
       } catch (error) {
-        const result = services.describeError(error);
+        // A late answer for another account is dropped.
+        if (error instanceof AccountChangedError) return;
+        const result = await services.handleError(error);
+        if (result === 'notMember') {
+          // Not on the friends list: forget their rows and show only the message.
+          lastGood.current = null;
+          setDays([]);
+          setProblem('notMember');
+          return;
+        }
         if (result === 'failed') setLoadError(true);
         else setProblem(result);
       }
     }
+    if (getSignedInUser()?.sub !== user.sub) return;
     const rows = lastGood.current?.rows ?? { workouts: [], sets: [] };
     setDays(buildHistoryDays(await services.waitingEntries(), rows.workouts, rows.sets, new Date()));
   }, []);
@@ -78,7 +88,7 @@ export default function HistoryScreen() {
             {loadError && <Text style={styles.warning}>Could not load your workouts.</Text>}
           </>
         }
-        ListEmptyComponent={<Text style={styles.note}>No entries yet.</Text>}
+        ListEmptyComponent={problem === 'notMember' ? undefined : <Text style={styles.note}>No entries yet.</Text>}
         renderItem={({ item: day }) => (
           <View style={styles.card}>
             <Text style={styles.dayTitle}>{day.title}</Text>

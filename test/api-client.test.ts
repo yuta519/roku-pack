@@ -86,3 +86,14 @@ test('with no web app URL configured, it fails clearly without a request', async
   await expect(createApiClient({ url: '', getIdToken: () => 't', fetchFn }).whoami()).rejects.toMatchObject({ code: 'not_configured' });
   expect(calls).toEqual([]);
 });
+
+test('a request can use a given token instead of the current one (a snapshot for one account)', async () => {
+  const { fetchFn, calls } = fakeFetch(() => ({ json: { ok: true, saved: true, workouts: [], sets: [], items: [], nextCursor: null } }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'current-token', fetchFn });
+
+  await api.save({ id: 'e1', date: '2026-12-12', raw_text: 'x', created_at: '2026-12-12T10:00:00-05:00' }, 'snapshot-token');
+  await api.history('snapshot-token');
+  await api.feed(null, 'snapshot-token');
+
+  expect(calls.map((c) => c.body.idToken)).toEqual(['snapshot-token', 'snapshot-token', 'snapshot-token']);
+});

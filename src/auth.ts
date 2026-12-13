@@ -11,8 +11,8 @@ const TOKEN_KEY = DEMO_MODE ? 'demo.roku-pack.idToken' : 'roku-pack.idToken';
 const USER_KEY = DEMO_MODE ? 'demo.roku-pack.user' : 'roku-pack.user';
 // Treat a token as expired a minute early so a request does not start with one about to lapse.
 const EXPIRY_MARGIN_MS = 60_000;
-// Give up on a quiet renewal Google never answers.
-const RENEW_TIMEOUT_MS = 20_000;
+// Give up on a quiet renewal Google never answers, so "Sign in again" shows soon.
+const RENEW_TIMEOUT_MS = 5_000;
 
 export type SignedInUser = { sub: string; email: string; name: string };
 type StoredToken = { idToken: string; expiresAt: number };
@@ -27,6 +27,7 @@ type GoogleId = {
   }): void;
   renderButton(element: unknown, options: Record<string, unknown>): void;
   prompt(listener?: (notification: PromptNotification) => void): void;
+  disableAutoSelect(): void;
 };
 declare global {
   // eslint-disable-next-line no-var
@@ -138,6 +139,16 @@ export const getSignedInUser = (): SignedInUser | null => user;
 export function clearIdToken() {
   token = null;
   localStorage.removeItem(TOKEN_KEY);
+}
+
+// "Use another Google account": forgets who signed in and their token, and stops Google signing the
+// same account in again by itself.
+export function forgetSignedInUser() {
+  token = null;
+  user = null;
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+  if (googleReady) globalThis.google!.accounts.id.disableAutoSelect();
 }
 
 // Asks Google for a new token without a tap, if it allows (auto-select). Rejects otherwise, so the

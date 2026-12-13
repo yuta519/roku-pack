@@ -57,6 +57,9 @@ export function addSet(exercise: FormExercise): FormExercise {
 
 const isBlankSet = (set: FormSet) => !set.reps.trim() && !set.kg.trim();
 
+// The same limits as the backend (backend/Code.js), so an entry is not refused after it is queued.
+const MAX_EXERCISES = 50;
+const MAX_SETS = 500;
 const MAX_REPS = 1000;
 const MAX_KG = 1000;
 
@@ -105,5 +108,9 @@ export function readForm(exercises: FormExercise[]): FormResult {
   }
 
   if (lines.length === 0) return { ok: false, error: 'Add an exercise name and at least one set with reps.' };
+  if (new Set(sets.map((s) => s.exercise.toLowerCase())).size > MAX_EXERCISES) {
+    return { ok: false, error: `Too many exercises: at most ${MAX_EXERCISES} in one entry.` };
+  }
+  if (sets.length > MAX_SETS) return { ok: false, error: `Too many sets: at most ${MAX_SETS} in one entry.` };
   return { ok: true, rawText: lines.join('\n'), sets };
 }

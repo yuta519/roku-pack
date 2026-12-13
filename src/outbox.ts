@@ -1,4 +1,4 @@
-import type { ApiClient } from './api-client';
+import { isPermanentRejection, type ApiClient } from './api-client';
 import type { Entry } from './entry';
 
 export type KeyValueStorage = {
@@ -6,15 +6,23 @@ export type KeyValueStorage = {
   setItem(key: string, value: string): Promise<void>;
 };
 
+// One drain belongs to one account: its token snapshot, and whether it is still the signed-in account.
+export type SendSession = { idToken: string; isCurrent(): boolean };
+
 export type Outbox = {
   add(entry: Entry): Promise<void>;
   list(): Promise<Entry[]>;
-  send(): Promise<void>;
+  send(session: SendSession): Promise<void>;
+  // Entries the script refused for good, shown on Log as "Couldn't save".
+  listFailed(): Promise<Entry[]>;
+  removeFailed(id: string): Promise<void>;
 };
 
 // Entries are stored on the phone first, then sent in order. The script skips an id it already has from
 // the same user and writes a form entry's sets before its workouts row, so a retry never doubles or loses data.
 export function createOutbox(storage: KeyValueStorage, storageKey: string, api: Pick<ApiClient, 'save'>): Outbox {
+  const failedKey = `${storageKey}.failed`;
+
   // Runs storage changes one at a time so an add and a removal never overwrite each other.
   let lastChange: Promise<unknown> = Promise.resolve();
   function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
@@ -23,22 +31,31 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
     return run;
   }
 
-  async function read(): Promise<Entry[]> {
-    const raw = await storage.getItem(storageKey);
+  async function read(key = storageKey): Promise<Entry[]> {
+    const raw = await storage.getItem(key);
     return raw ? JSON.parse(raw) : [];
   }
 
-  const write = (entries: Entry[]) => storage.setItem(storageKey, JSON.stringify(entries));
+  const write = (entries: Entry[], key = storageKey) => storage.setItem(key, JSON.stringify(entries));
+  const remove = (id: string) => oneAtATime(async () => write((await read()).filter((e) => e.id !== id)));
 
-  async function sendAll() {
-    let entries = await oneAtATime(read);
-    // Loop again for entries added while sending. Stops at the first failure; the rest stay.
+  async function sendAll(session: SendSession) {
+    let entries = await oneAtATime(() => read());
+    // Loop again for entries added while sending. Stops at a failure that may pass later; the rest stay.
     while (entries.length > 0) {
       for (const entry of entries) {
-        await api.save(entry);
-        await oneAtATime(async () => write((await read()).filter((e) => e.id !== entry.id)));
+        // Another account signed in: stop; this account's entries wait for it.
+        if (!session.isCurrent()) return;
+        try {
+          await api.save(entry, session.idToken);
+        } catch (error) {
+          if (!isPermanentRejection(error)) throw error;
+          // Refused for good: out of the queue, so later entries are not blocked, and kept for the user.
+          await oneAtATime(async () => write([...(await read(failedKey)), entry], failedKey));
+        }
+        await remove(entry.id);
       }
-      entries = await oneAtATime(read);
+      entries = await oneAtATime(() => read());
     }
   }
 
@@ -46,12 +63,14 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
 
   return {
     add: (entry) => oneAtATime(async () => write([...(await read()), entry])),
-    list: () => oneAtATime(read),
-    send() {
-      sending ??= sendAll().finally(() => {
+    list: () => oneAtATime(() => read()),
+    send(session) {
+      sending ??= sendAll(session).finally(() => {
         sending = null;
       });
       return sending;
     },
+    listFailed: () => oneAtATime(() => read(failedKey)),
+    removeFailed: (id) => oneAtATime(async () => write((await read(failedKey)).filter((e) => e.id !== id), failedKey)),
   };
 }

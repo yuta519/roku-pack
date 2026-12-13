@@ -181,3 +181,13 @@ describe('Use and Undo', () => {
     expect(undoAfterChange(undo, exercises, otherEdited)).toBe(undo);
   });
 });
+
+test('the same limits as the backend: at most 50 exercises and 500 sets in one entry', () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => exercise(`Exercise ${i + 1}`, ['5', '20']));
+  const manySets = Array.from({ length: 501 }, () => ['5', '20'] as [string, string]);
+
+  expect(readForm(many(50)).ok).toBe(true);
+  expect(readForm(many(51))).toEqual({ ok: false, error: 'Too many exercises: at most 50 in one entry.' });
+  expect(readForm([exercise('Row', ...manySets.slice(0, 500))]).ok).toBe(true);
+  expect(readForm([exercise('Row', ...manySets)])).toEqual({ ok: false, error: 'Too many sets: at most 500 in one entry.' });
+});

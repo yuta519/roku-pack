@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ScrollView, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { History } from '../../api-client';
 import { getIdToken, getSignedInUser, renewSignIn } from '../../auth';
+import { copyText } from '../../clipboard';
 import { isOnline, onOnline } from '../../connectivity';
 import { DemoPanel } from '../../demo/DemoPanel';
 import { DEMO_MODE } from '../../demo/demo-mode';
@@ -39,14 +40,16 @@ export default function LogScreen() {
   // The account's own rows for last time's numbers, kept in memory between reads, for that account only.
   const [history, setHistory] = useState<{ sub: string; rows: History } | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
+  // Entries the script refused for good ("Couldn't save"), with Copy and Remove.
+  const [failed, setFailed] = useState<Entry[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
   // A ref, not state, so a second tap in the same moment is already blocked.
   const saving = useRef(false);
 
   // A failed read keeps the last good rows.
   const refreshHistory = useCallback(async () => {
-    const user = getSignedInUser();
-    const rows = await services.readHistory();
-    if (user && rows) setHistory({ sub: user.sub, rows });
+    const read = await services.readHistory();
+    if (read) setHistory(read);
   }, []);
 
   // Returns the result, so opening Log can still read when the sync did not succeed.
@@ -54,6 +57,9 @@ export default function LogScreen() {
     const synced = await services.syncOutbox();
     setResult(synced);
     setWaiting(await services.waitingEntries());
+    setFailed(await services.failedEntries());
+    // Not on the friends list: forget their rows for last time.
+    if (synced === 'notMember') setHistory(null);
     // Fresh rows after each successful sync.
     if (synced === 'done') await refreshHistory();
     return synced;
@@ -70,7 +76,11 @@ export default function LogScreen() {
       router.replace('/');
       return;
     }
-    syncThenReadSheet(sync, refreshHistory);
+    // The last answer was "not a member": Sign in shows the message and another-account choice.
+    services.isMarkedNotMember().then((notMember) => {
+      if (notMember) router.replace('/');
+      else syncThenReadSheet(sync, refreshHistory);
+    });
     const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
     const stopOnline = onOnline(sync);
     return () => {
@@ -155,6 +165,36 @@ export default function LogScreen() {
         {saveMessage && <Text style={styles.status}>{saveMessage}</Text>}
         {waiting.length > 0 && <Text style={styles.status}>{waiting.length} waiting to sync</Text>}
         <SyncProblem result={result} onSignedIn={sync} />
+        {failed.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.dayTitle}>Couldn't save</Text>
+            <Text style={styles.note}>These were refused and will not be sent. Copy the text to save it again.</Text>
+            {failed.map((entry) => (
+              <View key={entry.id} style={styles.entry}>
+                <Text style={styles.entryText}>{entry.raw_text}</Text>
+                <View style={styles.demoButtons}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.useButton}
+                    onPress={async () => setCopied((await copyText(entry.raw_text)) ? entry.id : null)}
+                  >
+                    <Text style={styles.useLink}>{copied === entry.id ? 'Copied' : 'Copy'}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.useButton}
+                    onPress={async () => {
+                      await services.removeFailed(entry.id);
+                      setFailed(await services.failedEntries());
+                    }}
+                  >
+                    <Text style={styles.useLink}>Remove</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
         {DEMO_MODE && <DemoPanel />}
       </ScrollView>
     </View>
