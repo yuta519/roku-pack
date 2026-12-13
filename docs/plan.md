@@ -260,3 +260,16 @@ Done 2026-12-12. Checked: `tsc` clean, Jest 180/180, export passes with no demo 
 ## For later (noted 2026-12-12)
 
 - Each Save (each successful sync) reads the whole `workouts` and `sets` tabs for last time's numbers. Fine for a few friends; once sheets get large, read only recent rows (e.g. the last N rows) instead.
+
+## Version 2.0 tasks (2026-12-12)
+
+Spec: "Version 2.0" in `docs/design.md`; architecture in `docs/architecture.md`.
+
+- [ ] **Backend core** (`backend/Code.js`, plain Apps Script, runs under Node for Jest): `handleRequest(body, deps)` with token verification (tokeninfo: aud, iss, exp, email_verified; cached ≤ 5 min by SHA-256 of the token), `members` check, actions `whoami`, `save` (lock, sets first, idempotent per user, `conflict` for another user's id, server-side limits, every text cell written as text), `history` (own rows), `feed` (current members, display names, newest first, cursor, 50 max); fixed error codes; `doPost` and `setup` wire the real `SpreadsheetApp`, `UrlFetchApp`, `LockService`, `CacheService`, `PropertiesService`. Tests first, both directions (members allowed; non-members, bad, expired, wrong-audience and unverified tokens refused).
+- [ ] **API client** (`src/api-client.ts`): `POST` with a `text/plain` JSON body, follows the redirect, maps error codes to error types (no message matching). Replaces `sheets-client`, Drive/Sheets calls and `drive.file`.
+- [ ] **Auth**: Google Identity Services ID token (Google's own button, quiet renewal with auto-select, "Sign in again" otherwise); token kept as before, never logged; the signed-in account (`sub`) keys the outbox, the saved feed and the in-memory rows.
+- [ ] **Outbox, Log, History, last time** on top of the API; non-member message.
+- [ ] **Friends tab** (`src/feed.ts` + screen): cards with initial avatar, time, stats, merged set lines or 🎙 voice note; "↻ Refresh", "Load more", offline copy with "Offline · showing saved feed".
+- [ ] **Demo mode**: the same `handleRequest` against a fake spreadsheet in browser storage, with fake members and posts; demo panel: Expire sign-in, Remove me from members, Fail next send.
+- [ ] **Deploy workflow**: `EXPO_PUBLIC_ROKU_API_URL` from the `ROKU_API_URL` repo variable.
+- [ ] **Checks**: `tsc`, `npm test`, `npm run export:web`, and `npm run web:demo` in light and dark in a separate headless browser on loopback, screenshots at `/tmp/roku-v2-*.png` (Friends included).

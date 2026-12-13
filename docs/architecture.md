@@ -2,98 +2,121 @@
 
 | Status | Last updated | Code at |
 |---|---|---|
-| Current (v1.2) | 2026-12-12 | `db819f9` |
+| Current (v2.0) | 2026-12-12 | v2.0 commits |
 
 ## In one sentence
 
-Roku Pack has **no backend of its own**. It is a static web app (PWA) on GitHub Pages. Each user's phone talks straight to Google, and each user's own Google Sheet in their own Google Drive acts as the database.
+Roku Pack is a static web app (PWA) on GitHub Pages. Phones talk to **one Google Apps Script web app**, which checks each caller's Google sign-in against a friends list and keeps everyone's workouts in **one spreadsheet in the owner's Drive**, used only as a database.
 
 ## The pieces
 
 ```mermaid
 flowchart LR
   subgraph Phone["Friend's phone (browser / home-screen app)"]
-    UI["Screens<br/>Sign in · Log (Voice | Form) · History"]
-    OB["Outbox<br/>(browser storage)"]
+    UI["Screens<br/>Sign in · Log (Voice | Form) · History · Friends"]
+    OB["Outbox<br/>(browser storage, per Google account)"]
     SW["Service worker<br/>(offline copy of the app)"]
     SR["Browser speech recognition"]
   end
 
   GH["GitHub Pages<br/>yuta519.github.io/roku-pack<br/>(static files only)"]
-  GIS["Google sign-in<br/>(Identity Services)"]
-  DRIVE["Google Drive API"]
-  SHEETS["Google Sheets API"]
-  SHEET[("User's own sheet<br/>Roku Pack Workout Log<br/>tabs: workouts, sets")]
+  GIS["Google sign-in<br/>(Identity Services, ID token:<br/>openid email profile)"]
+  AS["Apps Script web app<br/>(runs as the owner)"]
+  TI["Google tokeninfo<br/>(checks the ID token)"]
+  DB[("Roku Pack DB<br/>tabs: members, workouts, sets")]
   SPEECH["Google (Chrome) or Apple (Safari)<br/>speech service"]
 
   GH -- "app files (HTML, JS, icons)" --> SW
-  UI -- "sign in, drive.file only" --> GIS
+  UI -- "sign in" --> GIS
   UI --> OB
-  OB -- "send rows" --> SHEETS
-  UI -- "find / create sheet, trash check" --> DRIVE
-  UI -- "read rows (History, last time)" --> SHEETS
-  SHEETS --> SHEET
-  DRIVE --> SHEET
+  OB -- "save (POST, ID token)" --> AS
+  UI -- "history, feed (POST, ID token)" --> AS
+  AS -- "verify token" --> TI
+  AS -- "members check, read, write" --> DB
   SR -- "audio, only while the mic is held" --> SPEECH
 ```
 
 | Piece | What it does | Where it runs |
 |---|---|---|
 | GitHub Pages | Serves the app's files. Holds no user data. | GitHub |
-| Service worker | Keeps a copy of the app files so the app opens with no signal. Never caches Google calls or data. | Phone |
-| Google sign-in | Gives the app a 1-hour access token with the `drive.file` permission: only files this app created. | Google, in a popup |
-| Outbox | Every Save goes here first, then is sent in order. Survives offline and app restarts. | Phone (browser storage) |
-| Google Drive API | Finds or creates the user's sheet; checks it is not in the trash. | Google |
-| Google Sheets API | Adds rows; reads rows for History and "last time". | Google |
-| User's sheet | The only database. One per user, in their own Drive. | User's Google Drive |
+| Service worker | Keeps a copy of the app files so the app opens with no signal. Never caches calls to the script. | Phone |
+| Google sign-in | Gives the app an ID token (about 1 hour) for `openid email profile`. No Drive access. | Google |
+| Outbox | Every Save goes here first, then is sent in order. Kept per Google account. | Phone (browser storage) |
+| Apps Script web app | The only backend. Verifies the token, checks `members`, then reads or writes. | Google, as the owner |
+| Roku Pack DB | The only database. One spreadsheet in the owner's Drive. | Owner's Google Drive |
 | Speech recognition | Turns held-mic audio into text. Built into the browser. | Google or Apple |
-
-There is **no server, no database and no account system of ours**. The owner never sees anyone's data.
 
 ## The data
 
-One Google Sheet per user, named **Roku Pack Workout Log**:
+One spreadsheet, **Roku Pack DB**:
 
 | Tab | One row per | Columns |
 |---|---|---|
-| `workouts` | Saved note (voice or form) | `id`, `date`, `raw_text`, `created_at` |
+| `members` | Friend allowed in | `email`, `display_name`, `joined_at` |
+| `workouts` | Saved note (voice or form) | `id`, `user_email`, `date`, `raw_text`, `created_at` |
 | `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
 
-Text is written with `RAW`, so nothing typed or spoken ever becomes a formula.
+Every text cell is written with a leading `'`, so nothing typed or spoken becomes a formula or a date. `user_email` comes only from the verified token.
 
 On the phone (browser storage, per device):
 
 | Key | Holds |
 |---|---|
-| `roku-pack.token` | The Google access token and its expiry (about 1 hour) |
-| `roku-pack.sheetId` | Which sheet this phone writes to |
-| `roku-pack.outbox` | Notes not yet in the sheet |
+| `roku-pack.idToken` | The Google ID token and its expiry (about 1 hour) |
+| `roku-pack.outbox.<account>` | Notes not yet sent, per Google account |
+| `roku-pack.feed.<account>` | The last loaded feed, shown offline |
 | Log preferences | Voice or Form, and EN or 日本語 |
 
-Demo mode (local development only) uses separate `demo.` keys and a fake sheet in browser storage; it is never in the published app.
+Demo mode (local development only) runs the same script logic against a fake spreadsheet in browser storage, under separate `demo.` keys; it is never in the published app.
+
+## Every request
+
+```mermaid
+sequenceDiagram
+  participant A as App
+  participant S as Apps Script
+  participant T as Google tokeninfo
+  participant D as Roku Pack DB
+  A->>S: POST text/plain {action, idToken, …}
+  alt No client ID configured
+    S-->>A: {ok:false, error:"not_configured"}
+  end
+  S->>T: Check the ID token (cached ≤ 5 min by hash)
+  alt aud / iss / exp / email_verified wrong
+    S-->>A: {ok:false, error:"unauthenticated"}
+  end
+  S->>D: Is the email in members?
+  alt Not a member
+    S-->>A: {ok:false, error:"not_member"}
+  end
+  S->>D: Run the action (own rows, or members-only feed)
+  S-->>A: {ok:true, …}
+```
+
+- The browser sends a `text/plain` body, so there is no CORS preflight; it follows the Apps Script redirect to the answer.
+- The script never takes an email, a user or an owner from the request body.
 
 ## Main flows
 
-### First sign-in
+### Sign in
 
 ```mermaid
 sequenceDiagram
   participant U as User
   participant A as App
   participant G as Google sign-in
-  participant D as Drive API
-  participant S as Sheets API
-  U->>A: Tap "Sign in with Google"
-  A->>G: Ask for a token (drive.file)
-  G-->>A: Access token (1 hour)
-  A->>D: Find "Roku Pack Workout Log" made by this app
-  alt Found
-    D-->>A: Sheet id
-  else Not found
-    A->>S: Create sheet with workouts + sets tabs
-    S-->>A: Sheet id
+  participant S as Apps Script
+  U->>A: Tap the Google button
+  A->>G: Ask for an ID token
+  G-->>A: ID token (about 1 hour)
+  A->>S: whoami
+  alt Member
+    S-->>A: display name
+    A->>A: Open Log
+  else Not a member
+    S-->>A: not_member
+    A->>A: "You're not on the Roku Pack friends list yet…"
   end
-  A->>A: Store sheet id, open Log
 ```
 
 ### Save and sync
@@ -102,28 +125,34 @@ sequenceDiagram
 sequenceDiagram
   participant U as User
   participant O as Outbox (phone)
-  participant D as Drive API
-  participant S as Sheets API
+  participant S as Apps Script
+  participant D as Roku Pack DB
   U->>O: Save (voice lines or form)
   Note over O: Stored on the phone first: "Saved"
-  O->>D: Is the sheet still there (not in trash)?
-  O->>S: Read ids already in the sheet
   loop Each waiting entry, oldest first
-    alt Form entry
-      O->>S: Append its sets rows (skip if already there)
+    O->>S: save {entry}
+    S->>S: Lock (one writer at a time)
+    alt id already saved by this user
+      S-->>O: ok (nothing written)
+    else id belongs to someone else
+      S-->>O: conflict
+    else New
+      S->>D: Append sets rows (if any, and not already there)
+      S->>D: Append the workouts row last
+      S-->>O: ok
     end
-    O->>S: Append the workouts row (skip if id already there)
     O->>O: Remove entry from the outbox
   end
 ```
 
 - Sync runs after each Save, when Log opens, when the app comes back to the screen, and when the phone comes back online.
-- The `workouts` row is written **last**. It marks the entry as fully saved, so a retry after a lost reply or a half-done send never loses or doubles a set.
-- Offline, entries just wait ("N waiting to sync"). An expired token shows "Sign in again"; a deleted sheet shows "Sheet missing. Create a new one?"
+- The `workouts` row is written last, so a retry after a lost reply or a half-done save never loses or doubles a set.
+- Offline, entries wait ("N waiting to sync"). An expired sign-in is renewed quietly if Google allows; otherwise "Sign in again".
 
-### Reading (History and "last time")
+### Reading
 
-When Log or History opens, and after a successful sync, the app reads the `workouts` and `sets` tabs once and keeps them in memory. History groups them by day; Form looks up the last time an exercise was done. Entries still in the outbox are added on top.
+- **History and "last time"**: `history` returns only the caller's own rows. Log reads them when it opens and after each successful sync, and keeps them in memory for that account.
+- **Friends**: `feed` returns up to 50 workouts of current members, newest first, by display name, with a cursor for "Load more". The last copy is saved on the phone and shown offline.
 
 ## Deploy
 
@@ -131,34 +160,38 @@ When Log or History opens, and after a successful sync, the app reads the `worko
 flowchart LR
   P["git push to main"] --> B["GitHub Actions: build job<br/>npm ci · tsc · tests · expo export · add service worker"]
   B --> DP["deploy job<br/>GitHub Pages"]
-  V["Repo variable GOOGLE_CLIENT_ID"] -. "built into the app" .-> B
+  V["Repo variables GOOGLE_CLIENT_ID, ROKU_API_URL"] -. "built into the app" .-> B
+  AS["backend/ (Apps Script)"] -. "pasted and deployed by the owner" .-> W["Apps Script web app"]
 ```
 
-- The build job has read-only access; only the deploy job can publish.
+- The build job has read-only access and keeps no Git credentials; only the deploy job can publish.
 - The actions are pinned to exact commits, and run on Node 24.
-- The Google client ID is public by design; it only works from the allowed origins in Google Cloud.
+- The client ID and the web app URL are public by design. The script refuses every caller who is not a signed-in member.
+- The Apps Script code is deployed by hand from `backend/` (see the README); the GitHub workflow does not deploy it.
 
 ## Limits of this design
 
 | Limit | Why |
 |---|---|
-| Sign-in lasts about an hour, then Save asks Google again | The browser token flow gives no refresh token without a server. |
-| No sharing between friends | Each user's data is only in their own Drive. |
+| Each call takes about 1–3 s | Apps Script start-up and the spreadsheet; the outbox hides it for saves. |
+| The owner can read everyone's data | It is the owner's spreadsheet. Friends are told. |
+| Sign-in lasts about an hour | ID tokens expire; quiet renewal works only when Google allows it. |
 | Voice needs a signal | Speech is turned into text by Google or Apple online. |
-| Each phone has its own outbox and settings | Nothing is stored centrally. |
 | Shares the `yuta519.github.io` origin with the owner's personal site | GitHub Pages user sites share one origin; see the security notes in `progress.md`. |
 
 ## Code map
 
 | Part | Files |
 |---|---|
-| Sign-in (web only) | `src/auth.ts` |
+| Backend (Apps Script) | `backend/Code.js`, `backend/appsscript.json` |
+| Sign-in (web only) | `src/auth.ts`, `src/ui/GoogleSignInButton.tsx` |
 | Online state, speech (web only) | `src/connectivity.ts`, `src/speech.ts` |
-| Google calls | `src/sheets-client.ts` |
+| Calls to the script | `src/api-client.ts` |
 | Outbox | `src/outbox.ts` |
 | Wiring, sync, reads | `src/services.ts` |
-| Screens | `src/app/index.tsx`, `src/app/(tabs)/log.tsx`, `src/app/(tabs)/history.tsx` |
+| Screens | `src/app/index.tsx`, `src/app/(tabs)/log.tsx`, `src/app/(tabs)/history.tsx`, `src/app/(tabs)/friends.tsx` |
 | Log parts | `src/log/` |
+| Feed cards | `src/feed.ts` |
 | Theme | `src/theme.ts`, `src/styles.ts` |
 | Offline copy, PWA tags | `scripts/add-service-worker.mjs` |
 | Deploy | `.github/workflows/deploy.yml` |

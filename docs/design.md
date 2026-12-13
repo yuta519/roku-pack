@@ -2,7 +2,9 @@
 
 | Status | Last updated |
 |---|---|
-| Version 1.1 built; version 1.2 approved | 2026-12-12 |
+| Version 1.2 built; version 2.0 approved | 2026-12-12 |
+
+> **Replaced in version 2.0:** the per-user sheet design below ("each user's own Google Sheet", `drive.file`, Drive/Sheets calls from the browser) is replaced by one shared spreadsheet behind an Apps Script web app. See "Version 2.0" at the end. The earlier sections stay as the record of what was built and why.
 
 ## Problem
 
@@ -214,3 +216,76 @@ Version 1.1 works but looks plain, and the form does not help people remember wh
 - **Use** replaces the card's sets. If the card already had typed values, "Replaced · Undo" shows for a few seconds, and Undo puts the typed sets back.
 - The sheet is read with unformatted values, so a locale or number format ("62,5", "62.50 kg") cannot drop or round a set.
 - Colours reach WCAG AA: 4.5:1 for text, muted text and the accent on the background and on cards; 3:1 for last time's numbers and input borders. Tap targets are at least 44 px.
+
+## Version 2.0: shared spreadsheet backend and a Friends feed
+
+Friends want to see each other's workouts. With one sheet per user that is impossible without sharing Drive files. Version 2.0 keeps the data in **one spreadsheet in Yuta's Drive, used only as a database**, behind a **Google Apps Script web app** that checks who is calling. It replaces the per-user sheets, all Drive/Sheets calls from the browser, and the `drive.file` permission.
+
+### Use-case details
+
+**Setup (Yuta, once)**
+
+1. A spreadsheet "Roku Pack DB" in Yuta's Drive with tabs `members` (`email`, `display_name`, `joined_at`), `workouts` (`id`, `user_email`, `date`, `raw_text`, `created_at`) and `sets` (`entry_id`, `exercise`, `set`, `reps`, `weight_kg`). The script creates missing tabs and headers (`setup`, run once from the editor).
+2. The script is pasted into Extensions > Apps Script and deployed as a web app: Execute as **Me**, Who has access **Anyone**. The script itself refuses every non-member.
+3. A Google OAuth web client asking only for `openid email profile` (no Drive). Repo variables: `GOOGLE_CLIENT_ID` and `ROKU_API_URL` (the web app URL); the script also needs the client ID (Script Properties `GOOGLE_CLIENT_ID`).
+
+**Using the app**
+
+4. Sign in with Google (Google Identity Services ID token). The app sends the ID token with every request. A member opens Log. A non-member sees: "You're not on the Roku Pack friends list yet. Ask the group owner to add you."
+5. Save works as before: stored on the phone first (outbox), then sent in order. The script takes the email **only from the verified token**, never from the request body; skips an `id` it already has from the same user (idempotent); refuses an `id` that belongs to someone else; writes `sets` rows before the `workouts` row; serialises writes (`LockService`).
+6. History and "last time" read only the signed-in user's rows, through the script.
+7. A third tab **Friends**: a feed of cards (approved style "A. Cards"), everyone's workouts newest first including the user's own ("You"). Each card: display name and initial avatar, time, stats (exercises · sets · kg) and sets, or the voice note text marked 🎙. Latest 50, "↻ Refresh", and "Load more" (cursor-based).
+8. Offline: saving still works; the feed shows the last loaded copy with "Offline · showing saved feed".
+9. Sign-in expiry: the app renews quietly if Google allows; otherwise "Sign in again" as before.
+10. Removing someone from `members`: their next request is refused; their past workouts stay in the sheet but leave the feed (the feed shows only current members).
+11. Every workout is shared to the feed (no per-post switch yet).
+
+### Data model
+
+One spreadsheet, "Roku Pack DB":
+
+| Tab | One row per | Columns |
+|---|---|---|
+| `members` | Friend allowed in | `email` (Google account), `display_name` (shown in the feed), `joined_at` |
+| `workouts` | Saved note (voice or form) | `id`, `user_email` (from the verified token), `date`, `raw_text`, `created_at` |
+| `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
+
+Every text cell is written with a leading `'`, so Sheets stores it as text: nothing becomes a formula (`=`, `+`, `-`, `@`) or a date. Numbers (`set`, `reps`, `weight_kg`) are stored as numbers. Sets rows with no `workouts` row (a half-finished save) are ignored by every read.
+
+### Script actions
+
+All requests are `POST` with a `text/plain` JSON body `{ action, idToken, … }` (no CORS preflight). The script always answers JSON `{ ok: true, … }` or `{ ok: false, error: <code> }`; Apps Script cannot set HTTP status codes.
+
+| Action | Returns |
+|---|---|
+| `whoami` | The caller's `display_name` |
+| `save` | Stores one entry (`id`, `date`, `raw_text`, `created_at`, optional `sets`) for the caller |
+| `history` | Only the caller's own `workouts` and their `sets` |
+| `feed` | Up to 50 workouts of current members, newest first: `author` (display name), `isYou`, time, text, sets, and a `nextCursor`. Never emails. |
+
+Error codes: `unauthenticated` (token missing, invalid or expired), `not_member`, `bad_request`, `conflict` (the `id` belongs to someone else), `unknown_action`, `not_configured`, `server_error`.
+
+### Security rules (release gate, fail closed)
+
+- The script verifies the Google ID token with Google (`https://oauth2.googleapis.com/tokeninfo`): `aud` must equal the client ID, `iss` must be Google, `exp` in the future, `email_verified` true. Any failure, or no client ID configured, refuses the request. No home-made passwords, secrets or session tokens.
+- A successful check may be cached for up to 5 minutes (never past `exp`) under a SHA-256 hash of the token; the token itself is never stored or logged.
+- Then the email must be in `members`. Unknown actions are refused.
+- Reads return only what each action allows: own rows for `history`; current members only, by display name, for `feed`.
+- Sizes and types are checked on the server too: note ≤ 5,000 characters, ≤ 50 exercises and ≤ 500 sets per entry, exercise name ≤ 100 characters, reps 1–1000 (whole), kg 0–1000, `id` ≤ 64 safe characters, `date` as `YYYY-MM-DD`.
+- On the phone, the outbox, the saved feed and the sheet rows kept in memory are keyed by the signed-in Google account, so a second account on the same phone never sends or sees the first account's entries.
+- Feed text from other members is shown only as plain text, never as HTML.
+
+### Risks (version 2.0)
+
+| Risk | Plan |
+|---|---|
+| The web app is reachable by anyone with its URL ("Anyone" access is needed for calls from the browser). | The script refuses every request without a valid Google ID token for our client ID and a `members` email. Before adding any data, Yuta deploys on the empty sheet and checks that an anonymous request is refused (README). |
+| Yuta, as the owner of the spreadsheet, can read everyone's workouts. | Friends are told before they are added. |
+| Apps Script is slow (about 1–3 s per call) and has daily quotas. | The outbox hides the delay; a few friends are far below the quotas. |
+| Google sign-in tokens last about an hour, and quiet renewal may not always be allowed. | "Sign in again" stays as the fallback. |
+| Data from version 1 (each user's own sheet) is not moved. | The app was not released to friends yet; old sheets stay in each user's Drive. |
+| A removed member's past workouts stay in the sheet. | They leave the feed; Yuta can delete the rows by hand. |
+
+### Not in version 2.0
+
+Per-post privacy, likes or comments, editing or deleting saved entries, and moving version 1 data.
