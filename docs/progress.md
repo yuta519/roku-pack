@@ -95,3 +95,28 @@
 - Main risk (Medium): Roku Pack shares the origin `https://yuta519.github.io` with the owner's personal site, so a script on that site could read the stored token and outbox, or ask Google for tokens as "Roku Pack". Yuta chose to keep it here and freeze the personal site (no new scripts, no unreviewed rebuilds, no other Pages projects on this origin).
 - Low: use a separate OAuth client for `localhost`; no CSP or frame protection on Pages; the deploy supply chain (actions now pinned, `persist-credentials: false` coming); tell users voice goes to Google or Apple; the owner's details are in the public history.
 - Fine: `drive.file` scope only, no XSS sink, `RAW` writes, the service worker never caches tokens or data, demo mode is off in production, no secrets in the repo.
+
+## 2026-12-12 — v1.2 review round 2, and the backend decision
+
+- `db819f9`: 9 fixes. Unformatted reads, set-number order, read on open even when sync fails, real errors on the sets read, WCAG AA contrast with tests, 44 px targets, a Use button with Undo, "60 kg × 10", `persist-credentials: false`. Jest 206/206.
+- Round 2: no Blocking points. `da9235d` ties Undo to a stable card id and raises placeholders to 3:1 (Jest 213/213).
+- On hold, because the backend is changing: missing-`sets`-tab detection relies on Google's error wording (switch to a tab-title check), and History's last-good cache is not keyed by sheet id.
+- Yuta: change the backend to one shared spreadsheet that acts only as a database, for a friends feed like Strava's. Chosen: an Apps Script backend in front of a spreadsheet in Yuta's Drive. Friends never see the sheet. Every workout is shared by default; a per-user share setting comes later. Feed scope (feed only, likes, comments) still open.
+
+## 2026-12-12 — v2.0 decided: shared spreadsheet behind Apps Script, Friends feed
+
+- Feed v1: feed only (likes and comments later), in the "Cards" style. Photos are wanted later.
+- Membership: a `members` tab in Yuta's spreadsheet. Only listed Gmail addresses can sign in, post or read. Expanding beyond that is a joint decision with Yuta.
+- Friends sign in for identity only (`openid email profile`; no Drive permission). The script verifies Google's ID token (aud, iss, exp, email_verified) and takes the email from the token, never from the request. Writes are idempotent by `id`, sets go before the workouts row, and formulas are blocked.
+- Deploy order: deploy the script with the gate first, check that an anonymous request is refused, and only then add data.
+- Built by `roku` from `/tmp/roku-v2-brief.md`.
+- `3d44e87` docs and `a695aa2` feat: v2.0 built. Jest 252/252, 47 of them backend tests covering allowed and refused cases. Export has no Drive/Sheets calls. Demo checked headless in light and dark (`/tmp/roku-v2-*.png`).
+- Security finding from `roku`: Expo's dev server listened on all interfaces by default, so earlier `npm run web` / `web:demo` runs (including the ones Yuta ran) were reachable from the same Wi-Fi. Fixed: `start`, `web` and `web:demo` now pass `--localhost`.
+- Not run against real Google yet. Yuta's setup steps are in the README under "Backend setup".
+- v2.0 review: Codex raised 3 Blocking points. (1) `getActiveSpreadsheet()` is not available in a web app; I confirmed this in Google's bound-script docs, and the Claude reviewer had wrongly called it fine. (2) An account switch during an outbox drain could post A's workout as B. (3) A late feed response could be cached under the wrong account. Also Important: a removed member still saw the saved feed, inherited-property ids, orphan sets reused by another caller, no flush before releasing the lock, recycled-email takeover, queue blocked by a permanently rejected entry, unbounded timestamps. The Claude reviewer added: no way to switch away from a wrong account, plus quota and README points.
+- Sent all of them as `/tmp/roku-fix-v2.md` (16 points). Kept the ID token in localStorage, consistent with Yuta's decision to keep the shared origin and freeze the personal site.
+- Fix round: `906037c` backend, `b3c471e` app, `1e77307` docs. All 16 points fixed. Jest 291/291 (72 backend). Demo checked headless. Round 2 review sent.
+- v2.0 round 2: Codex found 2 Blocking account-switch races (before the drain's first await, and screens publishing after a late await) and 3 Important (errors applied to the wrong account, denial not central, ownership keyed by email so a re-enrolled recycled email sees old rows). The Claude reviewer found the not-member mark never clears and corrected its own round-1 claim about `getActiveSpreadsheet()`. Sent `/tmp/roku-fix-v2r2.md`: a central session generation, error context, a central denial handler, a clearable mark, `user_sub` ownership.
+- Round-2 fixes: `4bae662` backend (`user_sub` ownership), `7dd1c45` app (session generation, central denial, clearable mark), `65a27d8` docs. Jest 304/304 (78 backend). Round 3 review sent.
+- Round 3: the Claude reviewer found no Blocking or Important points. Codex found 1 Blocking (an unsaved draft survived an account switch, so a Save posted it under the other account) and 2 Important (denial ordering; the membership recheck's final guard). Fixed in `ddc5a2b` together with 2 Nits, without a 4th round. I checked the diff: drafts are keyed by the session's `sub` via `draft-owner`. `tsc` clean, Jest 313/313.
+- v2.0 code is complete. Not run against real Google or Apps Script yet. Next: Yuta's setup (README "Backend setup"), then push.
