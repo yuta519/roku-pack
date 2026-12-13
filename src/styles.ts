@@ -1,39 +1,96 @@
 import { StyleSheet } from 'react-native';
 
-export const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, backgroundColor: '#fff' },
-  scroll: { flex: 1, backgroundColor: '#fff' },
-  scrollContent: { flexGrow: 1, padding: 16, gap: 12 },
-  modeContent: { gap: 12 },
-  hidden: { display: 'none' },
-  center: { justifyContent: 'center', alignItems: 'center' },
-  button: { backgroundColor: '#1a73e8', borderRadius: 8, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
-  buttonDisabled: { opacity: 0.5 },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: '600' },
-  textBox: { minHeight: 160, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 12, fontSize: 18, textAlignVertical: 'top' },
-  note: { fontSize: 16, color: '#444' },
-  warning: { fontSize: 16, color: '#b3261e' },
-  demoLabel: { fontSize: 13, fontWeight: '700', color: '#b06000' },
-  demoPanel: { borderWidth: 1, borderColor: '#f0c36d', borderRadius: 8, padding: 10, gap: 8, backgroundColor: '#fff8e1' },
-  demoButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  demoButton: { borderWidth: 1, borderColor: '#b06000', borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
-  segmented: { flexDirection: 'row', borderWidth: 1, borderColor: '#1a73e8', borderRadius: 8, overflow: 'hidden' },
-  segment: { flex: 1, paddingVertical: 10, alignItems: 'center' },
-  segmentSelected: { backgroundColor: '#1a73e8' },
-  segmentText: { fontSize: 16, color: '#1a73e8' },
-  segmentTextSelected: { color: '#fff', fontWeight: '600' },
-  micButton: { backgroundColor: '#1a73e8', borderRadius: 16, paddingVertical: 36, alignItems: 'center' },
-  micButtonListening: { backgroundColor: '#d93025' },
-  micText: { color: '#fff', fontSize: 22, fontWeight: '600' },
-  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  lineInput: { flex: 1, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, fontSize: 18 },
-  removeButton: { paddingHorizontal: 10, paddingVertical: 6 },
-  removeText: { fontSize: 22, color: '#666' },
-  smallButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#1a73e8', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 14 },
-  smallButtonText: { color: '#1a73e8', fontSize: 16 },
-  card: { borderWidth: 1, borderColor: '#ddd', borderRadius: 8, padding: 12, gap: 8 },
-  setRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  setLabel: { width: 48, fontSize: 16, color: '#444' },
-  numberInput: { width: 80, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, fontSize: 18 },
-  link: { fontSize: 16, color: '#1a73e8', paddingVertical: 8 },
-});
+import { useTheme, type Theme } from './theme';
+
+function makeStyles(t: Theme) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.background },
+    scroll: { flex: 1, backgroundColor: t.background },
+    scrollContent: { flexGrow: 1, padding: 16, paddingTop: 4, gap: 12 },
+    center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, gap: 12 },
+    modeContent: { gap: 12 },
+    hidden: { display: 'none' },
+
+    headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
+    title: { fontSize: 28, fontWeight: '800', color: t.text },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+
+    segmented: { flexDirection: 'row', backgroundColor: t.segmentBackground, borderRadius: 12, padding: 4 },
+    segment: { flex: 1, paddingVertical: 10, borderRadius: 9, alignItems: 'center' },
+    segmentSelected: { backgroundColor: t.accent },
+    segmentText: { fontSize: 16, fontWeight: '600', color: t.text },
+    segmentTextSelected: { color: t.onAccent },
+    pill: { flexDirection: 'row', backgroundColor: t.segmentBackground, borderRadius: 999, padding: 2 },
+    pillSegment: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999 },
+    pillText: { fontSize: 13, fontWeight: '600', color: t.text },
+
+    micArea: { alignItems: 'center', gap: 8, paddingVertical: 8 },
+    micRing: { padding: 12, borderRadius: 999, backgroundColor: t.accentSoft },
+    micButton: { width: 180, height: 180, borderRadius: 90, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', gap: 6 },
+    micButtonListening: { backgroundColor: t.recording },
+    micIcon: { fontSize: 44 },
+    micText: { color: t.onAccent, fontSize: 18, fontWeight: '700', textAlign: 'center', paddingHorizontal: 12 },
+    micTextListening: { color: t.onRecording },
+    micHint: { color: t.muted, fontSize: 13, textAlign: 'center' },
+
+    lineCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, paddingLeft: 12 },
+    lineInput: { flex: 1, fontSize: 17, color: t.text, paddingVertical: 10 },
+    removeButton: { paddingHorizontal: 12, paddingVertical: 8 },
+    removeText: { fontSize: 18, color: t.muted },
+    textLink: { color: t.accent, fontSize: 16, fontWeight: '600', paddingVertical: 4 },
+
+    button: { backgroundColor: t.accent, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 20, alignItems: 'center' },
+    buttonText: { color: t.onAccent, fontSize: 18, fontWeight: '700' },
+    buttonDisabled: { opacity: 0.4 },
+    softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+    softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600' },
+
+    card: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 16, padding: 12, gap: 8 },
+    exerciseRow: { flexDirection: 'row', alignItems: 'center' },
+    exerciseName: { flex: 1, fontSize: 18, fontWeight: '700', color: t.text, paddingVertical: 4 },
+    lastTime: { fontSize: 13, color: t.muted },
+    lastTimeSets: { color: t.accent, fontWeight: '600' },
+    useLink: { color: t.accent, fontWeight: '700' },
+    setRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    setHeader: { fontSize: 11, fontWeight: '600', color: t.muted, letterSpacing: 0.5 },
+    setNumber: { width: 28, fontSize: 16, color: t.text },
+    lastCell: { flex: 1, fontSize: 15, color: t.ghost },
+    numberInput: { width: 72, backgroundColor: t.field, borderWidth: 1, borderColor: t.border, borderRadius: 9, paddingVertical: 8, textAlign: 'center', fontSize: 17, fontWeight: '600', color: t.text },
+    numberHeader: { width: 72, textAlign: 'center' },
+    removeSlot: { width: 36 },
+
+    textBox: { minHeight: 160, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 12, fontSize: 18, color: t.text, textAlignVertical: 'top' },
+    note: { fontSize: 14, color: t.muted },
+    status: { fontSize: 14, color: t.muted, textAlign: 'center' },
+    warning: { fontSize: 15, color: t.danger },
+
+    dayTitle: { fontSize: 17, fontWeight: '800', color: t.text },
+    stats: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },
+    statsText: { fontSize: 13, color: t.muted },
+    statsNumber: { fontSize: 15, fontWeight: '700', color: t.text },
+    entry: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: t.border, paddingTop: 8, gap: 2 },
+    entryText: { fontSize: 16, color: t.text },
+    waitingText: { fontSize: 13, color: t.accent },
+
+    demoLabel: { fontSize: 13, fontWeight: '700', color: t.demoText },
+    demoPanel: { borderWidth: 1, borderColor: t.demoBorder, borderRadius: 8, padding: 10, gap: 8, backgroundColor: t.demoBackground },
+    demoButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    demoButton: { borderWidth: 1, borderColor: t.demoText, borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
+    demoButtonText: { color: t.demoText },
+  });
+}
+
+export type Styles = ReturnType<typeof makeStyles>;
+
+const stylesByTheme = new Map<Theme, Styles>();
+
+// Styles for the current light/dark theme.
+export function useStyles(): Styles {
+  const theme = useTheme();
+  let styles = stylesByTheme.get(theme);
+  if (!styles) {
+    styles = makeStyles(theme);
+    stylesByTheme.set(theme, styles);
+  }
+  return styles;
+}

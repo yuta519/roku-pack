@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { clearAccessToken } from '../auth';
-import { styles } from '../styles';
+import { useStyles } from '../styles';
 import { getDemoGoogle } from './demo-google';
 import { refuseNextDemoSignIn } from './demo-sign-in';
 
@@ -20,6 +20,7 @@ const ACTIONS = [
 ];
 
 export function DemoPanel() {
+  const styles = useStyles();
   const [note, setNote] = useState<string | null>(null);
   return (
     <View style={styles.demoPanel}>
@@ -34,7 +35,7 @@ export function DemoPanel() {
               setNote(action.note);
             }}
           >
-            <Text>{action.label}</Text>
+            <Text style={styles.demoButtonText}>{action.label}</Text>
           </Pressable>
         ))}
       </View>

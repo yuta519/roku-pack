@@ -22,6 +22,9 @@ export class GoogleApiError extends Error {
   }
 }
 
+// One row of the `sets` tab.
+export type SheetSetRow = SetRow & { entry_id: string };
+
 export type SheetsClient = {
   findOrCreateSheet(): Promise<string>;
   createSheet(): Promise<string>;
@@ -32,6 +35,7 @@ export type SheetsClient = {
   ensureSetsTab(sheetId: string): Promise<void>;
   readSetEntryIds(sheetId: string): Promise<Set<string>>;
   appendSets(sheetId: string, entryId: string, sets: SetRow[]): Promise<void>;
+  readSetRows(sheetId: string): Promise<SheetSetRow[]>;
 };
 
 const valuesUrl = (sheetId: string, range: string, tab = TAB_NAME) =>
@@ -149,6 +153,18 @@ export function createSheetsClient(
     async readSetEntryIds(sheetId) {
       const data = await call(valuesUrl(sheetId, 'A2:A', SETS_TAB_NAME), {}, true);
       return new Set<string>((data.values ?? []).map((row: string[]) => row[0]));
+    },
+
+    async readSetRows(sheetId) {
+      const data = await call(valuesUrl(sheetId, 'A2:E', SETS_TAB_NAME), {}, true);
+      const rows: SheetSetRow[] = [];
+      for (const [entry_id = '', exercise = '', set = '', reps = '', weight_kg = ''] of (data.values ?? []) as string[][]) {
+        const numbers = [set, reps, weight_kg].map((cell) => (cell.trim() === '' ? NaN : Number(cell)));
+        // Skip rows edited by hand into something that is not a set.
+        if (!entry_id || numbers.some((n) => !Number.isFinite(n))) continue;
+        rows.push({ entry_id, exercise, set: numbers[0], reps: numbers[1], weight_kg: numbers[2] });
+      }
+      return rows;
     },
 
     async appendSets(sheetId, entryId, sets) {

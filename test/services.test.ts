@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearAccessToken, getAccessToken } from '../src/auth';
 import { isOnline } from '../src/connectivity';
 import { makeEntry } from '../src/entry';
-import { describeError, outbox, replaceMissingSheet, syncOutbox } from '../src/services';
+import { describeError, outbox, readSheetRows, replaceMissingSheet, syncOutbox } from '../src/services';
 import { AuthError, SheetMissingError } from '../src/sheets-client';
 import { createFakeGoogle } from '../src/demo/fake-google';
 
@@ -110,5 +110,38 @@ describe('syncOutbox', () => {
 
     expect(await syncOutbox()).toBe('failed');
     expect(await outbox.list()).toHaveLength(1);
+  });
+});
+
+describe('readSheetRows', () => {
+  test('reads the workouts and sets rows of the stored sheet', async () => {
+    await replaceMissingSheet();
+    const id = google.sheets[0].id;
+    google.sheets[0].tabs.workouts.push(['e1', '2026-12-08', 'Squat: 5×100kg', '2026-12-08T18:00:00-05:00']);
+    google.sheets[0].tabs.sets.push(['e1', 'Squat', '1', '5', '100']);
+
+    expect(await readSheetRows()).toEqual({
+      workouts: [{ id: 'e1', date: '2026-12-08', raw_text: 'Squat: 5×100kg', created_at: '2026-12-08T18:00:00-05:00' }],
+      sets: [{ entry_id: 'e1', exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }],
+    });
+    expect(id).toBe('sheet-1');
+  });
+
+  test('gives null, with no error, when it cannot read: no sheet, signed out, offline, or a failed read', async () => {
+    expect(await readSheetRows()).toBeNull();
+
+    await replaceMissingSheet();
+    jest.mocked(getAccessToken).mockReturnValue(null);
+    expect(await readSheetRows()).toBeNull();
+
+    jest.mocked(getAccessToken).mockReturnValue('token');
+    jest.mocked(isOnline).mockReturnValue(false);
+    google.requests.length = 0;
+    expect(await readSheetRows()).toBeNull();
+    expect(google.requests).toEqual([]);
+
+    jest.mocked(isOnline).mockReturnValue(true);
+    google.rejectTokens = true;
+    expect(await readSheetRows()).toBeNull();
   });
 });

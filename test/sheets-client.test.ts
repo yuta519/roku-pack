@@ -145,3 +145,22 @@ test('sends set numbers, reps and kg as numbers', async () => {
 
   expect(JSON.parse(calls[0].body!).values).toEqual([['form-1', 'Pull-up', 1, 12, 0]]);
 });
+
+test('reads the sets rows back with numbers, skipping rows that are not numbers', async () => {
+  const { google, client } = setup();
+  const id = await client.createSheet();
+  await client.appendSets(id, formEntry.id, formEntry.sets);
+  google.sheets[0].tabs.sets.push(['typed-by-hand', 'Row', 'one', '', '']);
+
+  expect(await client.readSetRows(id)).toEqual([
+    { entry_id: 'form-1', exercise: 'Bench press', set: 1, reps: 10, weight_kg: 60 },
+    { entry_id: 'form-1', exercise: 'Bench press', set: 2, reps: 8, weight_kg: 60 },
+  ]);
+});
+
+test('reads no sets rows from a new sheet', async () => {
+  const { client } = setup();
+  const id = await client.createSheet();
+
+  expect(await client.readSetRows(id)).toEqual([]);
+});

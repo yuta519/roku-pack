@@ -6,7 +6,8 @@ import { getDemoGoogle } from './demo/demo-google';
 import { DEMO_MODE } from './demo/demo-mode';
 import { withKeyPrefix } from './demo/demo-storage';
 import { createOutbox } from './outbox';
-import { AuthError, createSheetsClient, SheetMissingError } from './sheets-client';
+import type { Entry } from './entry';
+import { AuthError, createSheetsClient, SheetMissingError, type SheetSetRow } from './sheets-client';
 import { DEMO_KEY_PREFIX, SHEET_ID_KEY } from './storage-keys';
 
 
@@ -48,4 +49,17 @@ export function describeError(error: unknown): SyncResult {
   }
   if (error instanceof SheetMissingError) return 'sheetMissing';
   return isOnline() ? 'failed' : 'offline';
+}
+
+// The sheet's rows for last time's numbers. Null when they cannot be read (no sheet, signed out, offline, or a
+// failed read); the caller keeps what it already has, with no error shown.
+export async function readSheetRows(): Promise<{ workouts: Entry[]; sets: SheetSetRow[] } | null> {
+  const sheetId = await getSheetId();
+  if (!sheetId || !getAccessToken() || !isOnline()) return null;
+  try {
+    const [workouts, sets] = await Promise.all([sheetsClient.readEntries(sheetId), sheetsClient.readSetRows(sheetId)]);
+    return { workouts, sets };
+  } catch {
+    return null;
+  }
 }

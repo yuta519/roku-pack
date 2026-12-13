@@ -8,6 +8,12 @@ export type FormResult = { ok: true; rawText: string; sets: SetRow[] } | { ok: f
 
 export const emptyExercise = (): FormExercise => ({ name: '', sets: [{ reps: '', kg: '' }] });
 
+// "Use" on the last-time line: the card's sets become last time's sets.
+export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[]): FormExercise => ({
+  ...exercise,
+  sets: sets.map((set) => ({ reps: String(set.reps), kg: String(set.weight_kg) })),
+});
+
 export function addSet(exercise: FormExercise): FormExercise {
   const last = exercise.sets[exercise.sets.length - 1] ?? { reps: '', kg: '' };
   return { ...exercise, sets: [...exercise.sets, { ...last }] };

@@ -1,4 +1,4 @@
-import { addSet, emptyExercise, readForm, type FormExercise } from '../src/workout-form';
+import { addSet, emptyExercise, readForm, withLastSets, type FormExercise } from '../src/workout-form';
 
 const exercise = (name: string, ...sets: [string, string][]): FormExercise => ({
   name,
@@ -80,4 +80,15 @@ test('counts sets from 1 on each card, even for the same exercise name', () => {
   const result = readForm([exercise('Squat', ['5', '100']), exercise('Squat', ['3', '110'])]);
 
   expect(result.ok && result.sets.map((s) => s.set)).toEqual([1, 1]);
+});
+
+test('Use replaces the card\'s sets with last time\'s sets, keeping the name', () => {
+  const card = exercise('Bench press', ['5', '40']);
+
+  expect(
+    withLastSets(card, [
+      { reps: 10, weight_kg: 60 },
+      { reps: 8, weight_kg: 62.5 },
+    ]),
+  ).toEqual(exercise('Bench press', ['10', '60'], ['8', '62.5']));
 });

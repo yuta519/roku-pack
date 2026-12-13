@@ -4,9 +4,11 @@ import { Pressable, Text, View } from 'react-native';
 
 import { requestAccessToken, signInErrorMessage } from '../auth';
 import { connectSheet, getSheetId } from '../services';
-import { styles } from '../styles';
+import { useStyles } from '../styles';
+import { ScreenHeader } from '../ui/ScreenHeader';
 
 export default function SignInScreen() {
+  const styles = useStyles();
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -33,14 +35,17 @@ export default function SignInScreen() {
       });
   }
 
-  if (!checked) return <View style={styles.screen} />;
-
   return (
-    <View style={[styles.screen, styles.center]}>
-      <Pressable style={[styles.button, signingIn && styles.buttonDisabled]} disabled={signingIn} onPress={onSignIn}>
-        <Text style={styles.buttonText}>{signingIn ? 'Signing in…' : 'Sign in with Google'}</Text>
-      </Pressable>
-      {error && <Text style={styles.warning}>{error}</Text>}
+    <View style={styles.screen}>
+      <ScreenHeader title="Roku Pack" />
+      {checked && (
+        <View style={styles.center}>
+          <Pressable style={[styles.button, signingIn && styles.buttonDisabled]} disabled={signingIn} onPress={onSignIn}>
+            <Text style={styles.buttonText}>{signingIn ? 'Signing in…' : 'Sign in with Google'}</Text>
+          </Pressable>
+          {error && <Text style={styles.warning}>{error}</Text>}
+        </View>
+      )}
     </View>
   );
 }

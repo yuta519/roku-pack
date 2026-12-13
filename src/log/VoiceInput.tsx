@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '../speech';
-import { styles } from '../styles';
+import { useStyles } from '../styles';
+import { useTheme } from '../theme';
 import { attachHoldPress } from './hold-press';
 import { createMicHold } from './mic-hold';
 import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
@@ -11,6 +12,8 @@ import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voic
 
 export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; onSave: SaveNote; onEdit(): void }) {
   const { language, visible, onSave, onEdit } = props;
+  const styles = useStyles();
+  const theme = useTheme();
   const [lines, setLines] = useState<VoiceLine[]>([]);
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -62,28 +65,35 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
     if (await onSave({ rawText })) setLines((current) => removeSubmittedLines(current, submitted));
   }
 
+  const filledLines = lines.filter((line) => line.text.trim()).length;
+
   return (
     <>
-      <View
-        ref={micButton}
-        role="button"
-        aria-label="Hold to talk"
-        style={[styles.micButton, listening && styles.micButtonListening]}
-      >
-        <Text selectable={false} style={styles.micText}>
-          {listening ? 'Listening… release to stop' : 'Hold to talk'}
+      <View style={styles.micArea}>
+        <View style={styles.micRing}>
+          <View
+            ref={micButton}
+            role="button"
+            aria-label="Hold to talk"
+            style={[styles.micButton, listening && styles.micButtonListening]}
+          >
+            <Text selectable={false} style={styles.micIcon}>
+              🎙️
+            </Text>
+            <Text selectable={false} style={[styles.micText, listening && styles.micTextListening]}>
+              {listening ? 'Listening… release to stop' : 'Hold to talk'}
+            </Text>
+          </View>
+        </View>
+        <Text selectable={false} style={styles.micHint}>
+          Hold, speak one set, let go
         </Text>
       </View>
       {message && <Text style={styles.warning}>{message}</Text>}
       {lines.map((line) => (
-        <View key={line.id} style={styles.lineRow}>
-          <TextInput
-            style={styles.lineInput}
-            multiline
-            maxLength={MAX_NOTE_LENGTH}
-            value={line.text}
-            placeholder="Type a line"
-            autoFocus={line.text === ''}
+        <View key={line.id} style={styles.lineCard}>
+          <LineInput
+            text={line.text}
             onChangeText={(text) => changeLines((current) => current.map((l) => (l.id === line.id ? { ...l, text } : l)))}
           />
           <Pressable
@@ -91,16 +101,41 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
             style={styles.removeButton}
             onPress={() => changeLines((current) => current.filter((l) => l.id !== line.id))}
           >
-            <Text style={styles.removeText}>×</Text>
+            <Text style={styles.removeText}>✕</Text>
           </Pressable>
         </View>
       ))}
-      <Pressable style={styles.smallButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
-        <Text style={styles.smallButtonText}>+ Type a line</Text>
+      <Pressable onPress={() => changeLines((current) => [...current, newLine('')])}>
+        <Text style={styles.textLink}>+ Type a line</Text>
       </Pressable>
-      <Pressable style={styles.button} onPress={save}>
-        <Text style={styles.buttonText}>Save</Text>
+      <Pressable
+        style={[styles.button, filledLines === 0 && styles.buttonDisabled]}
+        disabled={filledLines === 0}
+        onPress={save}
+      >
+        <Text style={styles.buttonText}>Save ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
       </Pressable>
     </>
+  );
+}
+
+// One line of the Voice draft: starts one row tall and grows as the text wraps.
+function LineInput({ text, onChangeText }: { text: string; onChangeText(text: string): void }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  return (
+    <TextInput
+      style={[styles.lineInput, height !== undefined && { height }]}
+      multiline
+      numberOfLines={1}
+      maxLength={MAX_NOTE_LENGTH}
+      value={text}
+      placeholder="Type a line"
+      placeholderTextColor={theme.ghost}
+      autoFocus={text === ''}
+      onContentSizeChange={(event) => setHeight(event.nativeEvent.contentSize.height)}
+      onChangeText={onChangeText}
+    />
   );
 }
