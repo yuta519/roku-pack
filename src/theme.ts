@@ -8,9 +8,9 @@ export const lightTheme = {
   text: '#2a2320',
   muted: '#756a61',
   // Last time's numbers.
-  ghost: '#8f857c',
-  // Lighter than ghost, so hints do not look like last time's numbers.
-  placeholder: '#b8aca2',
+  ghost: '#857a71',
+  // Lighter than ghost, so hints do not look like last time's numbers; still 3:1.
+  placeholder: '#978c83',
   // Card edges.
   border: '#eadfd3',
   inputBorder: '#9c8d80',
@@ -35,7 +35,7 @@ export const darkTheme: Theme = {
   text: '#f2f2f2',
   muted: '#9aa0a6',
   ghost: '#7c8188',
-  placeholder: '#5d636b',
+  placeholder: '#6f757d',
   border: '#262a30',
   inputBorder: '#636a74',
   field: '#262a30',

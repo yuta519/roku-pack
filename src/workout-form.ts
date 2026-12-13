@@ -2,11 +2,13 @@ import type { SetRow } from './entry';
 
 // What the boxes hold, as typed.
 export type FormSet = { reps: string; kg: string };
-export type FormExercise = { name: string; sets: FormSet[] };
+// `id` stays with the card when other cards are added or removed.
+export type FormExercise = { id: number; name: string; sets: FormSet[] };
 
 export type FormResult = { ok: true; rawText: string; sets: SetRow[] } | { ok: false; error: string };
 
-export const emptyExercise = (): FormExercise => ({ name: '', sets: [{ reps: '', kg: '' }] });
+let lastCardId = 0;
+export const emptyExercise = (): FormExercise => ({ id: ++lastCardId, name: '', sets: [{ reps: '', kg: '' }] });
 
 // "Use" on the last-time line: the card's sets become last time's sets.
 export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[]): FormExercise => ({
@@ -16,6 +18,37 @@ export const withLastSets = (exercise: FormExercise, sets: { reps: number; weigh
 
 // Whether "Use" would replace something the user typed.
 export const hasTypedSets = (exercise: FormExercise) => exercise.sets.some((set) => !isBlankSet(set));
+
+// How long "Replaced · Undo" stays after Use replaced typed sets.
+export const UNDO_MS = 6000;
+
+// The typed sets Use replaced on one card, until expiresAt.
+export type Undo = { cardId: number; sets: FormSet[]; expiresAt: number } | null;
+
+type PastSets = { reps: number; weight_kg: number }[];
+
+// "Use": the card's sets become last time's. Undo is offered only if the card had typed sets.
+export function applyLastTime(exercises: FormExercise[], cardId: number, last: PastSets, now: number) {
+  const card = exercises.find((e) => e.id === cardId);
+  const undo: Undo = card && hasTypedSets(card) ? { cardId, sets: card.sets, expiresAt: now + UNDO_MS } : null;
+  return { exercises: exercises.map((e) => (e.id === cardId ? withLastSets(e, last) : e)), undo };
+}
+
+export const isUndoActive = (undo: Undo, now: number): undo is NonNullable<Undo> => undo !== null && now < undo.expiresAt;
+
+// Puts the typed sets back on that card only. Unchanged if Undo has expired or the card is gone.
+export function undoLastTime(exercises: FormExercise[], undo: Undo, now: number): FormExercise[] {
+  if (!isUndoActive(undo, now) || !exercises.some((e) => e.id === undo.cardId)) return exercises;
+  return exercises.map((e) => (e.id === undo.cardId ? { ...e, sets: undo.sets } : e));
+}
+
+// After an edit: Undo ends if its card was removed or that card's sets were changed.
+export function undoAfterChange(undo: Undo, before: FormExercise[], after: FormExercise[]): Undo {
+  if (!undo) return null;
+  const was = before.find((e) => e.id === undo.cardId);
+  const now = after.find((e) => e.id === undo.cardId);
+  return now && was && now.sets === was.sets ? undo : null;
+}
 
 export function addSet(exercise: FormExercise): FormExercise {
   const last = exercise.sets[exercise.sets.length - 1] ?? { reps: '', kg: '' };

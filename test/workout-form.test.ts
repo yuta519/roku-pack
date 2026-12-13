@@ -1,16 +1,33 @@
-import { addSet, emptyExercise, hasTypedSets, readForm, withLastSets, type FormExercise } from '../src/workout-form';
+import {
+  addSet,
+  applyLastTime,
+  emptyExercise,
+  hasTypedSets,
+  isUndoActive,
+  readForm,
+  UNDO_MS,
+  undoAfterChange,
+  undoLastTime,
+  withLastSets,
+  type FormExercise,
+} from '../src/workout-form';
 
+let nextTestId = 1000;
 const exercise = (name: string, ...sets: [string, string][]): FormExercise => ({
+  id: nextTestId++,
   name,
   sets: sets.map(([reps, kg]) => ({ reps, kg })),
 });
+// Compare without the card id.
+const withoutId = ({ id: _, ...rest }: FormExercise) => rest;
 
-test('a new card has an empty name and one empty set', () => {
-  expect(emptyExercise()).toEqual({ name: '', sets: [{ reps: '', kg: '' }] });
+test('a new card has an empty name, one empty set, and its own id', () => {
+  expect(withoutId(emptyExercise())).toEqual({ name: '', sets: [{ reps: '', kg: '' }] });
+  expect(emptyExercise().id).not.toBe(emptyExercise().id);
 });
 
 test('+ Set copies the previous set', () => {
-  expect(addSet(exercise('Bench press', ['10', '60']))).toEqual(exercise('Bench press', ['10', '60'], ['10', '60']));
+  expect(withoutId(addSet(exercise('Bench press', ['10', '60'])))).toEqual(withoutId(exercise('Bench press', ['10', '60'], ['10', '60'])));
 });
 
 test('makes readable text, one exercise per line, and one set row per set numbered from 1', () => {
@@ -85,16 +102,82 @@ test('counts sets from 1 on each card, even for the same exercise name', () => {
 test('Use replaces the card\'s sets with last time\'s sets, keeping the name', () => {
   const card = exercise('Bench press', ['5', '40']);
 
-  expect(
-    withLastSets(card, [
-      { reps: 10, weight_kg: 60 },
-      { reps: 8, weight_kg: 62.5 },
-    ]),
-  ).toEqual(exercise('Bench press', ['10', '60'], ['8', '62.5']));
+  const result = withLastSets(card, [
+    { reps: 10, weight_kg: 60 },
+    { reps: 8, weight_kg: 62.5 },
+  ]);
+  expect(withoutId(result)).toEqual(withoutId(exercise('Bench press', ['10', '60'], ['8', '62.5'])));
+  expect(result.id).toBe(card.id);
 });
 
 test('a card has typed sets once any reps or kg is filled in', () => {
   expect(hasTypedSets(exercise('Bench press', ['', '']))).toBe(false);
   expect(hasTypedSets(exercise('Bench press', ['', ''], ['8', '']))).toBe(true);
   expect(hasTypedSets(exercise('Bench press', ['', ' 60 ']))).toBe(true);
+});
+
+describe('Use and Undo', () => {
+  const last = [
+    { reps: 10, weight_kg: 60 },
+    { reps: 8, weight_kg: 62.5 },
+  ];
+
+  test('Use on a card with typed sets replaces them and offers Undo for 6 s', () => {
+    const typed = exercise('Bench press', ['12', '40']);
+    const other = exercise('Squat', ['5', '100']);
+
+    const { exercises, undo } = applyLastTime([other, typed], typed.id, last, 1000);
+
+    expect(exercises[1].sets).toEqual([
+      { reps: '10', kg: '60' },
+      { reps: '8', kg: '62.5' },
+    ]);
+    expect(exercises[0]).toBe(other);
+    expect(undo).toEqual({ cardId: typed.id, sets: typed.sets, expiresAt: 1000 + UNDO_MS });
+    expect(UNDO_MS).toBe(6000);
+  });
+
+  test('Use on an empty card replaces without offering Undo', () => {
+    const empty = exercise('Bench press', ['', '']);
+
+    expect(applyLastTime([empty], empty.id, last, 0).undo).toBeNull();
+  });
+
+  test('Undo restores only that card, found by id even after cards move', () => {
+    const typed = exercise('Bench press', ['12', '40']);
+    const first = exercise('Row', ['10', '40']);
+    const { exercises, undo } = applyLastTime([first, typed], typed.id, last, 0);
+    // The first card is removed: the Use card is now at index 0.
+    const moved = exercises.slice(1);
+
+    const restored = undoLastTime(moved, undo, 100);
+
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toEqual({ ...moved[0], sets: typed.sets });
+  });
+
+  test('Undo is active until 6 s have passed (fake clock)', () => {
+    const typed = exercise('Bench press', ['12', '40']);
+    const { exercises, undo } = applyLastTime([typed], typed.id, last, 1000);
+
+    expect(isUndoActive(undo, 1000 + UNDO_MS - 1)).toBe(true);
+    expect(isUndoActive(undo, 1000 + UNDO_MS)).toBe(false);
+    expect(undoLastTime(exercises, undo, 1000 + UNDO_MS)).toBe(exercises);
+    expect(isUndoActive(null, 0)).toBe(false);
+  });
+
+  test('Undo is cleared when its card is removed or its sets are edited, and kept for other edits', () => {
+    const typed = exercise('Bench press', ['12', '40']);
+    const other = exercise('Squat', ['5', '100']);
+    const { exercises, undo } = applyLastTime([typed, other], typed.id, last, 0);
+
+    expect(undoAfterChange(undo, exercises, [exercises[1]])).toBeNull();
+    const editedSets = [{ ...exercises[0], sets: [{ reps: '9', kg: '60' }, exercises[0].sets[1]] }, exercises[1]];
+    expect(undoAfterChange(undo, exercises, editedSets)).toBeNull();
+
+    const renamed = [{ ...exercises[0], name: 'Bench press ' }, exercises[1]];
+    expect(undoAfterChange(undo, exercises, renamed)).toBe(undo);
+    const otherEdited = [exercises[0], { ...exercises[1], name: 'Front squat' }];
+    expect(undoAfterChange(undo, exercises, otherEdited)).toBe(undo);
+  });
 });

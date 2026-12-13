@@ -70,6 +70,11 @@ describe.each([
     expect(contrast(t.placeholder, t.field)).toBeLessThan(contrast(t.ghost, t.field));
   });
 
+  test('placeholders still reach 3:1 on inputs and cards', () => {
+    expect(contrast(t.placeholder, t.field)).toBeGreaterThanOrEqual(3);
+    expect(contrast(t.placeholder, t.surface)).toBeGreaterThanOrEqual(3);
+  });
+
   test('input borders reach 3:1 against the card', () => {
     expect(contrast(t.inputBorder, t.surface)).toBeGreaterThanOrEqual(3);
   });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, lastTimeKey, type LastTime } from '../last-time';
@@ -6,18 +6,19 @@ import { useStyles } from '../styles';
 import { useTheme } from '../theme';
 import {
   addSet,
+  applyLastTime,
   emptyExercise,
-  hasTypedSets,
+  isUndoActive,
   readForm,
-  withLastSets,
+  undoAfterChange,
+  undoLastTime,
   type FormExercise,
   type FormSet,
+  type Undo,
 } from '../workout-form';
 import type { SaveNote } from './save-note';
 
 const MAX_EXERCISE_NAME_LENGTH = 100;
-// How long "Replaced · Undo" stays after Use replaced typed sets.
-const UNDO_MS = 6000;
 
 export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: SaveNote; onEdit(): void }) {
   const { lastTime, onSave, onEdit } = props;
@@ -27,32 +28,35 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
   const [error, setError] = useState<string | null>(null);
   // Inputs are frozen while saving, so the saved form is what gets cleared.
   const [saving, setSaving] = useState(false);
-  // The typed sets that Use replaced, for Undo.
-  const [replaced, setReplaced] = useState<{ card: number; sets: FormSet[] } | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => clearTimeout(undoTimer.current ?? undefined), []);
+  // The typed sets Use replaced, for Undo (tied to the card's id).
+  const [undo, setUndo] = useState<Undo>(null);
 
-  function applyLastTime(card: number, exercise: FormExercise, last: LastTime) {
+  // Hide "Replaced · Undo" when it expires.
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), Math.max(0, undo.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  function applyLast(cardId: number, last: LastTime) {
     if (saving) return;
-    clearTimeout(undoTimer.current ?? undefined);
-    if (hasTypedSets(exercise)) {
-      setReplaced({ card, sets: exercise.sets });
-      undoTimer.current = setTimeout(() => setReplaced(null), UNDO_MS);
-    } else {
-      setReplaced(null);
-    }
-    changeExercise(card, withLastSets(exercise, last.sets));
+    const result = applyLastTime(exercises, cardId, last.sets, Date.now());
+    setExercises(result.exercises);
+    setUndo(result.undo);
+    setError(null);
+    onEdit();
   }
 
-  function undo() {
-    if (!replaced) return;
-    const exercise = exercises[replaced.card];
-    if (exercise) changeExercise(replaced.card, { ...exercise, sets: replaced.sets });
-    clearTimeout(undoTimer.current ?? undefined);
-    setReplaced(null);
+  function undoLast() {
+    if (saving) return;
+    setExercises(undoLastTime(exercises, undo, Date.now()));
+    setUndo(null);
+    onEdit();
   }
 
   function change(next: FormExercise[]) {
+    // Removing that card or editing its sets ends Undo.
+    setUndo((current) => undoAfterChange(current, exercises, next));
     setExercises(next);
     setError(null);
     onEdit();
@@ -77,6 +81,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
     try {
       if (await onSave({ rawText: result.rawText, sets: result.sets })) {
         setExercises((current) => (current === saved ? [emptyExercise()] : current));
+        setUndo(null);
       }
     } finally {
       setSaving(false);
@@ -88,7 +93,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
       {exercises.map((exercise, exerciseIndex) => {
         const last = exercise.name.trim() ? lastTime.get(lastTimeKey(exercise.name)) : undefined;
         return (
-          <View key={exerciseIndex} style={styles.card}>
+          <View key={exercise.id} style={styles.card}>
             <View style={styles.exerciseRow}>
               <TextInput
                 style={styles.exerciseName}
@@ -115,12 +120,13 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
                 <Text style={[styles.lastTime, styles.lastTimeText]}>
                   Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets)}</Text>
                 </Text>
-                {replaced?.card === exerciseIndex ? (
+                {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Undo, put my typed sets back"
+                    disabled={saving}
                     style={styles.useButton}
-                    onPress={undo}
+                    onPress={undoLast}
                   >
                     <Text style={styles.lastTime}>
                       Replaced · <Text style={styles.useLink}>Undo</Text>
@@ -132,7 +138,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
                     accessibilityLabel="Use last time's sets"
                     disabled={saving}
                     style={styles.useButton}
-                    onPress={() => applyLastTime(exerciseIndex, exercise, last)}
+                    onPress={() => applyLast(exercise.id, last)}
                   >
                     <Text style={styles.useLink}>Use</Text>
                   </Pressable>
