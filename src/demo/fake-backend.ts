@@ -28,6 +28,26 @@ export function createFakeDb(tabs: Tabs = {}, onChange: (tabs: Tabs) => void = (
       onChange(next);
       db.tabs = next;
     },
+    flushes: 0,
+    flush() {
+      db.flushes += 1;
+    },
+    // Removes data rows (not the header) that match.
+    deleteRows(tab: string, matches: (row: FakeCell[]) => boolean) {
+      const rows = db.tabs[tab];
+      if (!rows) return;
+      const next = { ...db.tabs, [tab]: [rows[0], ...rows.slice(1).filter((row) => !matches(row))] };
+      onChange(next);
+      db.tabs = next;
+    },
+    // One cell of a data row: row 0 is the first row under the header.
+    setCell(tab: string, row: number, column: number, value: FakeCell) {
+      const cell = typeof value === 'string' && value.startsWith("'") ? value.slice(1) : value;
+      const rows = db.tabs[tab].map((r, i) => (i === row + 1 ? Object.assign([...r], { [column]: cell }) : r));
+      const next = { ...db.tabs, [tab]: rows };
+      onChange(next);
+      db.tabs = next;
+    },
     ensureTab(tab: string, header: string[]) {
       if (db.tabs[tab]) return;
       const next = { ...db.tabs, [tab]: [header] };

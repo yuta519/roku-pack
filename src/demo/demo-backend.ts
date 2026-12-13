@@ -8,6 +8,12 @@ import { createFakeCache, createFakeDb, createFakeLock, fakeSha256Hex, type Fake
 const backend: { handleRequest(body: unknown, deps: unknown): Record<string, unknown> } = require('../../backend/Code.js');
 
 const STORAGE_KEY = 'demo.roku-pack.db';
+// Canonical UUIDs, as the backend requires.
+const SEED_IDS = {
+  kai1: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0a01',
+  kai2: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0a02',
+  mio1: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0a03',
+};
 const FRIENDS = [
   { email: 'kai.demo@example.com', name: 'Kai (demo)' },
   { email: 'mio.demo@example.com', name: 'Mio (demo)' },
@@ -25,26 +31,26 @@ function seed(nowMs: number): Tabs {
   };
   return {
     members: [
-      ['email', 'display_name', 'joined_at'],
-      [DEMO_USER.email, DEMO_USER.name, '2026-12-01'],
-      ...FRIENDS.map((f) => [f.email, f.name, '2026-12-01']),
+      ['email', 'display_name', 'joined_at', 'google_sub'],
+      [DEMO_USER.email, DEMO_USER.name, '2026-12-01', ''],
+      ...FRIENDS.map((f) => [f.email, f.name, '2026-12-01', `demo-sub-${f.name}`]),
     ],
     workouts: [
       ['id', 'user_email', 'date', 'raw_text', 'created_at'],
-      post(FRIENDS[0].email, 'Pull-up: 10×0kg, 8×0kg\nRow: 10×40kg', hoursAgo(26), 'demo-kai-2'),
-      post(FRIENDS[1].email, 'ベンチ60キロ10回\n懸垂 12回 3セット', hoursAgo(3), 'demo-mio-1'),
-      post(FRIENDS[0].email, 'Bench press: 10×62.5kg, 8×62.5kg\nSquat: 8×80kg, 8×80kg, 6×85kg', hoursAgo(1), 'demo-kai-1'),
+      post(FRIENDS[0].email, 'Pull-up: 10×0kg, 8×0kg\nRow: 10×40kg', hoursAgo(26), SEED_IDS.kai2),
+      post(FRIENDS[1].email, 'ベンチ60キロ10回\n懸垂 12回 3セット', hoursAgo(3), SEED_IDS.mio1),
+      post(FRIENDS[0].email, 'Bench press: 10×62.5kg, 8×62.5kg\nSquat: 8×80kg, 8×80kg, 6×85kg', hoursAgo(1), SEED_IDS.kai1),
     ],
     sets: [
       ['entry_id', 'exercise', 'set', 'reps', 'weight_kg'],
-      ['demo-kai-1', 'Bench press', 1, 10, 62.5],
-      ['demo-kai-1', 'Bench press', 2, 8, 62.5],
-      ['demo-kai-1', 'Squat', 1, 8, 80],
-      ['demo-kai-1', 'Squat', 2, 8, 80],
-      ['demo-kai-1', 'Squat', 3, 6, 85],
-      ['demo-kai-2', 'Pull-up', 1, 10, 0],
-      ['demo-kai-2', 'Pull-up', 2, 8, 0],
-      ['demo-kai-2', 'Row', 1, 10, 40],
+      [SEED_IDS.kai1, 'Bench press', 1, 10, 62.5],
+      [SEED_IDS.kai1, 'Bench press', 2, 8, 62.5],
+      [SEED_IDS.kai1, 'Squat', 1, 8, 80],
+      [SEED_IDS.kai1, 'Squat', 2, 8, 80],
+      [SEED_IDS.kai1, 'Squat', 3, 6, 85],
+      [SEED_IDS.kai2, 'Pull-up', 1, 10, 0],
+      [SEED_IDS.kai2, 'Pull-up', 2, 8, 0],
+      [SEED_IDS.kai2, 'Row', 1, 10, 40],
     ],
   };
 }
@@ -52,17 +58,20 @@ function seed(nowMs: number): Tabs {
 function readStore(saved: string | null): Tabs | null {
   try {
     const tabs = saved ? JSON.parse(saved) : null;
-    return tabs && Array.isArray(tabs.members) && Array.isArray(tabs.workouts) && Array.isArray(tabs.sets) ? tabs : null;
+    // Demo data from before the google_sub column starts fresh.
+    return tabs && Array.isArray(tabs.members) && tabs.members[0]?.length === 4 && Array.isArray(tabs.workouts) && Array.isArray(tabs.sets) ? tabs : null;
   } catch {
     return null;
   }
 }
 
+const decodeBase64Url = (text: string) => decodeURIComponent(escape(atob(text.replace(/-/g, '+').replace(/_/g, '/'))));
+
 // Google's tokeninfo for demo tokens only: "demo.<payload>.<signature>".
 function demoTokenInfo(idToken: string) {
   const payload = idToken.startsWith('demo.') ? idToken.split('.')[1] : '';
   try {
-    const claims = JSON.parse(decodeURIComponent(escape(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))));
+    const claims = JSON.parse(decodeBase64Url(payload));
     return { status: 200, body: JSON.stringify({ ...claims, exp: String(claims.exp) }) };
   } catch {
     return { status: 400, body: JSON.stringify({ error: 'invalid_token' }) };
@@ -73,7 +82,17 @@ export function createDemoBackend(storage: SyncStorage, online: () => boolean, n
   const tabs = readStore(storage.getItem(STORAGE_KEY)) ?? seed(nowMs());
   const db = createFakeDb(tabs, (next) => storage.setItem(STORAGE_KEY, JSON.stringify(next)));
   storage.setItem(STORAGE_KEY, JSON.stringify(db.tabs));
-  const deps = { clientId: DEMO_CLIENT_ID, nowMs, fetchTokenInfo: demoTokenInfo, sha256Hex: fakeSha256Hex, cache: createFakeCache(), lock: createFakeLock(), db };
+  const deps = {
+    clientId: DEMO_CLIENT_ID,
+    nowMs,
+    fetchTokenInfo: demoTokenInfo,
+    sha256Hex: fakeSha256Hex,
+    decodeBase64Url,
+    flush: () => db.flush(),
+    cache: createFakeCache(),
+    lock: createFakeLock(),
+    db,
+  };
   let failNextSave = false;
 
   const reply = (result: unknown) => ({ ok: true, status: 200, json: async () => result });
@@ -96,7 +115,7 @@ export function createDemoBackend(storage: SyncStorage, online: () => boolean, n
     // As if the owner removed (or added back) the demo user in `members`.
     setMember(member: boolean) {
       const others = db.tabs.members.filter((row) => row[0] !== DEMO_USER.email);
-      const members = member ? [...others, [DEMO_USER.email, DEMO_USER.name, '2026-12-01']] : others;
+      const members = member ? [...others, [DEMO_USER.email, DEMO_USER.name, '2026-12-01', '']] : others;
       db.tabs = { ...db.tabs, members };
       storage.setItem(STORAGE_KEY, JSON.stringify(db.tabs));
     },

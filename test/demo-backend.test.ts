@@ -32,13 +32,13 @@ test('runs the real backend rules: the demo user is a member and sees the fake f
 test("a saved entry shows in History and in the feed as the user's own, and survives a reload", async () => {
   const t = setup();
   const { api } = t.open();
-  const entry = { ...makeEntry('Squat: 5×100kg', new Date(NOW), 'mine-1'), sets: [{ exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }] };
+  const entry = { ...makeEntry('Squat: 5×100kg', new Date(NOW), 'aaaaaaaa-0000-4000-8000-000000000001'), sets: [{ exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }] };
 
   await api.save(entry);
 
   const again = t.open().api;
-  expect((await again.history()).workouts.map((w) => w.id)).toEqual(['mine-1']);
-  expect((await again.feed()).items[0]).toMatchObject({ id: 'mine-1', isYou: true });
+  expect((await again.history()).workouts.map((w) => w.id)).toEqual(['aaaaaaaa-0000-4000-8000-000000000001']);
+  expect((await again.feed()).items[0]).toMatchObject({ id: 'aaaaaaaa-0000-4000-8000-000000000001', isYou: true });
 });
 
 test('a token that is not a demo token is refused, like a bad Google token', async () => {
@@ -59,7 +59,7 @@ test('"Remove me from members" makes the next request not_member; adding back wo
 
 test('"Fail next send" fails only the next save, not reads', async () => {
   const { backend, api } = setup().open();
-  const entry = makeEntry('row 40', new Date(NOW), 'mine-2');
+  const entry = makeEntry('row 40', new Date(NOW), 'aaaaaaaa-0000-4000-8000-000000000002');
 
   backend.failNextSend();
   await api.feed();

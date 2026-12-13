@@ -36,6 +36,7 @@ beforeEach(async () => {
   jest.mocked(isOnline).mockReturnValue(true);
 });
 
+const ID = { n1: '00000000-0000-4000-8000-000000000001', fromA: '00000000-0000-4000-8000-00000000000a' };
 const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
 
 describe('syncOutbox', () => {
@@ -45,16 +46,16 @@ describe('syncOutbox', () => {
 
   test("sends the signed-in account's waiting entries to the script", async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note('n1'));
+    await services.currentOutbox()!.add(note(ID.n1));
 
     expect(await services.syncOutbox()).toBe('done');
     expect(await services.waitingEntries()).toEqual([]);
-    expect((await services.readHistory())!.workouts.map((w) => w.id)).toEqual(['n1']);
+    expect((await services.readHistory())!.workouts.map((w) => w.id)).toEqual([ID.n1]);
   });
 
   test('waits when offline, and needs sign-in with no token or no account', async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note('n1'));
+    await services.currentOutbox()!.add(note(ID.n1));
 
     jest.mocked(isOnline).mockReturnValue(false);
     expect(await services.syncOutbox()).toBe('offline');
@@ -70,7 +71,7 @@ describe('syncOutbox', () => {
 
   test('a token the script refuses means sign in again, the token is cleared, and the entry is kept', async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note('n1'));
+    await services.currentOutbox()!.add(note(ID.n1));
     jest.mocked(getIdToken).mockReturnValue('x'.repeat(40));
 
     expect(await services.syncOutbox()).toBe('needsSignIn');
@@ -80,7 +81,7 @@ describe('syncOutbox', () => {
 
   test('a removed member gets notMember and keeps the entry', async () => {
     const { services, backend } = setup();
-    await services.currentOutbox()!.add(note('n1'));
+    await services.currentOutbox()!.add(note(ID.n1));
     backend.setMember(false);
 
     expect(await services.syncOutbox()).toBe('notMember');
@@ -89,7 +90,7 @@ describe('syncOutbox', () => {
 
   test('a failed send while online is failed', async () => {
     const { services, backend } = setup();
-    await services.currentOutbox()!.add(note('n1'));
+    await services.currentOutbox()!.add(note(ID.n1));
     backend.failNextSend();
 
     expect(await services.syncOutbox()).toBe('failed');
@@ -99,14 +100,14 @@ describe('syncOutbox', () => {
 describe('per account', () => {
   test("a second account on the same phone never sends or sees the first account's entries", async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note('from-a'));
+    await services.currentOutbox()!.add(note(ID.fromA));
 
     jest.mocked(getSignedInUser).mockReturnValue(userB);
     expect(await services.waitingEntries()).toEqual([]);
     expect(await services.syncOutbox()).toBe('done');
 
     jest.mocked(getSignedInUser).mockReturnValue(userA);
-    expect((await services.waitingEntries()).map((e) => e.id)).toEqual(['from-a']);
+    expect((await services.waitingEntries()).map((e) => e.id)).toEqual([ID.fromA]);
   });
 
   test('the saved feed is kept per account', async () => {
