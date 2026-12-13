@@ -225,7 +225,7 @@ Friends want to see each other's workouts. With one sheet per user that is impos
 
 **Setup (Yuta, once)**
 
-1. A spreadsheet "Roku Pack DB" in Yuta's Drive with tabs `members` (`email`, `display_name`, `joined_at`), `workouts` (`id`, `user_email`, `date`, `raw_text`, `created_at`) and `sets` (`entry_id`, `exercise`, `set`, `reps`, `weight_kg`). The script creates missing tabs and headers (`setup`, run once from the editor).
+1. A spreadsheet "Roku Pack DB" in Yuta's Drive with tabs `members` (`email`, `display_name`, `joined_at`, `google_sub`), `workouts` (`id`, `user_email`, `date`, `raw_text`, `created_at`) and `sets` (`entry_id`, `exercise`, `set`, `reps`, `weight_kg`). The script creates missing tabs and headers, and saves the spreadsheet's id for requests (`setup`, run once from the editor: a web app cannot use its bound spreadsheet).
 2. The script is pasted into Extensions > Apps Script and deployed as a web app: Execute as **Me**, Who has access **Anyone**. The script itself refuses every non-member.
 3. A Google OAuth web client asking only for `openid email profile` (no Drive). Repo variables: `GOOGLE_CLIENT_ID` and `ROKU_API_URL` (the web app URL); the script also needs the client ID (Script Properties `GOOGLE_CLIENT_ID`).
 
@@ -246,7 +246,7 @@ One spreadsheet, "Roku Pack DB":
 
 | Tab | One row per | Columns |
 |---|---|---|
-| `members` | Friend allowed in | `email` (Google account), `display_name` (shown in the feed), `joined_at` |
+| `members` | Friend allowed in | `email` (Google account), `display_name` (shown in the feed), `joined_at`, `google_sub` (the Google account id, recorded on first sign-in) |
 | `workouts` | Saved note (voice or form) | `id`, `user_email` (from the verified token), `date`, `raw_text`, `created_at` |
 | `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
 
@@ -274,6 +274,27 @@ Error codes: `unauthenticated` (token missing, invalid or expired), `not_member`
 - Sizes and types are checked on the server too: note ≤ 5,000 characters, ≤ 50 exercises and ≤ 500 sets per entry, exercise name ≤ 100 characters, reps 1–1000 (whole), kg 0–1000, `id` ≤ 64 safe characters, `date` as `YYYY-MM-DD`.
 - On the phone, the outbox, the saved feed and the sheet rows kept in memory are keyed by the signed-in Google account, so a second account on the same phone never sends or sees the first account's entries.
 - Feed text from other members is shown only as plain text, never as HTML.
+
+### After the review (fix round)
+
+**Backend**
+
+- Requests open the spreadsheet by the id `setup` saved (Script Property `DB_SPREADSHEET_ID`), never one from the caller. Missing → `not_configured`.
+- **Orphan sets.** A save interrupted after its sets were written leaves sets with no `workouts` row. A later save of that id deletes them first and writes the caller's own sets, so nobody inherits them.
+- Writes are flushed after the sets and after the `workouts` row, while the lock is held.
+- Entry ids must be canonical UUIDs; all id- and email-keyed lookups use `Map`, so names like `constructor` mean nothing special.
+- **Trust on first use.** A member's first successful sign-in records the token's `sub` in `google_sub`; afterwards the `sub` must match. Someone who later gets a recycled email address cannot use the row. The owner clears `google_sub` to let a friend move to another Google account.
+- `created_at` must be between 2020-01-01 and a day after now. The feed cursor is written and read by one pair of functions.
+- Before asking Google, the script reads the token's payload (no signature check) and refuses tokens for another client ID or already expired, so junk does not use up the tokeninfo quota. tokeninfo stays the real check.
+
+**App**
+
+- **One account per send.** Each drain of the outbox uses one account's token snapshot and stops as soon as another account signs in; only entries sent with that account leave its queue.
+- **Late answers.** Each feed and History request remembers the account it was asked for; an answer for an account that is no longer signed in is dropped, and the saved feed is written only for the account asked for. The feed and its cursor reset when the account changes.
+- **Not a member.** The app deletes that account's saved feed, forgets its History and last-time rows, and shows only the message with "Use another Google account" (which forgets the user and turns off Google's automatic sign-in). If the last answer was "not a member", the app opens at Sign in.
+- **Refused for good.** The form checks the same limits as the backend before queueing (≤ 50 exercises, ≤ 500 sets, the value ranges). An entry the script still refuses for good (`bad_request`, `conflict`) leaves the queue for a "Couldn't save" list on Log, with Copy and Remove, so later entries are not blocked.
+- `not_configured` (no web app URL, or the backend not set up) shows "The app is not set up yet."
+- A quiet renewal gives up after about 5 s, so "Sign in again" appears quickly.
 
 ### Risks (version 2.0)
 

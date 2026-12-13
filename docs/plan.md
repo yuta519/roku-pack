@@ -275,3 +275,11 @@ Spec: "Version 2.0" in `docs/design.md`; architecture in `docs/architecture.md`.
 - [x] **Checks**: `tsc`, `npm test`, `npm run export:web`, and `npm run web:demo` in light and dark in a separate headless browser on loopback, screenshots at `/tmp/roku-v2-*.png` (Friends included).
 
 Done 2026-12-12. Checked: `tsc` clean, Jest 252/252 (backend rules both directions included), export passes with no Drive/Sheets calls; `npm run web:demo` on loopback in a separate headless browser, light and dark, screenshots at `/tmp/roku-v2-*.png`. Not yet done by the owner: the Apps Script deployment and the anonymous-denial check (README, "Backend setup").
+
+## Fix round v2.0 (2026-12-12)
+
+Done. Backend: the spreadsheet is opened by the id `setup` saves (a web app cannot use the bound spreadsheet); orphan sets from an interrupted save are replaced; writes are flushed under the lock; `Map` lookups and UUID ids; `google_sub` trust on first use; `created_at` range; a local payload check before tokeninfo. App: each send drain, feed and History request is bound to one account and its token; non-members keep nothing and can pick another account; permanently refused entries move to "Couldn't save"; "The app is not set up yet."; 5 s quiet renewal.
+
+## For later (noted 2026-12-12, v2.0)
+
+- Every request reads whole tabs (`members`, `workouts`, `sets`). Fine for a few friends; when the sheet grows, read pages or the last N rows instead (e.g. a `limit` on `history`, and the feed reading from the bottom).

@@ -22,7 +22,7 @@ npm test
 npx tsc --noEmit
 ```
 
-Google sign-in only works on origins listed in the OAuth client (see below), so add `http://localhost:8081` there for local use.
+Google sign-in only works on origins listed in the OAuth client. For local use, use the separate local OAuth client and test backend (Backend setup, step 1), or demo mode.
 
 ## Try it without Google (demo mode)
 
@@ -35,20 +35,21 @@ For local testing before the backend exists. Demo mode runs the same script logi
 4. Offline: in DevTools > Network, choose **Offline**, then save. The note shows "waiting to sync". Go back online and it is sent.
 5. The demo panel on the Log screen:
    - **Expire sign-in**: the next save shows **Sign in again**. The first sign-in after this is refused once on purpose, as when Google turns down a new sign-in; tap **Sign in again** and it works.
-   - **Remove me from members**: the next request shows the "not on the friends list" message, as for a removed friend.
+   - **Remove me from members**: the next request shows the "not on the friends list" message and "Use another Google account", as for a removed friend; **Add me back** undoes it.
    - **Fail next send**: the next save shows "Could not sync, will retry." Reading the sheet (e.g. opening History) does not use it up.
 
 Demo mode is on only in a development build with `EXPO_PUBLIC_DEMO_MODE=true`, which only `npm run web:demo` sets. `npm run web`, the export and the deploy workflow do not set it.
 
 ## Backend setup (owner, once)
 
-The backend is `backend/Code.js` (Apps Script). It refuses every request without a valid Google sign-in for this app's client ID **and** an email listed in `members`. Do these steps in order; do not add any members or data before step 8.
+The backend is `backend/Code.js` (Apps Script). It refuses every request without a valid Google sign-in for this app's client ID **and** an email listed in `members`. Do these steps in order; do not add any members or data before step 9.
 
-1. **Google Cloud: OAuth client.** In a Google Cloud project, set up the OAuth consent screen with only `openid`, `email` and `profile` (no Drive or Sheets scopes). While the app is in "testing", add each friend as a test user. Create an **OAuth client ID** of type **Web application**, with Authorised JavaScript origins `https://<github-user>.github.io` and `http://localhost:8081`. No Google APIs need to be enabled.
+1. **Google Cloud: OAuth client for friends.** In a Google Cloud project, set up the OAuth consent screen with only `openid`, `email` and `profile` (no Drive or Sheets scopes). While the app is in "testing", add each friend as a test user. Create an **OAuth client ID** of type **Web application** with only one Authorised JavaScript origin: `https://<github-user>.github.io`. No Google APIs need to be enabled.
+   - **For local testing**, use a **separate** Google Cloud project with its own OAuth client (origin `http://localhost:8081`) and only yourself as test user. The backend accepts one client ID, so that client works only with a separate test copy of the spreadsheet and script (steps 2–6 again, with the local client ID); never point it at the friends' data. Demo mode (`npm run web:demo`) needs none of this.
 2. **Spreadsheet.** In your Google Drive, create an empty spreadsheet named **Roku Pack DB**.
 3. **Script.** In the spreadsheet: **Extensions > Apps Script**. Replace `Code.gs` with the contents of `backend/Code.js`. In **Project Settings**, tick "Show appsscript.json", then replace `appsscript.json` with `backend/appsscript.json`.
-4. **Client ID.** In **Project Settings > Script Properties**, add `GOOGLE_CLIENT_ID` = the OAuth client ID from step 1. Without it, the script refuses everything.
-5. **Tabs.** In the editor, choose the function `setup` and **Run** it once (allow the requested access). It creates the `members`, `workouts` and `sets` tabs with their headers.
+4. **Client ID.** In **Project Settings > Script Properties**, add `GOOGLE_CLIENT_ID` = the friends' OAuth client ID from step 1. Without it, the script refuses everything.
+5. **Setup.** In the editor, choose the function `setup` and **Run** it once. Google shows "Google hasn't verified this app": this is expected for your own script. Choose **Advanced > Go to … (unsafe) > Allow**. The script asks to see and edit spreadsheets (it opens Roku Pack DB by its id; a web app cannot use "the bound spreadsheet") and to connect to an external service (Google's token check). `setup` saves the spreadsheet's id as the Script Property `DB_SPREADSHEET_ID` and creates the `members`, `workouts` and `sets` tabs with their headers. Without `DB_SPREADSHEET_ID`, the script refuses everything.
 6. **Deploy.** **Deploy > New deployment > Web app**: Execute as **Me**, Who has access **Anyone**. Copy the web app URL (it ends in `/exec`). "Anyone" is needed so browsers can call it; the script does the checking.
 7. **Check that anonymous calls are refused, before adding data.** Each of these must print `"ok":false` with the error shown, and nothing else:
 
@@ -61,9 +62,13 @@ The backend is `backend/Code.js` (Apps Script). It refuses every request without
    ```
 
    If any of them returns `"ok":true` or data, stop: undeploy (**Deploy > Manage deployments > Archive**) and fix it first.
-8. **Members.** Only now, add rows to `members`: `email` (the friend's Google account), `display_name` (shown in the feed), `joined_at` (e.g. `2026-12-12`). Add yourself first, sign in, and check the app works. Tell friends that the owner of the spreadsheet can read everyone's workouts.
-9. **Removing a friend.** Delete their `members` row. Their next request is refused, and their workouts leave the feed; their rows stay in the sheet until you delete them.
-10. **Updating the script later.** Paste the new `Code.js`, then **Deploy > Manage deployments > Edit > Version: New version**. This keeps the same URL.
+8. **App.** Set the repository variables `GOOGLE_CLIENT_ID` and `ROKU_API_URL`, set Pages to "GitHub Actions", and deploy the app (see "Deploy"). Open it and **sign in with a Google account that is not in `members`** (members is still empty): you must see "You're not on the Roku Pack friends list yet. Ask the group owner to add you." and nothing else.
+9. **Members.** Only now, add rows to `members`: `email`, `display_name` (shown in the feed), `joined_at` (e.g. `2026-12-12`), and leave `google_sub` empty. Use the **exact address shown in the friend's Google account** (Google Account > Personal info > Email). Add yourself first. On each member's first sign-in, the script records their Google account id in `google_sub`; after that only that Google account can use the row, so a recycled email address cannot take over. To let someone use a different Google account, clear their `google_sub`. Tell friends that the owner of the spreadsheet can read everyone's workouts.
+10. **Smoke check after deploy.** Signed in as yourself: save the voice (or typed) note `=1+1`, and a form entry with **62.5 kg**. In the spreadsheet, `workouts` shows `=1+1` as text (not 2), and `sets` shows 62.5 as a number. History and Friends show both.
+11. **Removing a friend.** Delete their `members` row. Their next request is refused, and their workouts leave the feed; their rows stay in the sheet until you delete them.
+12. **Updating the script later.** Paste the new `Code.js`, then **Deploy > Manage deployments > Edit > Version: New version**. This keeps the same URL. If a new version adds columns, run `setup` again (it keeps the data and rewrites the headers).
+
+On iPhone, Google may ask to sign in again about once an hour (the sign-in lasts about an hour, and quiet renewal is not always allowed there).
 
 ## App configuration
 

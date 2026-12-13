@@ -52,7 +52,7 @@ One spreadsheet, **Roku Pack DB**:
 
 | Tab | One row per | Columns |
 |---|---|---|
-| `members` | Friend allowed in | `email`, `display_name`, `joined_at` |
+| `members` | Friend allowed in | `email`, `display_name`, `joined_at`, `google_sub` (Google account id, fixed on first sign-in) |
 | `workouts` | Saved note (voice or form) | `id`, `user_email`, `date`, `raw_text`, `created_at` |
 | `sets` | Set from a form entry | `entry_id` (= `workouts.id`), `exercise`, `set`, `reps`, `weight_kg` |
 
@@ -64,6 +64,8 @@ On the phone (browser storage, per device):
 |---|---|
 | `roku-pack.idToken` | The Google ID token and its expiry (about 1 hour) |
 | `roku-pack.outbox.<account>` | Notes not yet sent, per Google account |
+| `roku-pack.outbox.<account>.failed` | Notes the script refused for good ("Couldn't save") |
+| `roku-pack.notMember.<account>` | The last answer was "not on the friends list" |
 | `roku-pack.feed.<account>` | The last loaded feed, shown offline |
 | Log preferences | Voice or Form, and EN or 日本語 |
 
@@ -78,15 +80,16 @@ sequenceDiagram
   participant T as Google tokeninfo
   participant D as Roku Pack DB
   A->>S: POST text/plain {action, idToken, …}
-  alt No client ID configured
+  alt No client ID or spreadsheet id configured
     S-->>A: {ok:false, error:"not_configured"}
   end
+  S->>S: Read the token payload: our client ID, not expired? (no Google call yet)
   S->>T: Check the ID token (cached ≤ 5 min by hash)
   alt aud / iss / exp / email_verified wrong
     S-->>A: {ok:false, error:"unauthenticated"}
   end
-  S->>D: Is the email in members?
-  alt Not a member
+  S->>D: Is the email in members, with this Google account (google_sub)?
+  alt Not a member (or another Google account)
     S-->>A: {ok:false, error:"not_member"}
   end
   S->>D: Run the action (own rows, or members-only feed)
@@ -94,7 +97,8 @@ sequenceDiagram
 ```
 
 - The browser sends a `text/plain` body, so there is no CORS preflight; it follows the Apps Script redirect to the answer.
-- The script never takes an email, a user or an owner from the request body.
+- The script never takes an email, a user, an owner or a spreadsheet id from the request body. It opens Roku Pack DB by the id `setup` saved in Script Properties (a web app cannot use its bound spreadsheet).
+- A member's first sign-in records their Google account id (`google_sub`); later requests must come from that same account.
 
 ## Main flows
 
@@ -134,17 +138,20 @@ sequenceDiagram
     S->>S: Lock (one writer at a time)
     alt id already saved by this user
       S-->>O: ok (nothing written)
-    else id belongs to someone else
-      S-->>O: conflict
+    else id belongs to someone else, or bad data
+      S-->>O: conflict / bad_request (refused for good)
+      O->>O: Move to "Couldn't save"
     else New
-      S->>D: Append sets rows (if any, and not already there)
-      S->>D: Append the workouts row last
+      S->>D: Delete sets left by an interrupted save of this id
+      S->>D: Append sets rows (if any), flush
+      S->>D: Append the workouts row last, flush
       S-->>O: ok
     end
     O->>O: Remove entry from the outbox
   end
 ```
 
+- Each drain uses one account's token snapshot and stops if another account signs in.
 - Sync runs after each Save, when Log opens, when the app comes back to the screen, and when the phone comes back online.
 - The `workouts` row is written last, so a retry after a lost reply or a half-done save never loses or doubles a set.
 - Offline, entries wait ("N waiting to sync"). An expired sign-in is renewed quietly if Google allows; otherwise "Sign in again".
@@ -153,6 +160,8 @@ sequenceDiagram
 
 - **History and "last time"**: `history` returns only the caller's own rows. Log reads them when it opens and after each successful sync, and keeps them in memory for that account.
 - **Friends**: `feed` returns up to 50 workouts of current members, newest first, by display name, with a cursor for "Load more". The last copy is saved on the phone and shown offline.
+- Each read remembers the account it was asked for; an answer for an account that is no longer signed in is dropped.
+- **Not a member**: the app deletes that account's saved feed, forgets its rows, and shows only the message with "Use another Google account".
 
 ## Deploy
 
