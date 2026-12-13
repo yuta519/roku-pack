@@ -30,6 +30,8 @@ jobs:
         env:
           # Repository variable (Settings > Secrets and variables > Actions > Variables).
           EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          # The Apps Script web app URL (repository variable, public).
+          EXPO_PUBLIC_ROKU_API_URL: ${{ vars.ROKU_API_URL }}
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

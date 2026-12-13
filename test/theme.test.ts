@@ -26,7 +26,7 @@ test('no screen, component or style file hard-codes a colour', () => {
     for (const name of readdirSync(dir)) {
       const file = path.join(dir, name);
       if (statSync(file).isDirectory()) walk(file);
-      else if (/\.tsx?$/.test(name) && !file.endsWith(path.join('src', 'theme.ts')) && !file.includes(`${path.sep}demo${path.sep}fake-google`)) files.push(file);
+      else if (/\.tsx?$/.test(name) && !file.endsWith(path.join('src', 'theme.ts'))) files.push(file);
     }
   };
   walk(path.join(__dirname, '..', 'src'));
@@ -73,6 +73,11 @@ describe.each([
   test('placeholders still reach 3:1 on inputs and cards', () => {
     expect(contrast(t.placeholder, t.field)).toBeGreaterThanOrEqual(3);
     expect(contrast(t.placeholder, t.surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('avatar letters reach 4.5:1 on every avatar colour', () => {
+    expect(t.avatars.length).toBeGreaterThanOrEqual(4);
+    for (const colour of t.avatars) expect(contrast(t.onAvatar, colour)).toBeGreaterThanOrEqual(4.5);
   });
 
   test('input borders reach 3:1 against the card', () => {

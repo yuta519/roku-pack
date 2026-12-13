@@ -24,11 +24,11 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "web": "expo start --web",
+    "start": "expo start --localhost",
+    "web": "expo start --web --localhost",
     "test": "TZ=America/Toronto jest",
     "export:web": "expo export --platform web && node scripts/add-service-worker.mjs",
-    "web:demo": "EXPO_PUBLIC_DEMO_MODE=true expo start --web"
+    "web:demo": "EXPO_PUBLIC_DEMO_MODE=true expo start --web --localhost"
   },
   "private": true,
   "jest": {

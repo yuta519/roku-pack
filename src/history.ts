@@ -1,6 +1,6 @@
 import type { Entry } from './entry';
 import { formatShortDate } from './last-time';
-import type { SheetSetRow } from './sheets-client';
+import type { HistorySet } from './api-client';
 
 export type HistoryItem = Entry & { waiting: boolean };
 export type HistoryDay = { date: string; title: string; stats: string | null; items: HistoryItem[] };
@@ -32,14 +32,14 @@ function dayStats(sets: { exercise: string; reps: number; weight_kg: number }[])
 // A row with no readable time (e.g. typed in by hand) goes last.
 const time = (e: Entry) => Date.parse(e.created_at) || -Infinity;
 
-export function buildHistoryDays(waiting: Entry[], sheetRows: Entry[], sheetSets: SheetSetRow[], today: Date): HistoryDay[] {
+export function buildHistoryDays(waiting: Entry[], sheetRows: Entry[], sheetSets: HistorySet[], today: Date): HistoryDay[] {
   const waitingIds = new Set(waiting.map((e) => e.id));
   const items: HistoryItem[] = [
     ...waiting.map((e) => ({ ...e, waiting: true })),
     // An entry both in the sheet and still waiting shows once, as waiting.
     ...sheetRows.filter((e) => !waitingIds.has(e.id)).map((e) => ({ ...e, waiting: false })),
   ];
-  const setsByEntry = new Map<string, SheetSetRow[]>();
+  const setsByEntry = new Map<string, HistorySet[]>();
   for (const row of sheetSets) setsByEntry.set(row.entry_id, [...(setsByEntry.get(row.entry_id) ?? []), row]);
 
   const byDate = new Map<string, HistoryItem[]>();

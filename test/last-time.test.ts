@@ -1,6 +1,6 @@
 import type { Entry } from '../src/entry';
 import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, lastTimeKey } from '../src/last-time';
-import type { SheetSetRow } from '../src/sheets-client';
+import type { HistorySet } from '../src/api-client';
 
 const workout = (id: string, date: string, time: string): Entry => ({
   id,
@@ -8,7 +8,7 @@ const workout = (id: string, date: string, time: string): Entry => ({
   raw_text: '',
   created_at: `${date}T${time}-05:00`,
 });
-const row = (entry_id: string, exercise: string, set: number, reps: number, weight_kg: number): SheetSetRow => ({
+const row = (entry_id: string, exercise: string, set: number, reps: number, weight_kg: number): HistorySet => ({
   entry_id,
   exercise,
   set,

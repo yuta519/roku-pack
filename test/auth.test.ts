@@ -1,13 +1,29 @@
-// Tests auth against a fake Google Identity Services script.
+// Tests auth against a fake Google Identity Services script (accounts.id, ID tokens).
 
-type TokenResponse = { access_token?: string; expires_in?: number; state?: string };
-type Config = { callback(response: TokenResponse): void; error_callback(error: { type: string }): void };
+type Config = { client_id: string; callback(response: { credential: string }): void; auto_select?: boolean };
+type Notification = { isNotDisplayed?(): boolean; isSkippedMoment?(): boolean };
 
-let google: { config: Config | null; popups: { state?: string }[] };
+let google: { config: Config | null; buttons: unknown[]; prompts: ((n: Notification) => void)[] };
+let scriptsAdded = 0;
+
+// An ID token shaped like Google's (header.payload.signature); the payload is what the app reads.
+function idToken(claims: Record<string, unknown>) {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${b64({ alg: 'RS256' })}.${b64(claims)}.signature`;
+}
+const NOW = Date.parse('2026-12-12T20:00:00Z');
+const userClaims = (sub: string, extra: Record<string, unknown> = {}) => ({
+  sub,
+  email: `${sub}@example.com`,
+  name: 'Member Ä',
+  exp: NOW / 1000 + 3600,
+  ...extra,
+});
 
 function setUpBrowser() {
   const storage = new Map<string, string>();
-  google = { config: null, popups: [] };
+  google = { config: null, buttons: [], prompts: [] };
+  scriptsAdded = 0;
   Object.assign(globalThis, {
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -16,25 +32,31 @@ function setUpBrowser() {
     },
     document: {
       createElement: () => ({ remove() {} }),
-      // "Loads" the script at once.
-      head: { appendChild: (script: { onload(): void }) => script.onload() },
+      head: {
+        appendChild: (script: { onload(): void }) => {
+          scriptsAdded += 1;
+          script.onload();
+        },
+      },
     },
     google: {
       accounts: {
-        oauth2: {
-          initTokenClient(config: Config) {
-            google.config = config;
-            return { requestAccessToken: (options: { state?: string }) => google.popups.push(options) };
-          },
+        id: {
+          initialize: (config: Config) => (google.config = config),
+          renderButton: (element: unknown, options: unknown) => google.buttons.push({ element, options }),
+          prompt: (listener: (n: Notification) => void) => google.prompts.push(listener),
         },
       },
     },
   });
+  return storage;
 }
 
-function loadAuth(clientId: string | undefined): typeof import('../src/auth') {
-  if (clientId) process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = clientId;
+function loadAuth(env: { clientId?: string; demo?: boolean } = {}): typeof import('../src/auth') {
+  if (env.clientId) process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = env.clientId;
   else delete process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
+  if (env.demo) process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
+  else delete process.env.EXPO_PUBLIC_DEMO_MODE;
   let auth!: typeof import('../src/auth');
   jest.isolateModules(() => {
     auth = require('../src/auth');
@@ -42,89 +64,153 @@ function loadAuth(clientId: string | undefined): typeof import('../src/auth') {
   return auth;
 }
 
-beforeEach(setUpBrowser);
+beforeEach(() => {
+  setUpBrowser();
+  jest.useFakeTimers({ now: NOW });
+});
+afterEach(() => {
+  jest.useRealTimers();
+  delete process.env.EXPO_PUBLIC_DEMO_MODE;
+});
 
-test('a second tap while waiting gets the same request and opens no second popup', async () => {
-  const auth = loadAuth('client-id');
+test("asks Google for ID tokens with this client ID, and draws Google's own button", async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+  const element = {};
+
+  auth.renderGoogleButton(element, 'dark');
+
+  expect(google.config).toMatchObject({ client_id: 'client-id', auto_select: true });
+  expect(google.buttons).toEqual([{ element, options: expect.objectContaining({ theme: 'filled_black', text: 'signin_with' }) }]);
+});
+
+test('a credential from Google signs the user in: token for requests, and who they are', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+  const signedIn = jest.fn();
+  auth.onSignedIn(signedIn);
+  const token = idToken(userClaims('user-1'));
+
+  google.config!.callback({ credential: token });
+
+  expect(auth.getIdToken()).toBe(token);
+  expect(auth.getSignedInUser()).toEqual({ sub: 'user-1', email: 'user-1@example.com', name: 'Member Ä' });
+  expect(signedIn).toHaveBeenCalledTimes(1);
+});
+
+test('a credential that is not a readable ID token is ignored', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
   await auth.loadGoogleIdentity();
 
-  const first = auth.requestAccessToken();
-  const second = auth.requestAccessToken();
+  google.config!.callback({ credential: 'garbage' });
+  google.config!.callback({ credential: idToken({ email: 'no-sub@example.com', exp: NOW / 1000 + 60 }) });
 
-  expect(second).toBe(first);
-  expect(google.popups).toHaveLength(1);
-  google.config!.callback({ access_token: 'token-1', expires_in: 3600, state: google.popups[0].state });
-  await expect(first).resolves.toBe('token-1');
-  expect(auth.getAccessToken()).toBe('token-1');
+  expect(auth.getIdToken()).toBeNull();
+  expect(auth.getSignedInUser()).toBeNull();
 });
 
-test('a late reply from an older popup does not settle a newer request', async () => {
-  const auth = loadAuth('client-id');
+test('the token is treated as expired a minute early; who the user is stays after it expires', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+  google.config!.callback({ credential: idToken(userClaims('user-1', { exp: NOW / 1000 + 120 })) });
+
+  jest.setSystemTime(NOW + 59_000);
+  expect(auth.getIdToken()).not.toBeNull();
+  jest.setSystemTime(NOW + 61_000);
+  expect(auth.getIdToken()).toBeNull();
+  expect(auth.getSignedInUser()?.sub).toBe('user-1');
+});
+
+test('the token and user survive a reload; clearing forgets only the token', async () => {
+  let auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+  const token = idToken(userClaims('user-1'));
+  google.config!.callback({ credential: token });
+
+  auth = loadAuth({ clientId: 'client-id' });
+  expect(auth.getIdToken()).toBe(token);
+
+  auth.clearIdToken();
+  auth = loadAuth({ clientId: 'client-id' });
+  expect(auth.getIdToken()).toBeNull();
+  expect(auth.getSignedInUser()?.sub).toBe('user-1');
+});
+
+test('renewing quietly resolves with the next credential', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
   await auth.loadGoogleIdentity();
 
-  const older = auth.requestAccessToken();
-  google.config!.error_callback({ type: 'popup_closed' });
-  await expect(older).rejects.toThrow('popup_closed');
+  const renewed = auth.renewSignIn();
+  expect(google.prompts).toHaveLength(1);
+  const token = idToken(userClaims('user-1'));
+  google.config!.callback({ credential: token });
 
-  const newer = auth.requestAccessToken();
-  google.config!.callback({ access_token: 'stale', expires_in: 3600, state: google.popups[0].state });
-  google.config!.callback({ access_token: 'token-2', expires_in: 3600, state: google.popups[1].state });
-
-  await expect(newer).resolves.toBe('token-2');
+  await expect(renewed).resolves.toBe(token);
 });
 
-test('a tap before Google has loaded says to try again', async () => {
-  const auth = loadAuth('client-id');
+test.each(['isNotDisplayed', 'isSkippedMoment'] as const)('renewing fails when Google says %s, so the app shows Sign in again', async (moment) => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
 
-  await expect(auth.requestAccessToken()).rejects.toBeInstanceOf(auth.GoogleNotReadyError);
-  expect(auth.signInErrorMessage(new auth.GoogleNotReadyError())).toBe('Try again in a moment.');
+  const renewed = auth.renewSignIn();
+  google.prompts[0]({ [moment]: () => true });
+
+  await expect(renewed).rejects.toThrow();
 });
 
-test('a missing client ID gives a clear error, not "try again"', async () => {
-  const auth = loadAuth(undefined);
+test('renewing gives up after a while if Google never answers', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+
+  const renewed = auth.renewSignIn();
+  jest.advanceTimersByTime(20_000);
+
+  await expect(renewed).rejects.toThrow();
+});
+
+test('before Google has loaded, renewing says to try again', async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+
+  const error = await auth.renewSignIn().catch((e) => e);
+
+  expect(error).toBeInstanceOf(auth.GoogleNotReadyError);
+  expect(auth.signInErrorMessage(error)).toBe('Try again in a moment.');
+});
+
+test('a missing client ID gives a clear error, and loads no Google script', async () => {
+  const auth = loadAuth();
 
   await expect(auth.loadGoogleIdentity()).rejects.toBeInstanceOf(auth.SignInNotSetUpError);
-  const error = await auth.requestAccessToken().catch((e) => e);
-  expect(error).toBeInstanceOf(auth.SignInNotSetUpError);
-  expect(auth.signInErrorMessage(error)).toBe('Sign-in is not set up: missing client ID.');
+  expect(scriptsAdded).toBe(0);
+  expect(auth.signInErrorMessage(await auth.renewSignIn().catch((e) => e))).toBe('Sign-in is not set up: missing client ID.');
 });
 
-test('demo mode signs in with a fake token and loads no Google script', async () => {
-  process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
-  const appendChild = jest.fn();
-  (globalThis as any).document.head.appendChild = appendChild;
-  try {
-    const auth = loadAuth(undefined);
-
+describe('demo mode', () => {
+  test('signs in with a fake token and loads no Google script', async () => {
+    const auth = loadAuth({ demo: true });
     await auth.loadGoogleIdentity();
-    await expect(auth.requestAccessToken()).resolves.toBe('demo-token');
-    expect(auth.getAccessToken()).toBe('demo-token');
-    expect(appendChild).not.toHaveBeenCalled();
-    expect(google.popups).toEqual([]);
-  } finally {
-    delete process.env.EXPO_PUBLIC_DEMO_MODE;
-  }
-});
 
-test('demo mode: after Expire sign-in, the next request fails once, like a refused Google popup', async () => {
-  process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
-  try {
-    // Load both in one module registry so they share the demo state.
+    auth.demoSignIn();
+
+    expect(scriptsAdded).toBe(0);
+    expect(auth.getIdToken()).toMatch(/^demo\./);
+    expect(auth.getSignedInUser()).toMatchObject({ sub: 'demo-you' });
+  });
+
+  test('after Expire sign-in, the next quiet renewal fails once, then works', async () => {
     let auth!: typeof import('../src/auth');
     let demoSignIn!: typeof import('../src/demo/demo-sign-in');
+    process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
     jest.isolateModules(() => {
       auth = require('../src/auth');
       demoSignIn = require('../src/demo/demo-sign-in');
     });
-    await auth.requestAccessToken();
+    auth.demoSignIn();
 
-    auth.clearAccessToken();
+    auth.clearIdToken();
     demoSignIn.refuseNextDemoSignIn();
 
-    expect(auth.getAccessToken()).toBeNull();
-    await expect(auth.requestAccessToken()).rejects.toThrow('Demo: sign-in refused');
-    await expect(auth.requestAccessToken()).resolves.toBe('demo-token');
-  } finally {
-    delete process.env.EXPO_PUBLIC_DEMO_MODE;
-  }
+    await expect(auth.renewSignIn()).rejects.toThrow('Demo: sign-in refused');
+    await expect(auth.renewSignIn()).resolves.toMatch(/^demo\./);
+  });
 });

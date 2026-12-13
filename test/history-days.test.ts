@@ -1,6 +1,6 @@
 import type { Entry } from '../src/entry';
 import { buildHistoryDays, dayTitle } from '../src/history';
-import type { SheetSetRow } from '../src/sheets-client';
+import type { HistorySet } from '../src/api-client';
 
 const today = new Date(2025, 11, 11, 20, 0, 0); // Thu Dec 11 2025, local time
 
@@ -10,7 +10,7 @@ const entry = (id: string, date: string, time: string, raw_text = id): Entry => 
   raw_text,
   created_at: `${date}T${time}-05:00`,
 });
-const setRow = (entry_id: string, exercise: string, reps: number, weight_kg: number): SheetSetRow => ({
+const setRow = (entry_id: string, exercise: string, reps: number, weight_kg: number): HistorySet => ({
   entry_id,
   exercise,
   set: 1,

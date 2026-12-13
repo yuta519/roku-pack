@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 
 import { useTheme } from '../../theme';
 
-// Bottom tabs: Log | History. Sign in is outside this group, so it has no tabs.
+// Bottom tabs: Log | History | Friends. Sign in is outside this group, so it has no tabs.
 export default function TabsLayout() {
   const theme = useTheme();
   return (
@@ -19,6 +19,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="log" options={{ title: 'Log' }} />
       <Tabs.Screen name="history" options={{ title: 'History' }} />
+      <Tabs.Screen name="friends" options={{ title: 'Friends' }} />
     </Tabs>
   );
 }

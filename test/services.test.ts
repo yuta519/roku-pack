@@ -1,147 +1,137 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { clearAccessToken, getAccessToken } from '../src/auth';
+import { createApiClient } from '../src/api-client';
+import { clearIdToken, getIdToken, getSignedInUser } from '../src/auth';
 import { isOnline } from '../src/connectivity';
+import { createDemoBackend } from '../src/demo/demo-backend';
+import { makeDemoIdToken } from '../src/demo/demo-identity';
 import { makeEntry } from '../src/entry';
-import { describeError, outbox, readSheetRows, replaceMissingSheet, syncOutbox } from '../src/services';
-import { AuthError, SheetMissingError } from '../src/sheets-client';
-import { createFakeGoogle } from '../src/demo/fake-google';
+import { createServices } from '../src/services';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('../src/auth', () => ({ getAccessToken: jest.fn(), clearAccessToken: jest.fn() }));
+jest.mock('../src/auth', () => ({ getIdToken: jest.fn(), getSignedInUser: jest.fn(), clearIdToken: jest.fn() }));
 jest.mock('../src/connectivity', () => ({ isOnline: jest.fn() }));
+// The app-wide instance is not used here; each test builds its own on the demo backend.
+jest.mock('../src/demo/demo-backend', () => ({ ...jest.requireActual('../src/demo/demo-backend'), getDemoBackend: () => ({ fetch: undefined }) }));
 
-const SHEET_ID_KEY = 'roku-pack.sheetId';
-let google: ReturnType<typeof createFakeGoogle>;
+const NOW = Date.parse('2026-12-12T20:00:00Z');
+const userA = { sub: 'user-a', email: 'demo-you@example.com', name: 'A' };
+const userB = { sub: 'user-b', email: 'b@example.com', name: 'B' };
+
+// Services on the demo backend (the real script rules) through the API client.
+function setup() {
+  const data = new Map<string, string>();
+  const backend = createDemoBackend({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }, () => isOnline(), () => NOW);
+  const api = createApiClient({ url: 'demo', getIdToken: () => getIdToken(), fetchFn: backend.fetch });
+  return { backend, services: createServices(api) };
+}
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  jest.mocked(getAccessToken).mockReturnValue('token');
-  jest.mocked(clearAccessToken).mockClear();
+  jest.mocked(getIdToken).mockReturnValue(makeDemoIdToken(NOW));
+  jest.mocked(getSignedInUser).mockReturnValue(userA);
+  jest.mocked(clearIdToken).mockClear();
   jest.mocked(isOnline).mockReturnValue(true);
-  google = createFakeGoogle({ recordRequests: true });
-  globalThis.fetch = google.fetch;
 });
 
-async function sheetWithOneWaitingEntry() {
-  await replaceMissingSheet();
-  await outbox.add(makeEntry('squat 80 5x5', new Date('2026-12-10T12:00:00Z'), 'id-1'));
-}
-
-describe('describeError', () => {
-  test('a rejected token means sign in again, and clears the token', () => {
-    expect(describeError(new AuthError())).toBe('needsSignIn');
-    expect(clearAccessToken).toHaveBeenCalled();
-  });
-
-  test('a missing sheet means sheetMissing', () => {
-    expect(describeError(new SheetMissingError())).toBe('sheetMissing');
-  });
-
-  test('anything else is failed when online, offline when not', () => {
-    expect(describeError(new TypeError('Network request failed'))).toBe('failed');
-    jest.mocked(isOnline).mockReturnValue(false);
-    expect(describeError(new TypeError('Network request failed'))).toBe('offline');
-  });
-});
+const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
 
 describe('syncOutbox', () => {
-  test('is done, with no Google calls, when nothing is waiting', async () => {
-    expect(await syncOutbox()).toBe('done');
-    expect(google.requests).toEqual([]);
+  test('is done, with nothing to send, when nothing is waiting', async () => {
+    expect(await setup().services.syncOutbox()).toBe('done');
   });
 
-  test('sends waiting entries to the stored sheet', async () => {
-    await sheetWithOneWaitingEntry();
+  test("sends the signed-in account's waiting entries to the script", async () => {
+    const { services } = setup();
+    await services.currentOutbox()!.add(note('n1'));
 
-    expect(await syncOutbox()).toBe('done');
-    expect(google.sheets[0].tabs.workouts.slice(1).map((r) => r[0])).toEqual(['id-1']);
-    expect(await outbox.list()).toEqual([]);
+    expect(await services.syncOutbox()).toBe('done');
+    expect(await services.waitingEntries()).toEqual([]);
+    expect((await services.readHistory())!.workouts.map((w) => w.id)).toEqual(['n1']);
   });
 
-  test('stores the new sheet id before anything is sent', async () => {
-    await replaceMissingSheet();
+  test('waits when offline, and needs sign-in with no token or no account', async () => {
+    const { services } = setup();
+    await services.currentOutbox()!.add(note('n1'));
 
-    expect(await AsyncStorage.getItem(SHEET_ID_KEY)).toBe(google.sheets[0].id);
-  });
-
-  test('waits, with no Google calls, when offline', async () => {
-    await sheetWithOneWaitingEntry();
     jest.mocked(isOnline).mockReturnValue(false);
-    google.requests.length = 0;
+    expect(await services.syncOutbox()).toBe('offline');
 
-    expect(await syncOutbox()).toBe('offline');
-    expect(google.requests).toEqual([]);
-    expect(await outbox.list()).toHaveLength(1);
+    jest.mocked(isOnline).mockReturnValue(true);
+    jest.mocked(getIdToken).mockReturnValue(null);
+    expect(await services.syncOutbox()).toBe('needsSignIn');
+
+    jest.mocked(getSignedInUser).mockReturnValue(null);
+    expect(services.currentOutbox()).toBeNull();
+    expect(await services.syncOutbox()).toBe('needsSignIn');
   });
 
-  test('needs sign-in when there is no token or no sheet id', async () => {
-    await sheetWithOneWaitingEntry();
-    jest.mocked(getAccessToken).mockReturnValue(null);
-    expect(await syncOutbox()).toBe('needsSignIn');
+  test('a token the script refuses means sign in again, the token is cleared, and the entry is kept', async () => {
+    const { services } = setup();
+    await services.currentOutbox()!.add(note('n1'));
+    jest.mocked(getIdToken).mockReturnValue('x'.repeat(40));
 
-    jest.mocked(getAccessToken).mockReturnValue('token');
-    await AsyncStorage.removeItem(SHEET_ID_KEY);
-    expect(await syncOutbox()).toBe('needsSignIn');
+    expect(await services.syncOutbox()).toBe('needsSignIn');
+    expect(clearIdToken).toHaveBeenCalled();
+    expect(await services.waitingEntries()).toHaveLength(1);
   });
 
-  test('needs sign-in when Google rejects the token', async () => {
-    await sheetWithOneWaitingEntry();
-    google.rejectTokens = true;
+  test('a removed member gets notMember and keeps the entry', async () => {
+    const { services, backend } = setup();
+    await services.currentOutbox()!.add(note('n1'));
+    backend.setMember(false);
 
-    expect(await syncOutbox()).toBe('needsSignIn');
-    expect(clearAccessToken).toHaveBeenCalled();
-    expect(await outbox.list()).toHaveLength(1);
+    expect(await services.syncOutbox()).toBe('notMember');
+    expect(await services.waitingEntries()).toHaveLength(1);
   });
 
-  test('reports a missing sheet and keeps the entry', async () => {
-    await sheetWithOneWaitingEntry();
-    google.sheets[0].trashed = true;
+  test('a failed send while online is failed', async () => {
+    const { services, backend } = setup();
+    await services.currentOutbox()!.add(note('n1'));
+    backend.failNextSend();
 
-    expect(await syncOutbox()).toBe('sheetMissing');
-    expect(await outbox.list()).toHaveLength(1);
-  });
-
-  test('reports failed when a send fails while online', async () => {
-    await sheetWithOneWaitingEntry();
-    google.appendsBeforeNetworkError = 0;
-
-    expect(await syncOutbox()).toBe('failed');
-    expect(await outbox.list()).toHaveLength(1);
+    expect(await services.syncOutbox()).toBe('failed');
   });
 });
 
-describe('readSheetRows', () => {
-  test('reads the workouts and sets rows of the stored sheet', async () => {
-    await replaceMissingSheet();
-    const id = google.sheets[0].id;
-    google.sheets[0].tabs.workouts.push(['e1', '2026-12-08', 'Squat: 5×100kg', '2026-12-08T18:00:00-05:00']);
-    google.sheets[0].tabs.sets.push(['e1', 'Squat', '1', '5', '100']);
+describe('per account', () => {
+  test("a second account on the same phone never sends or sees the first account's entries", async () => {
+    const { services } = setup();
+    await services.currentOutbox()!.add(note('from-a'));
 
-    expect(await readSheetRows()).toEqual({
-      workouts: [{ id: 'e1', date: '2026-12-08', raw_text: 'Squat: 5×100kg', created_at: '2026-12-08T18:00:00-05:00' }],
-      sets: [{ entry_id: 'e1', exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }],
-    });
-    expect(id).toBe('sheet-1');
+    jest.mocked(getSignedInUser).mockReturnValue(userB);
+    expect(await services.waitingEntries()).toEqual([]);
+    expect(await services.syncOutbox()).toBe('done');
+
+    jest.mocked(getSignedInUser).mockReturnValue(userA);
+    expect((await services.waitingEntries()).map((e) => e.id)).toEqual(['from-a']);
   });
 
-  test('gives null, with no error, when it cannot read: no sheet, signed out, offline, or a failed read', async () => {
-    expect(await readSheetRows()).toBeNull();
+  test('the saved feed is kept per account', async () => {
+    const { services } = setup();
+    const page = await services.fetchFeed();
+    expect(page.items.length).toBeGreaterThan(0);
 
-    await replaceMissingSheet();
-    jest.mocked(getAccessToken).mockReturnValue(null);
-    expect(await readSheetRows()).toBeNull();
+    expect((await services.loadSavedFeed()).map((i) => i.id)).toEqual(page.items.map((i) => i.id));
+    jest.mocked(getSignedInUser).mockReturnValue(userB);
+    expect(await services.loadSavedFeed()).toEqual([]);
+  });
+});
 
-    jest.mocked(getAccessToken).mockReturnValue('token');
+describe('readHistory', () => {
+  test('gives null, with no error, when it cannot read: offline, no token, or refused', async () => {
+    const { services } = setup();
+
     jest.mocked(isOnline).mockReturnValue(false);
-    google.requests.length = 0;
-    expect(await readSheetRows()).toBeNull();
-    expect(google.requests).toEqual([]);
+    expect(await services.readHistory()).toBeNull();
 
     jest.mocked(isOnline).mockReturnValue(true);
-    google.rejectTokens = true;
-    expect(await readSheetRows()).toBeNull();
+    jest.mocked(getIdToken).mockReturnValue(null);
+    expect(await services.readHistory()).toBeNull();
+
+    jest.mocked(getIdToken).mockReturnValue('x'.repeat(40));
+    expect(await services.readHistory()).toBeNull();
   });
 });

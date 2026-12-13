@@ -13,6 +13,8 @@ npm run web            # opens http://localhost:8081/
 
 The dev server serves the app at the root. The `/roku-pack` base path is used only by the web export.
 
+The dev server listens on `127.0.0.1` only (`--localhost`), so nobody else on your network can reach it. To try it from a phone on the same Wi-Fi, run `npx expo start --web --lan` on purpose, and stop it when done.
+
 Tests and type check:
 
 ```bash

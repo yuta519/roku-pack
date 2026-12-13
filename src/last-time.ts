@@ -1,5 +1,5 @@
 import type { Entry } from './entry';
-import type { SheetSetRow } from './sheets-client';
+import type { HistorySet } from './api-client';
 
 export type PastSet = { set: number; reps: number; weight_kg: number };
 export type LastTime = { date: string; sets: PastSet[] };
@@ -9,7 +9,7 @@ export const lastTimeKey = (exerciseName: string) => exerciseName.trim().toLower
 
 // The most recent form entry for each exercise, from the sheet (sets joined to workouts for the date)
 // and from entries still waiting in the outbox.
-export function findLastTime(sheetWorkouts: Entry[], sheetSets: SheetSetRow[], waiting: Entry[]): Map<string, LastTime> {
+export function findLastTime(sheetWorkouts: Entry[], sheetSets: HistorySet[], waiting: Entry[]): Map<string, LastTime> {
   const workoutsById = new Map(sheetWorkouts.map((w) => [w.id, w]));
   // Sets per entry, in the order saved. Sets with no workouts row were not fully saved; the outbox still has them.
   const entries = new Map<string, { date: string; createdAt: number; sets: { exercise: string; set: PastSet }[] }>();

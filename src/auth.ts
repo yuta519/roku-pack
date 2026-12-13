@@ -1,34 +1,36 @@
-// Google sign-in for the web, using the Google Identity Services token client.
+// Google sign-in for the web, using Google Identity Services ID tokens (openid email profile).
+// The app sends the ID token with every request; the Apps Script backend verifies it with Google.
 // The native app will swap this file for native Google Sign-In.
 
-import { DEMO_MODE, DEMO_TOKEN } from './demo/demo-mode';
+import { makeDemoIdToken } from './demo/demo-identity';
+import { DEMO_MODE } from './demo/demo-mode';
 import { takeDemoSignInRefusal } from './demo/demo-sign-in';
 
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
-const TOKEN_STORAGE_KEY = DEMO_MODE ? 'demo.roku-pack.token' : 'roku-pack.token';
-// Treat a token as expired a minute early so a send does not start with one about to lapse.
+const TOKEN_KEY = DEMO_MODE ? 'demo.roku-pack.idToken' : 'roku-pack.idToken';
+const USER_KEY = DEMO_MODE ? 'demo.roku-pack.user' : 'roku-pack.user';
+// Treat a token as expired a minute early so a request does not start with one about to lapse.
 const EXPIRY_MARGIN_MS = 60_000;
+// Give up on a quiet renewal Google never answers.
+const RENEW_TIMEOUT_MS = 20_000;
 
-type StoredToken = { accessToken: string; expiresAt: number };
+export type SignedInUser = { sub: string; email: string; name: string };
+type StoredToken = { idToken: string; expiresAt: number };
 
-type TokenResponse = { access_token?: string; expires_in?: number; error?: string; state?: string };
-type TokenClient = { requestAccessToken(options?: { prompt?: string; state?: string }): void };
+type PromptNotification = { isNotDisplayed?(): boolean; isSkippedMoment?(): boolean };
+type GoogleId = {
+  initialize(config: {
+    client_id: string;
+    callback: (response: { credential?: string }) => void;
+    auto_select?: boolean;
+    use_fedcm_for_prompt?: boolean;
+  }): void;
+  renderButton(element: unknown, options: Record<string, unknown>): void;
+  prompt(listener?: (notification: PromptNotification) => void): void;
+};
 declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        oauth2: {
-          initTokenClient(config: {
-            client_id: string;
-            scope: string;
-            callback: (response: TokenResponse) => void;
-            error_callback?: (error: { type: string }) => void;
-          }): TokenClient;
-        };
-      };
-    };
-  }
+  // eslint-disable-next-line no-var
+  var google: { accounts: { id: GoogleId } } | undefined;
 }
 
 export class GoogleNotReadyError extends Error {}
@@ -37,46 +39,45 @@ export class SignInNotSetUpError extends Error {}
 const CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
 const notSetUp = () => new SignInNotSetUpError('Sign-in is not set up: missing client ID.');
 
-let token: StoredToken | null = readStoredToken();
-let tokenClient: TokenClient | null = null;
-let loading: Promise<void> | null = null;
-type TokenRequest = { state: string; promise: Promise<string>; resolve(token: string): void; reject(error: Error): void };
-// One request and one popup at a time; `state` ties Google's reply to it.
-// Google's error callback carries no state, but with one popup per request it can only be for the pending one.
-let pendingRequest: TokenRequest | null = null;
-let requestCount = 0;
-
-function readStoredToken(): StoredToken | null {
+function read<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
-function finishRequest(response: TokenResponse) {
-  const request = pendingRequest;
-  // A late reply from an older popup is ignored.
-  if (!request || response.state !== request.state) return;
-  pendingRequest = null;
-  if (!response.access_token || !response.expires_in) {
-    request.reject(new Error(response.error ?? 'No access token'));
-    return;
+let token: StoredToken | null = read<StoredToken>(TOKEN_KEY);
+let user: SignedInUser | null = read<SignedInUser>(USER_KEY);
+let googleReady = false;
+let loading: Promise<void> | null = null;
+// A quiet renewal waiting for Google's answer.
+let renewal: { resolve(idToken: string): void; reject(error: Error): void } | null = null;
+const signedInListeners = new Set<() => void>();
+
+// Reads (does not verify) the ID token's payload: the backend does the verifying.
+export function decodeIdToken(idToken: string): (SignedInUser & { exp: number }) | null {
+  try {
+    const payload = idToken.split('.')[1];
+    const json = decodeURIComponent(escape(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))));
+    const claims = JSON.parse(json);
+    if (typeof claims.sub !== 'string' || typeof claims.email !== 'string' || typeof claims.exp !== 'number') return null;
+    return { sub: claims.sub, email: claims.email, name: typeof claims.name === 'string' ? claims.name : '', exp: claims.exp };
+  } catch {
+    return null;
   }
-  request.resolve(storeToken(response.access_token, response.expires_in));
 }
 
-function storeToken(accessToken: string, expiresInSeconds: number): string {
-  token = { accessToken, expiresAt: Date.now() + expiresInSeconds * 1000 };
-  localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(token));
-  return accessToken;
-}
-
-function failRequest(error: { type: string }) {
-  const request = pendingRequest;
-  pendingRequest = null;
-  request?.reject(new Error(error.type));
+function acceptCredential(idToken: string | undefined) {
+  const claims = idToken ? decodeIdToken(idToken) : null;
+  if (!idToken || !claims) return;
+  token = { idToken, expiresAt: claims.exp * 1000 };
+  user = { sub: claims.sub, email: claims.email, name: claims.name };
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  renewal?.resolve(idToken);
+  for (const listener of signedInListeners) listener();
 }
 
 // Safe to call again (e.g. when back online); a failed load is retried.
@@ -84,7 +85,7 @@ export function loadGoogleIdentity(): Promise<void> {
   if (DEMO_MODE) return Promise.resolve();
   if (!CLIENT_ID) return Promise.reject(notSetUp());
   loading ??= new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
+    const script = document.createElement('script') as HTMLScriptElement;
     script.src = GIS_SCRIPT_URL;
     script.async = true;
     script.onerror = () => {
@@ -93,12 +94,14 @@ export function loadGoogleIdentity(): Promise<void> {
       reject(new Error('Could not load Google sign-in'));
     };
     script.onload = () => {
-      tokenClient = window.google!.accounts.oauth2.initTokenClient({
+      globalThis.google!.accounts.id.initialize({
         client_id: CLIENT_ID,
-        scope: SCOPE,
-        callback: finishRequest,
-        error_callback: failRequest,
+        callback: (response) => acceptCredential(response.credential),
+        // Lets Google sign a returning user in again without a tap, when it allows that.
+        auto_select: true,
+        use_fedcm_for_prompt: true,
       });
+      googleReady = true;
       resolve();
     };
     document.head.appendChild(script);
@@ -106,45 +109,83 @@ export function loadGoogleIdentity(): Promise<void> {
   return loading;
 }
 
-export function getAccessToken(): string | null {
-  return token && Date.now() < token.expiresAt - EXPIRY_MARGIN_MS ? token.accessToken : null;
+// Draws Google's own "Sign in with Google" button into a DOM element.
+export function renderGoogleButton(element: unknown, scheme: 'light' | 'dark') {
+  if (DEMO_MODE || !googleReady) return;
+  globalThis.google!.accounts.id.renderButton(element, {
+    type: 'standard',
+    theme: scheme === 'dark' ? 'filled_black' : 'outline',
+    size: 'large',
+    shape: 'pill',
+    text: 'signin_with',
+  });
 }
 
-// Call straight from a tap, before any await, or the browser may block Google's popup.
-// Rejects with GoogleNotReadyError (and starts loading) if Google's script is not loaded yet.
-export function requestAccessToken(): Promise<string> {
+// Called after each new sign-in. Returns a function that stops listening.
+export function onSignedIn(listener: () => void): () => void {
+  signedInListeners.add(listener);
+  return () => signedInListeners.delete(listener);
+}
+
+export function getIdToken(): string | null {
+  return token && Date.now() < token.expiresAt - EXPIRY_MARGIN_MS ? token.idToken : null;
+}
+
+// Who signed in on this phone last, even after the token has expired. Keys the outbox and saved data.
+export const getSignedInUser = (): SignedInUser | null => user;
+
+// Forgets the token, not who the user is.
+export function clearIdToken() {
+  token = null;
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+// Asks Google for a new token without a tap, if it allows (auto-select). Rejects otherwise, so the
+// screen can show "Sign in again".
+export function renewSignIn(): Promise<string> {
   if (DEMO_MODE) {
     if (takeDemoSignInRefusal()) return Promise.reject(new Error('Demo: sign-in refused'));
-    return Promise.resolve(storeToken(DEMO_TOKEN, 3600));
+    demoSignIn();
+    return Promise.resolve(token!.idToken);
   }
   if (!CLIENT_ID) return Promise.reject(notSetUp());
-  if (!tokenClient) {
+  if (!googleReady) {
     loadGoogleIdentity().catch(() => {});
     return Promise.reject(new GoogleNotReadyError('Google sign-in is not loaded yet'));
   }
-  // A second tap while waiting gets the same request, with no second popup.
-  // If Google never reports on a popup, sign-in stays blocked until restart; check on real phones.
-  if (pendingRequest) return pendingRequest.promise;
-  let resolve!: (token: string) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<string>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  renewal?.reject(new Error('Replaced by a newer renewal'));
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (settle: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (renewal === thisRenewal) renewal = null;
+      settle();
+    };
+    const thisRenewal = {
+      resolve: (idToken: string) => finish(() => resolve(idToken)),
+      reject: (error: Error) => finish(() => reject(error)),
+    };
+    const timer = setTimeout(() => thisRenewal.reject(new Error('Google did not answer')), RENEW_TIMEOUT_MS);
+    renewal = thisRenewal;
+    globalThis.google!.accounts.id.prompt((notification) => {
+      if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.()) {
+        thisRenewal.reject(new Error('Google did not sign in quietly'));
+      }
+    });
   });
-  requestCount += 1;
-  pendingRequest = { state: String(requestCount), promise, resolve, reject };
-  tokenClient.requestAccessToken({ prompt: '', state: pendingRequest.state });
-  return promise;
 }
 
-// Message for a failed sign-in tap.
+// Demo mode only: a fake member, no Google window.
+export function demoSignIn() {
+  if (!DEMO_MODE) return;
+  acceptCredential(makeDemoIdToken(Date.now()));
+}
+
+// Message for a failed sign-in.
 export function signInErrorMessage(error: unknown): string {
   if (error instanceof SignInNotSetUpError) return error.message;
   if (error instanceof GoogleNotReadyError) return 'Try again in a moment.';
   return 'Sign-in failed. Please try again.';
-}
-
-export function clearAccessToken() {
-  token = null;
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
 }

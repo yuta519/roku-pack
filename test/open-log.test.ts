@@ -6,7 +6,7 @@ test.each<[SyncResult, number]>([
   ['failed', 1],
   ['offline', 1],
   ['needsSignIn', 1],
-  ['sheetMissing', 1],
+  ['notMember', 1],
 ])('on open, a sync that ends "%s" is followed by %i extra sheet read', async (result, extraReads) => {
   const sync = jest.fn(async () => result);
   const readSheet = jest.fn(async () => {});

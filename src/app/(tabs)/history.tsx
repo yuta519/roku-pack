@@ -1,14 +1,15 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Text, View } from 'react-native';
 
-import { getAccessToken, requestAccessToken, signInErrorMessage } from '../../auth';
-import type { Entry } from '../../entry';
+import type { History } from '../../api-client';
+import { getIdToken, getSignedInUser } from '../../auth';
+import { isOnline } from '../../connectivity';
 import { buildHistoryDays, type HistoryDay } from '../../history';
-import { describeError, getSheetId, outbox, sheetsClient } from '../../services';
-import type { SheetSetRow } from '../../sheets-client';
+import { services, type SyncResult } from '../../services';
 import { useStyles, type Styles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { SyncProblem } from '../../ui/SyncProblem';
 
 // "2 exercises · 5 sets · 2,915 kg" with the numbers in bold.
 function DayStats({ stats, styles }: { stats: string; styles: Styles }) {
@@ -30,32 +31,31 @@ function DayStats({ stats, styles }: { stats: string; styles: Styles }) {
 export default function HistoryScreen() {
   const styles = useStyles();
   const [days, setDays] = useState<HistoryDay[]>([]);
-  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [problem, setProblem] = useState<SyncResult>('done');
   const [loadError, setLoadError] = useState(false);
-  const [signInMessage, setSignInMessage] = useState<string | null>(null);
-  // The last rows read without an error; a failed read shows them again.
-  const lastGood = useRef<{ rows: Entry[]; sets: SheetSetRow[] }>({ rows: [], sets: [] });
+  // The last rows read without an error, for the signed-in account only; a failed read shows them again.
+  const lastGood = useRef<{ sub: string; rows: History } | null>(null);
 
   const load = useCallback(async () => {
-    const sheetId = await getSheetId();
-    if (!sheetId) {
+    const user = getSignedInUser();
+    if (!user) {
       router.replace('/');
       return;
     }
-    const waiting = await outbox.list();
-    setNeedsSignIn(!getAccessToken());
+    if (lastGood.current?.sub !== user.sub) lastGood.current = null;
     setLoadError(false);
-    if (getAccessToken()) {
+    setProblem(getIdToken() ? 'done' : 'needsSignIn');
+    if (getIdToken() && isOnline()) {
       try {
-        // A sheet with no sets tab (made before version 1.1) gives no sets; any other error lands below.
-        const [rows, sets] = await Promise.all([sheetsClient.readEntries(sheetId), sheetsClient.readSetRows(sheetId)]);
-        lastGood.current = { rows, sets };
+        lastGood.current = { sub: user.sub, rows: await services.api.history() };
       } catch (error) {
-        if (describeError(error) === 'needsSignIn') setNeedsSignIn(true);
-        else setLoadError(true);
+        const result = services.describeError(error);
+        if (result === 'failed') setLoadError(true);
+        else setProblem(result);
       }
     }
-    setDays(buildHistoryDays(waiting, lastGood.current.rows, lastGood.current.sets, new Date()));
+    const rows = lastGood.current?.rows ?? { workouts: [], sets: [] };
+    setDays(buildHistoryDays(await services.waitingEntries(), rows.workouts, rows.sets, new Date()));
   }, []);
 
   useFocusEffect(
@@ -63,13 +63,6 @@ export default function HistoryScreen() {
       load();
     }, [load]),
   );
-
-  function onSignInAgain() {
-    setSignInMessage(null);
-    requestAccessToken().then(load, (e) => {
-      setSignInMessage(signInErrorMessage(e));
-    });
-  }
 
   return (
     <View style={styles.screen}>
@@ -81,15 +74,8 @@ export default function HistoryScreen() {
         keyExtractor={(day) => day.date || 'no-date'}
         ListHeaderComponent={
           <>
-            {needsSignIn && (
-              <>
-                <Pressable style={styles.button} onPress={onSignInAgain}>
-                  <Text style={styles.buttonText}>Sign in again</Text>
-                </Pressable>
-                {signInMessage && <Text style={styles.note}>{signInMessage}</Text>}
-              </>
-            )}
-            {loadError && <Text style={styles.warning}>Could not load the sheet.</Text>}
+            <SyncProblem result={problem} onSignedIn={load} />
+            {loadError && <Text style={styles.warning}>Could not load your workouts.</Text>}
           </>
         }
         ListEmptyComponent={<Text style={styles.note}>No entries yet.</Text>}
