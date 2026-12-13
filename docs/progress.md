@@ -75,3 +75,23 @@
 - Not changed: recognition starts on press, and a quick tap is thrown away after it. Starting late would cut off the first word. Codex called this Blocking; I disagree, since the audio is still taken only while the button is held.
 - Rounds 2 and 3: no Blocking points on phones. Fixed: a mouse chord kept the mic on (`33f5b19`); the repeat filter is Android-only, so real repeats are kept elsewhere; a quick tap plus an early error now discards; a 2 s safety timer. Last fix in `1c86aee`: Android drops only a true repeated start, so "squat 100" then "10" keeps both; the timer aborts the recognizer. I checked the diff: `tsc` clean, Jest 162/162.
 - Accepted limits (Android only): a phrase really said twice in one hold is dropped. In Japanese there are no word boundaries, so a short phrase that matches the start of the earlier text (e.g. "100" then "10") is also dropped. Workaround: let go between sets.
+
+## 2026-12-12 — Pushed and deployed to GitHub Pages
+
+- Before the push I scanned history for secrets and open binds: only the placeholder client ID in `.env.example`. Pushed `main` (`ed0963f`) over SSH.
+- Yuta made the repo public (free Pages) and set the Pages source to GitHub Actions. The re-run deploy succeeded.
+- Checked anonymously: `/roku-pack/`, `sw.js`, `manifest.json` and icons return 200. `/roku-pack/log` returns GitHub's 404 status but serves the app (`404.html`), as designed.
+- Not set yet: the `GOOGLE_CLIENT_ID` repo variable, so sign-in shows "not set up".
+
+## 2026-12-12 — v1.2 redesign built
+
+- Yuta looked at Hevy's App Store screenshots for ideas and chose redesign "B": a new look, last time's numbers in Form, and History grouped by day. Theme follows the phone: warm maple in light mode, dark gym in dark mode. Layout approved from mockups.
+- `c207b63` docs, `29f4f51` feat (Jest 180/180; a test forbids colours outside `src/theme.ts`), `50b2e12` CI. GitHub had warned that Node 20 actions are deprecated; all four actions are now pinned to commit SHAs (checkout v7.0.1, setup-node v7.2.0, upload-pages-artifact v5.0.0, deploy-pages v5.0.1), all on Node 24.
+- Screenshots in `/tmp/roku-v12-*.png`. Review in progress.
+
+## 2026-12-12 — Security assessment before the Google client ID
+
+- Both reviewers assessed the live app. Nothing is open to attack today.
+- Main risk (Medium): Roku Pack shares the origin `https://yuta519.github.io` with the owner's personal site, so a script on that site could read the stored token and outbox, or ask Google for tokens as "Roku Pack". Yuta chose to keep it here and freeze the personal site (no new scripts, no unreviewed rebuilds, no other Pages projects on this origin).
+- Low: use a separate OAuth client for `localhost`; no CSP or frame protection on Pages; the deploy supply chain (actions now pinned, `persist-credentials: false` coming); tell users voice goes to Google or Apple; the owner's details are in the public history.
+- Fine: `drive.file` scope only, no XSS sink, `RAW` writes, the service worker never caches tokens or data, demo mode is off in production, no secrets in the repo.
