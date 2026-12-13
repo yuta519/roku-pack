@@ -43,8 +43,8 @@ function makeStyles(t: Theme) {
     button: { backgroundColor: t.accent, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 20, alignItems: 'center' },
     buttonText: { color: t.onAccent, fontSize: 18, fontWeight: '700' },
     buttonDisabled: { opacity: 0.4 },
-    softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-    softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600' },
+    softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
+    softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
 
     card: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 16, padding: 12, gap: 8 },
     exerciseRow: { flexDirection: 'row', alignItems: 'center' },

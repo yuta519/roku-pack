@@ -12,7 +12,7 @@ export function SyncProblem({ result, onSignedIn }: { result: SyncResult; onSign
   const styles = useStyles();
   if (result === 'failed') return <Text style={styles.warning}>Could not sync, will retry.</Text>;
   if (result === 'notConfigured') return <Text style={styles.warning}>The app is not set up yet.</Text>;
-  if (result === 'notMember') return <NotMember />;
+  if (result === 'notMember') return <NotMember onSignedIn={onSignedIn} />;
   if (result === 'needsSignIn') {
     return (
       <>
@@ -24,12 +24,13 @@ export function SyncProblem({ result, onSignedIn }: { result: SyncResult; onSign
   return null;
 }
 
-// Signed in with a Google account that is not on the friends list: let them pick another one.
-export function NotMember({ onForgotten }: { onForgotten?(): void } = {}) {
+// Not on the friends list: Google's button (e.g. after being added), and a way to pick another account.
+export function NotMember({ onSignedIn, onForgotten }: { onSignedIn(): void; onForgotten?(): void }) {
   const styles = useStyles();
   return (
     <>
       <Text style={styles.warning}>{NOT_MEMBER_MESSAGE}</Text>
+      <GoogleSignInButton onSignedIn={onSignedIn} />
       <Pressable
         accessibilityRole="button"
         style={styles.softButton}
@@ -40,7 +41,7 @@ export function NotMember({ onForgotten }: { onForgotten?(): void } = {}) {
           else router.replace('/');
         }}
       >
-        <Text style={styles.softButtonText}>Use another Google account</Text>
+        <Text style={styles.softButtonText}>Signed in with the wrong account? Use another Google account</Text>
       </Pressable>
     </>
   );

@@ -1,155 +1,252 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { ApiError, AuthError, createApiClient, NotMemberError, type ApiClient, type FeedItem, type FeedPage, type History } from './api-client';
-import { clearIdToken, getIdToken, getSignedInUser } from './auth';
+import {
+  ApiError,
+  AuthError,
+  createApiClient,
+  NotMemberError,
+  type ApiClient,
+  type FeedItem,
+  type History,
+} from './api-client';
+import { clearIdTokenIf, getIdToken, getSession, invalidateSession } from './auth';
 import { isOnline } from './connectivity';
 import { getDemoBackend } from './demo/demo-backend';
 import { DEMO_MODE } from './demo/demo-mode';
 import { withKeyPrefix, type RemovableStorage } from './demo/demo-storage';
+import type { Entry } from './entry';
 import { createOutbox, type Outbox } from './outbox';
 import { DEMO_KEY_PREFIX } from './storage-keys';
 
-export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed';
+// 'stale': the session changed while the request was in flight; the screen ignores it.
+export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';
 
-// The signed-in account changed while a request was in flight; its answer was dropped.
+// The session changed while a request was in flight; its answer was dropped.
 export class AccountChangedError extends Error {}
-// No account or no token on this phone: nothing was sent.
-class NotSignedInError extends AuthError {}
+
+// What one request belongs to: captured before any await, checked after each one.
+type RequestContext = {
+  sub: string;
+  token: string | null;
+  // Still the same session (same account, and no sign-in or sign-out since)?
+  current(): boolean;
+  // Throws AccountChangedError if not.
+  check(): void;
+};
+
+function capture(): RequestContext | null {
+  const session = getSession();
+  if (!session) return null;
+  const current = () => {
+    const now = getSession();
+    return !!now && now.sub === session.sub && now.generation === session.generation;
+  };
+  return {
+    sub: session.sub,
+    token: session.token,
+    current,
+    check() {
+      if (!current()) throw new AccountChangedError();
+    },
+  };
+}
+
+const defaultStorage = (): RemovableStorage => (DEMO_MODE ? withKeyPrefix(AsyncStorage, DEMO_KEY_PREFIX) : AsyncStorage);
 
 // Everything the screens use, on top of an API client (the real script, or demo mode's).
-export function createServices(api: ApiClient) {
-  const storage: RemovableStorage = DEMO_MODE ? withKeyPrefix(AsyncStorage, DEMO_KEY_PREFIX) : AsyncStorage;
+export function createServices(api: ApiClient, storage: RemovableStorage = defaultStorage()) {
   const outboxes = new Map<string, Outbox>();
-
-  // The outbox of the account signed in on this phone. Each account has its own, so a second account
-  // never sends or sees the first account's entries.
-  function currentOutbox(): Outbox | null {
-    const user = getSignedInUser();
-    if (!user) return null;
-    let outbox = outboxes.get(user.sub);
-    if (!outbox) {
-      outbox = createOutbox(storage, `roku-pack.outbox.${user.sub}`, api);
-      outboxes.set(user.sub, outbox);
-    }
-    return outbox;
-  }
-
-  // The account and token a request starts with; answers for an account that is no longer signed in are dropped.
-  function startRequest() {
-    const user = getSignedInUser();
-    const idToken = getIdToken();
-    if (!user || !idToken) throw new NotSignedInError('Not signed in');
-    return {
-      sub: user.sub,
-      idToken,
-      stillCurrent: () => getSignedInUser()?.sub === user.sub,
-      check<T>(answer: T): T {
-        if (getSignedInUser()?.sub !== user.sub) throw new AccountChangedError();
-        return answer;
-      },
-    };
-  }
+  // The last good History rows per account, shared by History and last time.
+  const historyBySub = new Map<string, History>();
 
   const feedKey = (sub: string) => `roku-pack.feed.${sub}`;
   const notMemberKey = (sub: string) => `roku-pack.notMember.${sub}`;
 
-  // What a failed request means for the screen. No side effects.
-  function describeError(error: unknown): SyncResult {
-    if (error instanceof AuthError) return 'needsSignIn';
-    if (error instanceof NotMemberError) return 'notMember';
-    if (error instanceof ApiError && error.code === 'not_configured') return 'notConfigured';
-    return isOnline() ? 'failed' : 'offline';
+  // Each account has its own queue, so a second account never sends or sees the first account's entries.
+  function outboxFor(sub: string): Outbox {
+    let outbox = outboxes.get(sub);
+    if (!outbox) {
+      outbox = createOutbox(storage, `roku-pack.outbox.${sub}`, api);
+      outboxes.set(sub, outbox);
+    }
+    return outbox;
   }
 
-  // describeError, plus what follows: a refused token is cleared; for a non-member, their saved feed is
-  // deleted and the answer remembered, so the app opens at Sign in next time.
-  async function handleError(error: unknown): Promise<SyncResult> {
-    const result = describeError(error);
-    // The script refused the token: forget it. (No token at all needs nothing cleared.)
-    if (result === 'needsSignIn' && !(error instanceof NotSignedInError)) clearIdToken();
-    const user = getSignedInUser();
-    if (result === 'notMember' && user) {
-      await storage.removeItem(feedKey(user.sub));
-      await storage.setItem(notMemberKey(user.sub), 'true');
+  const isMarked = async (sub: string) => (await storage.getItem(notMemberKey(sub))) === 'true';
+  const savedFeedFor = async (sub: string): Promise<FeedItem[]> => {
+    const raw = await storage.getItem(feedKey(sub));
+    return raw ? JSON.parse(raw) : [];
+  };
+
+  // The one place a denial is applied: that account's saved feed and rows are deleted and the answer
+  // remembered. If it is the signed-in session, the session is invalidated, so older answers cannot
+  // fill the screens again and the screens clear themselves.
+  async function deny(ctx: RequestContext, wasCurrent: boolean) {
+    historyBySub.delete(ctx.sub);
+    await storage.removeItem(feedKey(ctx.sub));
+    await storage.setItem(notMemberKey(ctx.sub), 'true');
+    if (wasCurrent) invalidateSession();
+  }
+
+  // A failed request, for the account that made it. Throws AccountChangedError if that account is no
+  // longer the signed-in session (after doing what applies to that account).
+  async function handleError(error: unknown, ctx: RequestContext): Promise<SyncResult> {
+    if (error instanceof AccountChangedError) throw error;
+    const wasCurrent = ctx.current();
+    let result: SyncResult;
+    if (error instanceof NotMemberError) {
+      await deny(ctx, wasCurrent);
+      result = 'notMember';
+    } else if (error instanceof AuthError) {
+      // Only if the refused token is still the active one (not after a switch).
+      if (ctx.token) clearIdTokenIf(ctx.token);
+      result = 'needsSignIn';
+    } else if (error instanceof ApiError && error.code === 'not_configured') {
+      result = 'notConfigured';
+    } else {
+      result = isOnline() ? 'failed' : 'offline';
     }
+    if (!wasCurrent) throw new AccountChangedError();
     return result;
   }
 
-  // The account's own rows for History. Throws on failure (AccountChangedError if the account changed).
-  async function fetchHistory(): Promise<{ sub: string; rows: History }> {
-    const request = startRequest();
-    const rows = await api.history(request.idToken);
-    return request.check({ sub: request.sub, rows });
+  // Asks the script whether the signed-in account is a member (after sign-in, or quietly while marked).
+  // A member clears the mark; a non-member is denied as everywhere else.
+  async function checkMembership(): Promise<SyncResult> {
+    const ctx = capture();
+    if (!ctx?.token) return 'needsSignIn';
+    try {
+      await api.whoami(ctx.token);
+      ctx.check();
+      await storage.removeItem(notMemberKey(ctx.sub));
+      return 'done';
+    } catch (error) {
+      try {
+        return await handleError(error, ctx);
+      } catch {
+        return 'stale';
+      }
+    }
   }
 
   return {
     api,
-    currentOutbox,
-    fetchHistory,
-    describeError,
-    handleError,
+    outboxFor,
+    savedFeedFor,
+    checkMembership,
 
-    async waitingEntries() {
-      return (await currentOutbox()?.list()) ?? [];
+    async isMarkedNotMember(sub = getSession()?.sub): Promise<boolean> {
+      return !!sub && isMarked(sub);
     },
 
-    async failedEntries() {
-      return (await currentOutbox()?.listFailed()) ?? [];
+    async waitingEntries(): Promise<Entry[]> {
+      const ctx = capture();
+      return ctx ? outboxFor(ctx.sub).list() : [];
+    },
+
+    async failedEntries(): Promise<Entry[]> {
+      const ctx = capture();
+      return ctx ? outboxFor(ctx.sub).listFailed() : [];
     },
 
     async removeFailed(id: string) {
-      await currentOutbox()?.removeFailed(id);
+      const ctx = capture();
+      if (ctx) await outboxFor(ctx.sub).removeFailed(id);
     },
 
     async syncOutbox(): Promise<SyncResult> {
-      const outbox = currentOutbox();
-      if (!outbox) return 'needsSignIn';
-      if ((await outbox.list()).length === 0) return 'done';
-      if (!isOnline()) return 'offline';
-      if (!getIdToken()) return 'needsSignIn';
+      const ctx = capture();
+      if (!ctx) return 'needsSignIn';
+      const outbox = outboxFor(ctx.sub);
       try {
-        const request = startRequest();
-        // The whole drain uses this account's token, and stops if another account signs in.
-        await outbox.send({ idToken: request.idToken, isCurrent: request.stillCurrent });
+        const waiting = await outbox.list();
+        ctx.check();
+        if (waiting.length === 0) return 'done';
+        if (!isOnline()) return 'offline';
+        if (!ctx.token) return 'needsSignIn';
+        // The whole drain uses this session's token and stops when the session changes.
+        await outbox.send({ idToken: ctx.token, isCurrent: ctx.current });
+        ctx.check();
         return 'done';
       } catch (error) {
-        return handleError(error);
+        try {
+          return await handleError(error, ctx);
+        } catch {
+          return 'stale';
+        }
       }
     },
 
-    // The same for last time's numbers: null when they cannot be read, with no error shown.
-    async readHistory(): Promise<{ sub: string; rows: History } | null> {
-      if (!getSignedInUser() || !getIdToken() || !isOnline()) return null;
+    // The account's own rows (History, and last time on Log), with what is still waiting. Throws
+    // AccountChangedError if the session changed. rows is the last good copy when the read fails.
+    async loadHistory(): Promise<{ result: SyncResult; rows: History | null; waiting: Entry[] }> {
+      const ctx = capture();
+      if (!ctx) return { result: 'needsSignIn', rows: null, waiting: [] };
+      const waiting = await outboxFor(ctx.sub).list();
+      ctx.check();
+      const marked = await isMarked(ctx.sub);
+      ctx.check();
+      if (marked) return { result: 'notMember', rows: null, waiting };
+      const kept = () => historyBySub.get(ctx.sub) ?? null;
+      if (!isOnline()) return { result: 'offline', rows: kept(), waiting };
+      if (!ctx.token) return { result: 'needsSignIn', rows: kept(), waiting };
       try {
-        return await fetchHistory();
-      } catch {
-        return null;
+        const rows = await api.history(ctx.token);
+        ctx.check();
+        historyBySub.set(ctx.sub, rows);
+        return { result: 'done', rows, waiting };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, rows: result === 'notMember' ? null : kept(), waiting };
       }
     },
 
-    // The first page is saved on the phone for the account it was asked for, to show offline.
-    async fetchFeed(cursor?: string | null): Promise<{ sub: string; page: FeedPage }> {
-      const request = startRequest();
-      const page = request.check(await api.feed(cursor, request.idToken));
-      if (!cursor) await storage.setItem(feedKey(request.sub), JSON.stringify(page.items));
-      return { sub: request.sub, page };
+    // The feed's first page (or the saved copy offline). Throws AccountChangedError if the session changed.
+    async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+      const ctx = capture();
+      if (!ctx) return { result: 'needsSignIn', items: [], nextCursor: null };
+      const marked = await isMarked(ctx.sub);
+      ctx.check();
+      if (marked) return { result: 'notMember', items: [], nextCursor: null };
+      const saved = async (result: SyncResult) => {
+        const items = await savedFeedFor(ctx.sub);
+        ctx.check();
+        return { result, items, nextCursor: null };
+      };
+      if (!isOnline()) return saved('offline');
+      if (!ctx.token) return saved('needsSignIn');
+      try {
+        const page = await api.feed(null, ctx.token);
+        ctx.check();
+        // Saved for the account it was asked for, to show offline.
+        await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
+        ctx.check();
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return result === 'notMember' ? { result, items: [], nextCursor: null } : saved(result);
+      }
     },
 
-    async loadSavedFeed(): Promise<FeedItem[]> {
-      const user = getSignedInUser();
-      const raw = user ? await storage.getItem(feedKey(user.sub)) : null;
-      return raw ? JSON.parse(raw) : [];
+    // The next page. Throws AccountChangedError if the session changed.
+    async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+      const ctx = capture();
+      if (!ctx?.token) return { result: 'needsSignIn', items: [], nextCursor: cursor };
+      try {
+        const page = await api.feed(cursor, ctx.token);
+        ctx.check();
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, items: [], nextCursor: result === 'notMember' ? null : cursor };
+      }
     },
 
-    async isMarkedNotMember(): Promise<boolean> {
-      const user = getSignedInUser();
-      return !!user && (await storage.getItem(notMemberKey(user.sub))) === 'true';
-    },
-
-    // After a member answer (whoami): forget an earlier "not a member".
-    async confirmMember() {
-      const user = getSignedInUser();
-      if (user) await storage.removeItem(notMemberKey(user.sub));
+    // Marked "not a member", with a valid token: ask again quietly. True if they are a member now.
+    async recheckMembership(): Promise<boolean> {
+      const ctx = capture();
+      if (!ctx?.token || !(await isMarked(ctx.sub))) return false;
+      return (await checkMembership()) === 'done';
     },
   };
 }

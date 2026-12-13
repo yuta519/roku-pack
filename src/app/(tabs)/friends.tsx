@@ -3,13 +3,13 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { FeedItem } from '../../api-client';
-import { getIdToken, getSignedInUser } from '../../auth';
-import { isOnline } from '../../connectivity';
+import { getSession, getSignedInUser } from '../../auth';
 import { avatarColorIndex, avatarInitial, feedStats, formatFeedTime, setLines } from '../../feed';
 import { AccountChangedError, services, type SyncResult } from '../../services';
 import { useStyles, type Styles } from '../../styles';
 import { useTheme, type Theme } from '../../theme';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { useSessionChange } from '../../ui/use-session';
 import { SyncProblem } from '../../ui/SyncProblem';
 
 // One workout, style "A. Cards". Everything from other members is shown as plain text.
@@ -64,89 +64,61 @@ function Stat({ value, label, styles }: { value: string; label: string; styles: 
 export default function FriendsScreen() {
   const styles = useStyles();
   const theme = useTheme();
-  // The feed on screen and the account it belongs to; cleared when another account signs in.
-  const [feed, setFeed] = useState<{ sub: string | null; items: FeedItem[]; nextCursor: string | null }>({
-    sub: null,
-    items: [],
-    nextCursor: null,
-  });
-  const [offline, setOffline] = useState(false);
-  const [problem, setProblem] = useState<SyncResult>('done');
+  const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
+  const [result, setResult] = useState<SyncResult>('done');
   const [loading, setLoading] = useState(false);
 
-  const showSaved = useCallback(async (sub: string) => {
-    const items = await services.loadSavedFeed();
-    if (getSignedInUser()?.sub === sub) setFeed({ sub, items, nextCursor: null });
-  }, []);
-
-  // A failed request: a late answer for another account is ignored; a non-member sees only the message.
-  const onError = useCallback(
-    async (error: unknown, sub: string, showSavedCopy: boolean) => {
-      if (error instanceof AccountChangedError) return;
-      const result = await services.handleError(error);
-      if (result === 'notMember') {
-        setFeed({ sub, items: [], nextCursor: null });
-        setProblem('notMember');
-        return;
-      }
-      if (result === 'offline') setOffline(true);
-      else setProblem(result);
-      if (showSavedCopy) await showSaved(sub);
-    },
-    [showSaved],
-  );
-
   const refresh = useCallback(async () => {
-    const user = getSignedInUser();
-    if (!user) {
+    if (!getSignedInUser()) {
       router.replace('/');
       return;
     }
-    setFeed((current) => (current.sub === user.sub ? current : { sub: user.sub, items: [], nextCursor: null }));
-    setProblem('done');
-    setOffline(false);
-    if (!isOnline()) {
-      setOffline(true);
-      await showSaved(user.sub);
-      return;
-    }
-    if (!getIdToken()) {
-      setProblem('needsSignIn');
-      await showSaved(user.sub);
-      return;
-    }
+    // Answers are shown only if the session is the same when they arrive.
+    const generation = getSession()?.generation;
     setLoading(true);
     try {
-      const { sub, page } = await services.fetchFeed();
-      setFeed({ sub, items: page.items, nextCursor: page.nextCursor });
+      // Marked "not a member": ask again quietly first (they may have been added).
+      if (await services.isMarkedNotMember()) await services.recheckMembership();
+      const loaded = await services.loadFeed();
+      if (getSession()?.generation !== generation) return;
+      setFeed({ items: loaded.items, nextCursor: loaded.nextCursor });
+      setResult(loaded.result);
     } catch (error) {
-      await onError(error, user.sub, true);
+      if (!(error instanceof AccountChangedError)) throw error;
     } finally {
       setLoading(false);
     }
-  }, [showSaved, onError]);
+  }, []);
 
   async function loadMore() {
-    const user = getSignedInUser();
-    if (!user || !feed.nextCursor || loading || feed.sub !== user.sub) return;
+    if (!feed.nextCursor || loading) return;
+    const generation = getSession()?.generation;
     setLoading(true);
     try {
-      const { sub, page } = await services.fetchFeed(feed.nextCursor);
-      setFeed((current) =>
-        current.sub !== sub
-          ? current
-          : {
-              sub,
-              items: [...current.items, ...page.items.filter((i) => !current.items.some((c) => c.id === i.id))],
-              nextCursor: page.nextCursor,
-            },
-      );
+      const more = await services.loadMoreFeed(feed.nextCursor);
+      if (getSession()?.generation !== generation) return;
+      if (more.result === 'notMember') {
+        setFeed({ items: [], nextCursor: null });
+      } else {
+        setFeed((current) => ({
+          items: [...current.items, ...more.items.filter((i) => !current.items.some((c) => c.id === i.id))],
+          nextCursor: more.nextCursor,
+        }));
+      }
+      setResult(more.result);
     } catch (error) {
-      await onError(error, user.sub, false);
+      if (!(error instanceof AccountChangedError)) throw error;
     } finally {
       setLoading(false);
     }
   }
+
+  // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
+  useSessionChange(() => {
+    setFeed({ items: [], nextCursor: null });
+    setResult('done');
+    refresh();
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -177,13 +149,13 @@ export default function FriendsScreen() {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <>
-            {offline && <Text style={styles.status}>Offline · showing saved feed</Text>}
-            <SyncProblem result={problem} onSignedIn={refresh} />
+            {result === 'offline' && <Text style={styles.status}>Offline · showing saved feed</Text>}
+            <SyncProblem result={result} onSignedIn={refresh} />
           </>
         }
         ListEmptyComponent={
           // A non-member sees only the message.
-          problem === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
+          result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
         }
         renderItem={({ item }) => <FeedCard item={item} styles={styles} theme={theme} />}
         ListFooterComponent={

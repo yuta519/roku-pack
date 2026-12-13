@@ -233,3 +233,63 @@ describe('demo mode', () => {
     await expect(auth.renewSignIn()).resolves.toMatch(/^demo\./);
   });
 });
+
+describe('the session: who is signed in, their token, and a generation', () => {
+  test('every sign-in and sign-out moves the generation on, so A → B → A is not mistaken for A', async () => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
+    const changes = jest.fn();
+    auth.onSessionChange(changes);
+
+    google.config!.callback({ credential: idToken(userClaims('user-a')) });
+    const first = auth.getSession()!;
+    google.config!.callback({ credential: idToken(userClaims('user-b')) });
+    google.config!.callback({ credential: idToken(userClaims('user-a')) });
+    const again = auth.getSession()!;
+
+    expect(first.sub).toBe('user-a');
+    expect(again.sub).toBe('user-a');
+    expect(again.generation).toBeGreaterThan(first.generation + 1);
+    expect(changes).toHaveBeenCalledTimes(3);
+
+    auth.forgetSignedInUser();
+    expect(auth.getSession()).toBeNull();
+    expect(changes).toHaveBeenCalledTimes(4);
+  });
+
+  test('the session carries the current token, or null once it has expired', async () => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
+    const token = idToken(userClaims('user-a', { exp: NOW / 1000 + 120 }));
+    google.config!.callback({ credential: token });
+
+    expect(auth.getSession()).toMatchObject({ sub: 'user-a', token });
+    jest.setSystemTime(NOW + 61_000);
+    expect(auth.getSession()).toMatchObject({ sub: 'user-a', token: null });
+  });
+
+  test('invalidating the session (e.g. a denial) moves the generation on without signing out', async () => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
+    google.config!.callback({ credential: idToken(userClaims('user-a')) });
+    const before = auth.getSession()!.generation;
+
+    auth.invalidateSession();
+
+    expect(auth.getSession()).toMatchObject({ sub: 'user-a', generation: before + 1 });
+  });
+
+  test("a refused token is cleared only if it is still the active one", async () => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
+    const tokenA = idToken(userClaims('user-a'));
+    const tokenB = idToken(userClaims('user-b'));
+    google.config!.callback({ credential: tokenA });
+    google.config!.callback({ credential: tokenB });
+
+    auth.clearIdTokenIf(tokenA);
+    expect(auth.getIdToken()).toBe(tokenB);
+    auth.clearIdTokenIf(tokenB);
+    expect(auth.getIdToken()).toBeNull();
+  });
+});

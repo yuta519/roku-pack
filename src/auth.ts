@@ -56,6 +56,15 @@ let loading: Promise<void> | null = null;
 // A quiet renewal waiting for Google's answer.
 let renewal: { resolve(idToken: string): void; reject(error: Error): void } | null = null;
 const signedInListeners = new Set<() => void>();
+const sessionListeners = new Set<() => void>();
+// Moves on with every sign-in, sign-out or invalidation, so a request can tell its session is gone
+// (A → B → A included).
+let generation = 0;
+
+function sessionChanged() {
+  generation += 1;
+  for (const listener of sessionListeners) listener();
+}
 
 // Reads (does not verify) the ID token's payload: the backend does the verifying.
 export function decodeIdToken(idToken: string): (SignedInUser & { exp: number }) | null {
@@ -78,6 +87,7 @@ function acceptCredential(idToken: string | undefined) {
   localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   renewal?.resolve(idToken);
+  sessionChanged();
   for (const listener of signedInListeners) listener();
 }
 
@@ -135,6 +145,30 @@ export function getIdToken(): string | null {
 // Who signed in on this phone last, even after the token has expired. Keys the outbox and saved data.
 export const getSignedInUser = (): SignedInUser | null => user;
 
+export type Session = { sub: string; email: string; token: string | null; generation: number };
+
+// The signed-in account, its current token (null once expired) and the generation. A request captures this
+// before any await and compares the generation after each one.
+export function getSession(): Session | null {
+  return user ? { sub: user.sub, email: user.email, token: getIdToken(), generation } : null;
+}
+
+// Called after every sign-in, sign-out or invalidation. Returns a function that stops listening.
+export function onSessionChange(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+// Ends every request in flight for this session (e.g. after a denial), without signing out.
+export function invalidateSession() {
+  sessionChanged();
+}
+
+// A token the backend refused is forgotten only if it is still the active one (not after a switch).
+export function clearIdTokenIf(refused: string) {
+  if (token?.idToken === refused) clearIdToken();
+}
+
 // Forgets the token, not who the user is.
 export function clearIdToken() {
   token = null;
@@ -149,6 +183,7 @@ export function forgetSignedInUser() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   if (googleReady) globalThis.google!.accounts.id.disableAutoSelect();
+  sessionChanged();
 }
 
 // Asks Google for a new token without a tap, if it allows (auto-select). Rejects otherwise, so the

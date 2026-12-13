@@ -1,215 +1,297 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { ApiError, createApiClient } from '../src/api-client';
-import { clearIdToken, getIdToken, getSignedInUser } from '../src/auth';
+import { createApiClient } from '../src/api-client';
 import { isOnline } from '../src/connectivity';
 import { createDemoBackend } from '../src/demo/demo-backend';
 import { makeDemoIdToken } from '../src/demo/demo-identity';
 import { makeEntry } from '../src/entry';
 import { AccountChangedError, createServices } from '../src/services';
 
+// A fake session the tests can switch at any moment: who is signed in, their token, a generation.
+const session = {
+  current: null as null | { sub: string; email: string; token: string | null; generation: number },
+  generation: 0,
+  signIn(sub: string, token: string | null) {
+    session.generation += 1;
+    session.current = { sub, email: `${sub}@example.com`, token, generation: session.generation };
+  },
+  cleared: [] as string[],
+  invalidations: 0,
+};
+jest.mock('../src/auth', () => ({
+  getSession: () => session.current && { ...session.current },
+  getIdToken: () => session.current?.token ?? null,
+  getSignedInUser: () => session.current,
+  clearIdTokenIf: (token: string) => {
+    session.cleared.push(token);
+    if (session.current?.token === token) session.current.token = null;
+  },
+  invalidateSession: () => {
+    session.invalidations += 1;
+    session.generation += 1;
+    if (session.current) session.current.generation = session.generation;
+  },
+}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('../src/auth', () => ({ getIdToken: jest.fn(), getSignedInUser: jest.fn(), clearIdToken: jest.fn() }));
 jest.mock('../src/connectivity', () => ({ isOnline: jest.fn() }));
 // The app-wide instance is not used here; each test builds its own on the demo backend.
 jest.mock('../src/demo/demo-backend', () => ({ ...jest.requireActual('../src/demo/demo-backend'), getDemoBackend: () => ({ fetch: undefined }) }));
 
 const NOW = Date.parse('2026-12-12T20:00:00Z');
-const userA = { sub: 'user-a', email: 'demo-you@example.com', name: 'A' };
-const userB = { sub: 'user-b', email: 'b@example.com', name: 'B' };
+// The demo backend knows one member: the demo user. "Account B" is someone else signed in on the phone.
+const TOKEN_A = makeDemoIdToken(NOW);
+const TOKEN_B = 'b'.repeat(40);
+const A = 'demo-you';
+const B = 'user-b';
+const ID = { n1: '00000000-0000-4000-8000-000000000001', n2: '00000000-0000-4000-8000-000000000002' };
+const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
 
-// Services on the demo backend (the real script rules) through the API client.
+// Services on the demo backend (the real script rules). `during.request` runs inside the next request,
+// `during.read` inside the next storage read: e.g. to switch accounts while it is in flight.
 function setup(options: { url?: string } = {}) {
   const data = new Map<string, string>();
   const backend = createDemoBackend({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }, () => isOnline(), () => NOW);
-  // Runs during the next request, e.g. to switch accounts while it is in flight.
-  const during = { next: null as null | (() => void) };
-  const fetchFn = (async (url: string, init: never) => {
-    const run = during.next;
-    during.next = null;
+  const during = { request: null as null | (() => void), read: null as null | (() => void) };
+  const requests: { action: string; idToken: string }[] = [];
+  const fetchFn = (async (url: string, init: { body: string }) => {
+    requests.push(JSON.parse(init.body));
+    const run = during.request;
+    during.request = null;
+    const answer = await backend.fetch(url, init as never);
     run?.();
-    return backend.fetch(url, init);
+    return answer;
   }) as unknown as typeof fetch;
-  const api = createApiClient({ url: options.url ?? 'demo', getIdToken: () => getIdToken(), fetchFn });
-  return { backend, during, services: createServices(api) };
+  const storage = {
+    getItem: async (key: string) => {
+      const value = await AsyncStorage.getItem(key);
+      const run = during.read;
+      during.read = null;
+      run?.();
+      return value;
+    },
+    setItem: (key: string, value: string) => AsyncStorage.setItem(key, value),
+    removeItem: (key: string) => AsyncStorage.removeItem(key),
+  };
+  const api = createApiClient({ url: options.url ?? 'demo', getIdToken: () => session.current?.token ?? null, fetchFn });
+  return { backend, during, requests, services: createServices(api, storage) };
 }
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  jest.mocked(getIdToken).mockReturnValue(makeDemoIdToken(NOW));
-  jest.mocked(getSignedInUser).mockReturnValue(userA);
-  jest.mocked(clearIdToken).mockClear();
+  session.signIn(A, TOKEN_A);
+  session.cleared = [];
+  session.invalidations = 0;
   jest.mocked(isOnline).mockReturnValue(true);
 });
-
-const ID = { n1: '00000000-0000-4000-8000-000000000001', fromA: '00000000-0000-4000-8000-00000000000a' };
-const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
 
 describe('syncOutbox', () => {
   test('is done, with nothing to send, when nothing is waiting', async () => {
     expect(await setup().services.syncOutbox()).toBe('done');
   });
 
-  test("sends the signed-in account's waiting entries to the script", async () => {
-    const { services } = setup();
-    await services.currentOutbox()!.add(note(ID.n1));
+  test("sends the signed-in account's waiting entries with its token", async () => {
+    const { services, requests } = setup();
+    await services.outboxFor(A).add(note(ID.n1));
 
     expect(await services.syncOutbox()).toBe('done');
-    expect(await services.waitingEntries()).toEqual([]);
-    expect((await services.readHistory())!.rows.workouts.map((w) => w.id)).toEqual([ID.n1]);
+    expect(await services.outboxFor(A).list()).toEqual([]);
+    expect(requests.map((r) => [r.action, r.idToken])).toEqual([['save', TOKEN_A]]);
   });
 
   test('waits when offline, and needs sign-in with no token or no account', async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note(ID.n1));
+    await services.outboxFor(A).add(note(ID.n1));
 
     jest.mocked(isOnline).mockReturnValue(false);
     expect(await services.syncOutbox()).toBe('offline');
 
     jest.mocked(isOnline).mockReturnValue(true);
-    jest.mocked(getIdToken).mockReturnValue(null);
+    session.current!.token = null;
     expect(await services.syncOutbox()).toBe('needsSignIn');
 
-    jest.mocked(getSignedInUser).mockReturnValue(null);
-    expect(services.currentOutbox()).toBeNull();
+    session.current = null;
     expect(await services.syncOutbox()).toBe('needsSignIn');
   });
 
-  test('a token the script refuses means sign in again, the token is cleared, and the entry is kept', async () => {
+  test('a failed send while online is failed; not set up is notConfigured', async () => {
+    const t = setup();
+    await t.services.outboxFor(A).add(note(ID.n1));
+    t.backend.failNextSend();
+    expect(await t.services.syncOutbox()).toBe('failed');
+
+    const unconfigured = setup({ url: '' });
+    await unconfigured.services.outboxFor(A).add(note(ID.n2));
+    expect(await unconfigured.services.syncOutbox()).toBe('notConfigured');
+  });
+
+  test(`an entry the script refuses for good is listed under "Couldn't save", and can be removed`, async () => {
     const { services } = setup();
-    await services.currentOutbox()!.add(note(ID.n1));
-    jest.mocked(getIdToken).mockReturnValue('x'.repeat(40));
-
-    expect(await services.syncOutbox()).toBe('needsSignIn');
-    expect(clearIdToken).toHaveBeenCalled();
-    expect(await services.waitingEntries()).toHaveLength(1);
-  });
-
-  test('a removed member gets notMember and keeps the entry', async () => {
-    const { services, backend } = setup();
-    await services.currentOutbox()!.add(note(ID.n1));
-    backend.setMember(false);
-
-    expect(await services.syncOutbox()).toBe('notMember');
-    expect(await services.waitingEntries()).toHaveLength(1);
-  });
-
-  test('a failed send while online is failed', async () => {
-    const { services, backend } = setup();
-    await services.currentOutbox()!.add(note(ID.n1));
-    backend.failNextSend();
-
-    expect(await services.syncOutbox()).toBe('failed');
-  });
-});
-
-describe('per account', () => {
-  test("a second account on the same phone never sends or sees the first account's entries", async () => {
-    const { services } = setup();
-    await services.currentOutbox()!.add(note(ID.fromA));
-
-    jest.mocked(getSignedInUser).mockReturnValue(userB);
-    expect(await services.waitingEntries()).toEqual([]);
-    expect(await services.syncOutbox()).toBe('done');
-
-    jest.mocked(getSignedInUser).mockReturnValue(userA);
-    expect((await services.waitingEntries()).map((e) => e.id)).toEqual([ID.fromA]);
-  });
-
-  test('the saved feed is kept per account', async () => {
-    const { services } = setup();
-    const { page } = await services.fetchFeed();
-    expect(page.items.length).toBeGreaterThan(0);
-
-    expect((await services.loadSavedFeed()).map((i) => i.id)).toEqual(page.items.map((i) => i.id));
-    jest.mocked(getSignedInUser).mockReturnValue(userB);
-    expect(await services.loadSavedFeed()).toEqual([]);
-  });
-});
-
-describe('readHistory', () => {
-  test('gives null, with no error, when it cannot read: offline, no token, or refused', async () => {
-    const { services } = setup();
-
-    jest.mocked(isOnline).mockReturnValue(false);
-    expect(await services.readHistory()).toBeNull();
-
-    jest.mocked(isOnline).mockReturnValue(true);
-    jest.mocked(getIdToken).mockReturnValue(null);
-    expect(await services.readHistory()).toBeNull();
-
-    jest.mocked(getIdToken).mockReturnValue('x'.repeat(40));
-    expect(await services.readHistory()).toBeNull();
-  });
-});
-
-describe('account switches while a request is in flight', () => {
-  test('a feed answer for account A is dropped if B signed in meanwhile, and nothing is saved for either', async () => {
-    const { services, during } = setup();
-    during.next = () => jest.mocked(getSignedInUser).mockReturnValue(userB);
-
-    await expect(services.fetchFeed()).rejects.toBeInstanceOf(AccountChangedError);
-    expect(await services.loadSavedFeed()).toEqual([]);
-    jest.mocked(getSignedInUser).mockReturnValue(userA);
-    expect(await services.loadSavedFeed()).toEqual([]);
-  });
-
-  test('a History answer for account A is dropped if B signed in meanwhile', async () => {
-    const { services, during } = setup();
-    during.next = () => jest.mocked(getSignedInUser).mockReturnValue(userB);
-
-    await expect(services.fetchHistory()).rejects.toBeInstanceOf(AccountChangedError);
-    during.next = () => jest.mocked(getSignedInUser).mockReturnValue(userA);
-    expect(await services.readHistory()).toBeNull();
-  });
-
-  test('answers say which account they are for', async () => {
-    const { services } = setup();
-
-    expect((await services.fetchFeed()).sub).toBe('user-a');
-    expect((await services.fetchHistory()).sub).toBe('user-a');
-  });
-});
-
-describe('not a member', () => {
-  test("clears that account's saved feed and remembers the answer until a member answer", async () => {
-    const { services, backend } = setup();
-    await services.fetchFeed();
-    expect((await services.loadSavedFeed()).length).toBeGreaterThan(0);
-    backend.setMember(false);
-
-    const error = await services.fetchFeed().catch((e) => e);
-    expect(await services.handleError(error)).toBe('notMember');
-
-    expect(await services.loadSavedFeed()).toEqual([]);
-    expect(await services.isMarkedNotMember()).toBe(true);
-    backend.setMember(true);
-    await services.confirmMember();
-    expect(await services.isMarkedNotMember()).toBe(false);
-  });
-});
-
-describe('not configured', () => {
-  test('no web app URL, or the backend not set up, is notConfigured, not "could not sync"', async () => {
-    const { services } = setup({ url: '' });
-    await services.currentOutbox()!.add(note(ID.n1));
-
-    expect(await services.syncOutbox()).toBe('notConfigured');
-    expect(await services.handleError(new ApiError('not_configured'))).toBe('notConfigured');
-  });
-});
-
-describe("couldn't save", () => {
-  test('an entry the script refuses for good is listed, and can be removed', async () => {
-    const { services } = setup();
-    // The script refuses a note over the server limit.
-    await services.currentOutbox()!.add({ ...note(ID.n1), raw_text: 'x'.repeat(5001) });
+    await services.outboxFor(A).add({ ...note(ID.n1), raw_text: 'x'.repeat(5001) });
 
     expect(await services.syncOutbox()).toBe('done');
     expect((await services.failedEntries()).map((e) => e.id)).toEqual([ID.n1]);
     await services.removeFailed(ID.n1);
     expect(await services.failedEntries()).toEqual([]);
+  });
+});
+
+describe('account switches (one session check for every request)', () => {
+  test('a switch while the queue is being read sends nothing', async () => {
+    const t = setup();
+    await t.services.outboxFor(A).add(note(ID.n1));
+    t.during.read = () => session.signIn(B, TOKEN_B);
+
+    expect(await t.services.syncOutbox()).toBe('stale');
+    expect(t.requests).toEqual([]);
+    expect(await t.services.outboxFor(A).list()).toHaveLength(1);
+    expect(await t.services.outboxFor(B).list()).toEqual([]);
+  });
+
+  test('a switch during the first save stops the drain, keeps the entry in its own queue, and a later retry is safe', async () => {
+    const t = setup();
+    await t.services.outboxFor(A).add(note(ID.n1));
+    await t.services.outboxFor(A).add(note(ID.n2));
+    t.during.request = () => session.signIn(B, TOKEN_B);
+
+    expect(await t.services.syncOutbox()).toBe('stale');
+    expect(t.requests.map((r) => r.idToken)).toEqual([TOKEN_A]);
+    expect((await t.services.outboxFor(A).list()).map((e) => e.id)).toEqual([ID.n1, ID.n2]);
+
+    session.signIn(A, TOKEN_A);
+    expect(await t.services.syncOutbox()).toBe('done');
+    expect(await t.services.outboxFor(A).list()).toEqual([]);
+  });
+
+  test('a History answer is dropped after a switch following the pending-entries read', async () => {
+    const t = setup();
+    t.during.read = () => session.signIn(B, TOKEN_B);
+
+    await expect(t.services.loadHistory()).rejects.toBeInstanceOf(AccountChangedError);
+    expect(t.requests).toEqual([]);
+  });
+
+  test('a feed answer is dropped after a switch during the request, and nothing is saved for either account', async () => {
+    const t = setup();
+    t.during.request = () => session.signIn(B, TOKEN_B);
+
+    await expect(t.services.loadFeed()).rejects.toBeInstanceOf(AccountChangedError);
+    expect(await t.services.savedFeedFor(A)).toEqual([]);
+    expect(await t.services.savedFeedFor(B)).toEqual([]);
+  });
+
+  test('A → B → A during a request is still a change: the answer is dropped', async () => {
+    const t = setup();
+    t.during.request = () => {
+      session.signIn(B, TOKEN_B);
+      session.signIn(A, TOKEN_A);
+    };
+
+    await expect(t.services.loadFeed()).rejects.toBeInstanceOf(AccountChangedError);
+    await expect(t.services.loadHistory()).resolves.toMatchObject({ result: 'done' });
+  });
+});
+
+describe('errors apply to the account that made the request', () => {
+  test('a late not_member for A after switching to B marks only A, and leaves B alone', async () => {
+    const t = setup();
+    await t.services.loadFeed();
+    t.backend.setMember(false);
+    t.during.request = () => session.signIn(B, TOKEN_B);
+
+    await expect(t.services.loadFeed()).rejects.toBeInstanceOf(AccountChangedError);
+
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+    expect(await t.services.savedFeedFor(A)).toEqual([]);
+    expect(await t.services.isMarkedNotMember(B)).toBe(false);
+    expect(session.invalidations).toBe(0);
+  });
+
+  test("a late refused token for A after switching to B does not clear B's token", async () => {
+    const t = setup();
+    session.signIn(A, 'x'.repeat(40));
+    await t.services.outboxFor(A).add(note(ID.n1));
+    t.during.request = () => session.signIn(B, TOKEN_B);
+
+    await t.services.syncOutbox();
+
+    expect(session.cleared).toEqual(['x'.repeat(40)]);
+    expect(session.current!.token).toBe(TOKEN_B);
+  });
+});
+
+describe('a denial is handled in one place', () => {
+  test('a removed member opening Log with an empty queue gets the message: marked, data cleared, session invalidated', async () => {
+    const t = setup();
+    await t.services.loadFeed();
+    t.backend.setMember(false);
+
+    expect(await t.services.syncOutbox()).toBe('done');
+    const lastTime = await t.services.loadHistory();
+
+    expect(lastTime.result).toBe('notMember');
+    expect(lastTime.rows).toBeNull();
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+    expect(await t.services.savedFeedFor(A)).toEqual([]);
+    expect(session.invalidations).toBe(1);
+  });
+
+  test('once marked, reads answer notMember without asking the script', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+    const before = t.requests.length;
+
+    expect((await t.services.loadHistory()).result).toBe('notMember');
+    expect((await t.services.loadFeed()).result).toBe('notMember');
+    expect(t.requests.length).toBe(before);
+  });
+
+  test('a member again: the quiet re-check clears the mark (marked → added → opens at Log)', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+
+    t.backend.setMember(true);
+
+    expect(await t.services.recheckMembership()).toBe(true);
+    expect(await t.services.isMarkedNotMember(A)).toBe(false);
+  });
+
+  test('the re-check stays marked while still not a member', async () => {
+    const t = setup();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+
+    expect(await t.services.recheckMembership()).toBe(false);
+    expect(await t.services.isMarkedNotMember(A)).toBe(true);
+  });
+});
+
+describe('reads', () => {
+  test('History and last time share the last good rows for the account; offline uses them', async () => {
+    const t = setup();
+    await t.services.outboxFor(A).add(note(ID.n1));
+    await t.services.syncOutbox();
+
+    const online = await t.services.loadHistory();
+    jest.mocked(isOnline).mockReturnValue(false);
+    const offline = await t.services.loadHistory();
+
+    expect(online.rows!.workouts.map((w) => w.id)).toEqual([ID.n1]);
+    expect(offline).toMatchObject({ result: 'offline', rows: online.rows });
+  });
+
+  test('the feed is saved per account and shown offline', async () => {
+    const t = setup();
+    const online = await t.services.loadFeed();
+    jest.mocked(isOnline).mockReturnValue(false);
+    const offline = await t.services.loadFeed();
+
+    expect(online.items.length).toBeGreaterThan(0);
+    expect(offline).toMatchObject({ result: 'offline', items: online.items });
+    expect(await t.services.savedFeedFor(B)).toEqual([]);
   });
 });

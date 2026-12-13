@@ -135,7 +135,8 @@ test('a drain stops as soon as the signed-in account changes; the rest stay in i
 
   expect(api.saved).toEqual(['id-1']);
   expect(api.tokens).toEqual(['token-of-a']);
-  expect((await outbox.list()).map((e) => e.id)).toEqual(['id-2', 'id-3']);
+  // Not even the sent entry is removed after the change; sending it again later is safe (the script skips it).
+  expect((await outbox.list()).map((e) => e.id)).toEqual(['id-1', 'id-2', 'id-3']);
 });
 
 test('sends an entry added during a send, and two sends at once save each entry once', async () => {

@@ -40,19 +40,23 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
   const remove = (id: string) => oneAtATime(async () => write((await read()).filter((e) => e.id !== id)));
 
   async function sendAll(session: SendSession) {
+    // The session is checked after every await: if another account signed in (or this one signed in again),
+    // the drain stops, and nothing more is sent or removed. The script skips an id it already has, so an
+    // entry sent but not yet removed is safe to send again later.
     let entries = await oneAtATime(() => read());
     // Loop again for entries added while sending. Stops at a failure that may pass later; the rest stay.
     while (entries.length > 0) {
       for (const entry of entries) {
-        // Another account signed in: stop; this account's entries wait for it.
         if (!session.isCurrent()) return;
         try {
           await api.save(entry, session.idToken);
         } catch (error) {
           if (!isPermanentRejection(error)) throw error;
+          if (!session.isCurrent()) return;
           // Refused for good: out of the queue, so later entries are not blocked, and kept for the user.
           await oneAtATime(async () => write([...(await read(failedKey)), entry], failedKey));
         }
+        if (!session.isCurrent()) return;
         await remove(entry.id);
       }
       entries = await oneAtATime(() => read());

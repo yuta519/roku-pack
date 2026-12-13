@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { History } from '../../api-client';
-import { getIdToken, getSignedInUser, renewSignIn } from '../../auth';
+import { getIdToken, getSession, getSignedInUser, renewSignIn } from '../../auth';
 import { copyText } from '../../clipboard';
 import { isOnline, onOnline } from '../../connectivity';
 import { DemoPanel } from '../../demo/DemoPanel';
@@ -16,11 +16,12 @@ import { noteLengthError, type NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
 import { VoiceInput } from '../../log/VoiceInput';
 import { WorkoutForm } from '../../log/WorkoutForm';
-import { services, type SyncResult } from '../../services';
+import { AccountChangedError, services, type SyncResult } from '../../services';
 import { isSpeechAvailable, type SpeechLanguage } from '../../speech';
 import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyncProblem } from '../../ui/SyncProblem';
+import { useSessionChange } from '../../ui/use-session';
 
 const MODES: { value: LogMode; label: string }[] = [
   { value: 'voice', label: '🎙️ Voice' },
@@ -37,8 +38,8 @@ export default function LogScreen() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<Entry[]>([]);
   // The sheet's rows for last time's numbers, kept in memory between reads.
-  // The account's own rows for last time's numbers, kept in memory between reads, for that account only.
-  const [history, setHistory] = useState<{ sub: string; rows: History } | null>(null);
+  // The account's own rows for last time's numbers (cleared when the session changes).
+  const [history, setHistory] = useState<History | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Entries the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<Entry[]>([]);
@@ -46,19 +47,30 @@ export default function LogScreen() {
   // A ref, not state, so a second tap in the same moment is already blocked.
   const saving = useRef(false);
 
-  // A failed read keeps the last good rows.
+  // Rows for last time. A failed read keeps the last good rows; a denial shows the message.
   const refreshHistory = useCallback(async () => {
-    const read = await services.readHistory();
-    if (read) setHistory(read);
+    const generation = getSession()?.generation;
+    try {
+      const loaded = await services.loadHistory();
+      if (getSession()?.generation !== generation) return;
+      setHistory(loaded.rows);
+      if (loaded.result === 'notMember') setResult('notMember');
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) throw error;
+    }
   }, []);
 
   // Returns the result, so opening Log can still read when the sync did not succeed.
-  const sync = useCallback(async () => {
+  const sync = useCallback(async (): Promise<SyncResult> => {
+    const generation = getSession()?.generation;
     const synced = await services.syncOutbox();
+    // A sync for a session that has changed is ignored.
+    if (synced === 'stale' || getSession()?.generation !== generation) return 'stale';
     setResult(synced);
-    setWaiting(await services.waitingEntries());
-    setFailed(await services.failedEntries());
-    // Not on the friends list: forget their rows for last time.
+    const [nowWaiting, nowFailed] = [await services.waitingEntries(), await services.failedEntries()];
+    if (getSession()?.generation !== generation) return 'stale';
+    setWaiting(nowWaiting);
+    setFailed(nowFailed);
     if (synced === 'notMember') setHistory(null);
     // Fresh rows after each successful sync.
     if (synced === 'done') await refreshHistory();
@@ -66,28 +78,43 @@ export default function LogScreen() {
   }, [refreshHistory]);
 
   const lastTime = useMemo(() => {
-    const rows = history && history.sub === getSignedInUser()?.sub ? history.rows : { workouts: [], sets: [] };
+    const rows = history ?? { workouts: [], sets: [] };
     return findLastTime(rows.workouts, rows.sets, waiting);
   }, [history, waiting]);
 
-  useEffect(() => {
-    loadLogPreferences().then(setPreferences);
+  // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
+  const open = useCallback(async () => {
     if (!getSignedInUser()) {
       router.replace('/');
       return;
     }
-    // The last answer was "not a member": Sign in shows the message and another-account choice.
-    services.isMarkedNotMember().then((notMember) => {
-      if (notMember) router.replace('/');
-      else syncThenReadSheet(sync, refreshHistory);
-    });
+    if (await services.isMarkedNotMember()) {
+      router.replace('/');
+      return;
+    }
+    await syncThenReadSheet(sync, refreshHistory);
+  }, [sync, refreshHistory]);
+
+  useEffect(() => {
+    loadLogPreferences().then(setPreferences);
+    open();
     const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
     const stopOnline = onOnline(sync);
     return () => {
       appState.remove();
       stopOnline();
     };
-  }, [sync, refreshHistory]);
+  }, [open, sync]);
+
+  // Another account, a sign-out or a denial: clear this account's views at once, then open again.
+  useSessionChange(() => {
+    setHistory(null);
+    setWaiting([]);
+    setFailed([]);
+    setResult('done');
+    setSaveMessage(null);
+    open();
+  });
 
   // Called straight from a Save tap. Resolves true once the note is stored on the phone.
   function saveNote(note: NoteToSave): Promise<boolean> {
@@ -97,8 +124,10 @@ export default function LogScreen() {
       setSaveMessage(tooLong);
       return Promise.resolve(false);
     }
-    const outbox = services.currentOutbox();
-    if (!outbox) return Promise.resolve(false);
+    // The entry belongs to the account signed in at the tap.
+    const session = getSession();
+    if (!session) return Promise.resolve(false);
+    const outbox = services.outboxFor(session.sub);
     saving.current = true;
     // An expired sign-in is renewed quietly if Google allows; otherwise the sync shows "Sign in again".
     // Offline, the entry just waits.
@@ -112,6 +141,7 @@ export default function LogScreen() {
       } finally {
         saving.current = false;
       }
+      if (getSession()?.generation !== session.generation) return true;
       setSaveMessage('Saved');
       setWaiting(await services.waitingEntries());
       tokenReady.then(sync);
