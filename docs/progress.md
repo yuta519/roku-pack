@@ -120,3 +120,9 @@
 - Round-2 fixes: `4bae662` backend (`user_sub` ownership), `7dd1c45` app (session generation, central denial, clearable mark), `65a27d8` docs. Jest 304/304 (78 backend). Round 3 review sent.
 - Round 3: the Claude reviewer found no Blocking or Important points. Codex found 1 Blocking (an unsaved draft survived an account switch, so a Save posted it under the other account) and 2 Important (denial ordering; the membership recheck's final guard). Fixed in `ddc5a2b` together with 2 Nits, without a 4th round. I checked the diff: drafts are keyed by the session's `sub` via `draft-owner`. `tsc` clean, Jest 313/313.
 - v2.0 code is complete. Not run against real Google or Apps Script yet. Next: Yuta's setup (README "Backend setup"), then push.
+
+## 2026-12-13 — Pushed v1.2 + v2.0; Pages deploy failing
+- Yuta approved the push. Scanned for secrets first (none), then pushed `2f72290`. Build passes; `deploy-pages` fails with "Deployment failed, try again later." after creating the deployment (two runs).
+- Rolled the Pages actions back to the last working versions (`aa6715b`: upload-pages-artifact v3.0.1, deploy-pages v4.0.5). It fails the same way, so the new action versions are not the cause.
+- The export's file list matches the last good deploy (`ed0963f`) except two new JS chunks. GitHub status shows Pages operational. The live site still serves `ed0963f`. Most likely a GitHub-side or repo Pages setting issue; next: Yuta checks Settings > Pages and re-runs later.
+- Re-run of `aa6715b` succeeded after a long `syncing_files` phase. The live site now serves v2.0 (new entry bundle), confirming a temporary GitHub Pages problem. Pages actions are still rolled back to v3/v4; retry v5 later.
