@@ -417,6 +417,17 @@ A card is `id`, `date`, `started_at`, `finished_at`, `sets` (`exercise_id`, `exe
 - **"This workout" items.** One item per Save: a voice note, or the sets of one form Save. Removing an item removes all of it. Positions are given at Finish, in the order the sets were added.
 - **A workout open more than 12 hours.** "Finish" there ends it at the time of its last item (so it stays within 12 h); "Discard" drops it.
 - **Feed order.** Newest Start first.
+
+### After the review (fix round v3.0)
+
+- **Finish is safe across a crash.** Finish first marks the open Workout "finishing" with exactly what it sends, then queues it, then removes it. An open Workout found marked, or whose id is already queued or refused, is treated as finished (queued if needed; the script skips one already sent) and is never edited again.
+- **Unsaved input at Finish.** If Voice lines or a Form card hold input not yet added, Finish asks "Add the unsaved items to this workout first?": Add and finish / Finish without them / Cancel.
+- **"+ Add exercise" asks first.** It shows as a button only when nothing matches the search, otherwise as a small "Not listed?" link, and confirms "Add 'X' to Legs for everyone?", offering "Did you mean …?" for a close name (a start of it, or one or two letters off).
+- **user_id must be unique.** A non-blank `user_id` must be a canonical id on one row only; any other row never lets anyone in and shows nothing in the feed, and `setup` lists them.
+- **Exercise ids.** A known exercise id sent with another category or name is a `conflict`; the same name under a new id still reuses the existing exercise.
+- **Full sheets grow.** Before an append, under the lock, a tab whose grid is full gets more rows.
+- **Every send checks the session**, just before each call and before each outbox write.
+- Log says "1 workout and 1 exercise waiting to sync"; the account menu closes on a tap outside it.
 - **Button wording.** Voice and Form say **Add to workout** (not Save), since nothing is posted until Finish.
 - **Avatars on cards.** The feed never carries pictures; cards show the initial avatar, except the user's own cards, which use their own Google picture.
 - **Switch account vs Sign out.** Both forget the signed-in account on this phone and stop Google signing it in again by itself, then open Sign in; Switch account says "Pick the account to use". Unsent Workouts and an open Workout stay on the phone for that account. (In demo mode, Switch account signs in the other demo account.)

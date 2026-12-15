@@ -299,3 +299,7 @@ Spec: "Version 3.0" in `docs/design.md`; architecture in `docs/architecture.md`.
 - [x] **Checks**: `tsc`, `npm test`, `npm run export:web`, headless demo in light and dark (Start → voice + form → Finish → Activity and History; add exercise offline; resume after reload; avatar menu), screenshots at `/tmp/roku-v3-*.png`.
 
 Done 2026-12-15. Checked: `tsc` clean, Jest 345/345 (backend rules both directions, shared category and limit lists), export passes; `npm run web:demo` on loopback in a separate headless browser, light and dark: Start → voice note + form sets → Finish → Activity and History; + Add exercise offline, sent before the Workout; resume after reload; "Finish or discard?" after 12 h; account menu and Sign out. Screenshots at `/tmp/roku-v3-*.png`. Not yet done by the owner: the new Apps Script deployment (README, "Backend setup").
+
+## Fix round v3.0 (2026-12-15)
+
+Done. Backend: unique canonical `user_id`s (fail closed, `setup` lists problems), exercise id conflicts, full grids grow before appends. App: Finish marks before queueing and recovers on reopen; Finish asks about unsaved drafts; "+ Add exercise" confirms and suggests close names; the outbox re-checks the session before every call and write; waiting count by kind; account menu backdrop. README: moving and pausing a friend.
