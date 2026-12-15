@@ -583,3 +583,67 @@ describe('the exercise catalog', () => {
     expect(await t.restart().loadExercises()).toMatchObject({ result: 'notMember', exercises: [] });
   });
 });
+
+describe('Finish survives a crash between its writes', () => {
+  const workoutKey = `roku-pack.workout.${A}`;
+  const outboxKey = `roku-pack.outbox.${A}`;
+
+  // Finishes a Workout with one voice note, crashing at the nth write to `key`.
+  async function finishAndCrash(t: ReturnType<typeof setup>, key: string, nth: number) {
+    await t.services.startWorkout();
+    await t.services.addVoiceNote('note');
+    let writes = 0;
+    t.during.onWrite = (written) => {
+      if (written === key && ++writes === nth) {
+        t.during.onWrite = null;
+        throw new Error('app closed');
+      }
+    };
+    await expect(t.services.finishWorkout()).rejects.toThrow('app closed');
+  }
+
+  test('closed after queueing, before the open Workout was removed: on reopen it is finished, and cannot be edited', async () => {
+    const t = setup();
+    jest.mocked(isOnline).mockReturnValue(false);
+    await finishAndCrash(t, workoutKey, 2);
+
+    const reopened = t.restart();
+    expect(await reopened.openWorkout()).toBeNull();
+    expect((await reopened.addVoiceNote('late')).ok).toBe(false);
+    expect((await reopened.outboxFor(A).list()).map((i) => i.kind)).toEqual(['workout']);
+    const next = await reopened.startWorkout();
+    expect(next!.id).not.toBe((await reopened.outboxFor(A).list())[0].id);
+  });
+
+  test('closed before it was queued: on reopen it is queued once, as it was at Finish', async () => {
+    const t = setup();
+    jest.mocked(isOnline).mockReturnValue(false);
+    await finishAndCrash(t, outboxKey, 1);
+
+    const reopened = t.restart();
+    expect(await reopened.openWorkout()).toBeNull();
+    const queued = await reopened.outboxFor(A).list();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].kind === 'workout' && queued[0].workout.voice_notes.map((n) => n.text)).toEqual(['note']);
+  });
+
+  test('closed before the removal, and the drain sent it before the reopen: still one Workout, nothing to edit', async () => {
+    const t = setup();
+    await finishAndCrash(t, workoutKey, 2);
+    expect(await t.services.syncOutbox()).toBe('done');
+
+    const reopened = t.restart();
+    expect(await reopened.openWorkout()).toBeNull();
+    await reopened.syncOutbox();
+    expect((await reopened.loadHistory()).rows!.workouts).toHaveLength(1);
+    expect(await reopened.outboxFor(A).list()).toEqual([]);
+  });
+
+  test('an open Workout whose id is already queued is treated as finished', async () => {
+    const t = setup();
+    const open = await t.services.startWorkout();
+    await t.services.outboxFor(A).add(note(open!.id));
+
+    expect(await t.restart().openWorkout()).toBeNull();
+  });
+});

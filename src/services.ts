@@ -10,6 +10,7 @@ import {
   type Exercise,
   type FeedItem,
   type History,
+  type Workout,
   type WorkoutCard,
 } from './api-client';
 import { clearIdTokenIf, getIdToken, getSession, invalidateSession } from './auth';
@@ -67,6 +68,9 @@ function capture(): RequestContext | null {
   };
 }
 
+// How the open Workout is stored: `finishing` once Finish has begun, with what it sends.
+type StoredWorkout = OpenWorkout & { finishing?: { workout: Workout; exercises: Record<string, { name: string; category: string }> } };
+
 const waitingExercises = (items: OutboxItem[]) => items.flatMap((i) => (i.kind === 'exercise' ? [i.exercise] : []));
 
 const defaultStorage = (): RemovableStorage => (DEMO_MODE ? withKeyPrefix(AsyncStorage, DEMO_KEY_PREFIX) : AsyncStorage);
@@ -110,12 +114,26 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   const savedFeedFor = (sub: string) => readJson<FeedItem[]>(feedKey(sub), []);
   const savedExercisesFor = (sub: string) => readJson<Exercise[]>(exercisesKey(sub), []);
 
+  // The open Workout of an account; run inside oneAtATimeFor(sub). Finish first marks it "finishing" with what
+  // it sends, then queues it, then removes it. A Workout found marked, or whose id is already queued or refused,
+  // is finished: it is queued if it is not yet (a sent one is skipped by the script) and removed, never edited.
+  async function readOpen(sub: string): Promise<OpenWorkout | null> {
+    const stored = await readJson<StoredWorkout | null>(workoutKey(sub), null);
+    if (!stored) return null;
+    const outbox = outboxFor(sub);
+    const known = [...(await outbox.list()), ...(await outbox.listFailed())].some((i) => i.id === stored.id);
+    if (!stored.finishing && !known) return stored;
+    if (stored.finishing && !known) await outbox.add({ kind: 'workout', id: stored.id, ...stored.finishing });
+    await storage.removeItem(workoutKey(sub));
+    return null;
+  }
+
   // The open Workout of the account signed in now. Changes to it run one at a time for that account.
   async function changeWorkout<T extends { workout: OpenWorkout | null }>(change: (current: OpenWorkout | null) => T): Promise<T | null> {
     const ctx = capture();
     if (!ctx) return null;
     return oneAtATimeFor(ctx.sub, async () => {
-      const result = change(await readJson<OpenWorkout | null>(workoutKey(ctx.sub), null));
+      const result = change(await readOpen(ctx.sub));
       if (result.workout) await storage.setItem(workoutKey(ctx.sub), JSON.stringify(result.workout));
       else await storage.removeItem(workoutKey(ctx.sub));
       return result;
@@ -324,7 +342,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
     async openWorkout(): Promise<OpenWorkout | null> {
       const ctx = capture();
-      return ctx ? readJson<OpenWorkout | null>(workoutKey(ctx.sub), null) : null;
+      return ctx ? oneAtATimeFor(ctx.sub, () => readOpen(ctx.sub)) : null;
     },
 
     // Starts a Workout on the phone, or gives back the one already open.
@@ -351,15 +369,18 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       let outcome: { ok: true } | { ok: false; error: string } = { ok: false, error: 'Start a workout first.' };
       await oneAtATimeFor(ctx.sub, async () => {
-        const current = await readJson<OpenWorkout | null>(workoutKey(ctx.sub), null);
+        const current = await readOpen(ctx.sub);
         if (!current) return;
         const finished = finishWorkout(current, Date.now());
         if (!finished.ok) {
           outcome = finished;
           return;
         }
-        // Queued first, then closed: if the app stops in between, Finish again queues the same id once.
-        await outboxFor(ctx.sub).add({ kind: 'workout', id: finished.workout.id, workout: finished.workout, exercises: finished.exercises });
+        const sent = { workout: finished.workout, exercises: finished.exercises };
+        // Marked first, so a stop at any point after this ends it as finished (see readOpen).
+        const marked: StoredWorkout = { ...current, finishing: sent };
+        await storage.setItem(workoutKey(ctx.sub), JSON.stringify(marked));
+        await outboxFor(ctx.sub).add({ kind: 'workout', id: current.id, ...sent });
         await storage.removeItem(workoutKey(ctx.sub));
         outcome = { ok: true };
       });
