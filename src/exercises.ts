@@ -20,3 +20,36 @@ export function exercisesIn(catalog: Exercise[], category: Category, search: str
 
 // The loaded catalog with the exercises still waiting to be sent.
 export const mergeCatalog = (loaded: Exercise[], waiting: Exercise[]) => [...loaded, ...waiting.filter((w) => !loaded.some((e) => e.id === w.id))];
+
+// How "+ Add exercise" shows for a search: not at all (empty, or the name is listed), as the button when
+// nothing matches, or as a small link below the matches.
+export function addExerciseOffer(catalog: Exercise[], category: Category, search: string): 'none' | 'button' | 'link' {
+  if (!search.trim() || findSameName(catalog, category, search)) return 'none';
+  return exercisesIn(catalog, category, search).length === 0 ? 'button' : 'link';
+}
+
+// Letters to add, remove or change to turn a into b.
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+// "Did you mean …?": an exercise in the category whose name starts with the typed one (or the other way round),
+// or is one or two letters off. Needs at least 3 letters.
+export function closeMatch(catalog: Exercise[], category: Category, typed: string): Exercise | undefined {
+  const key = nameKey(typed);
+  if (key.length < 3) return undefined;
+  let best: { exercise: Exercise; distance: number } | undefined;
+  for (const exercise of catalog) {
+    if (exercise.category !== category) continue;
+    const other = nameKey(exercise.name);
+    const distance = other.startsWith(key) || key.startsWith(other) ? 0 : editDistance(key, other);
+    if (distance <= 2 && (!best || distance < best.distance)) best = { exercise, distance };
+  }
+  return best?.exercise;
+}

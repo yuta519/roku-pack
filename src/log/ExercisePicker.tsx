@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '../api-client';
 import { CATEGORIES, categoryName, type Category } from '../categories';
-import { exercisesIn, findSameName } from '../exercises';
+import { addExerciseOffer, closeMatch, exercisesIn } from '../exercises';
 import { WORKOUT_LIMITS } from '../limits';
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
@@ -25,12 +25,17 @@ export function ExercisePicker(props: {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // "Add 'X' to Legs for everyone?" is showing.
+  const [confirming, setConfirming] = useState(false);
 
   const matches = category ? exercisesIn(catalog, category, search) : [];
-  const canAdd = !!category && !!search.trim() && !findSameName(catalog, category, search);
+  const offer = category ? addExerciseOffer(catalog, category, search) : 'none';
+  const close = category && confirming ? closeMatch(catalog, category, search) : undefined;
+  const typed = search.trim().replace(/\s+/g, ' ');
 
   async function add() {
     if (!category || adding) return;
+    setConfirming(false);
     setAdding(true);
     try {
       const result = await onAdd(category, search);
@@ -72,6 +77,7 @@ export function ExercisePicker(props: {
             onChangeText={(text) => {
               setSearch(text);
               setError(null);
+              setConfirming(false);
             }}
           />
           {matches.map((exercise) => (
@@ -80,10 +86,35 @@ export function ExercisePicker(props: {
             </Pressable>
           ))}
           {matches.length === 0 && !search.trim() && <Text style={styles.note}>No {categoryName(category).toLowerCase()} exercises yet. Type a name to add one.</Text>}
-          {canAdd && (
-            <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.softButton} onPress={add}>
-              <Text style={styles.softButtonText}>+ Add exercise “{search.trim()}”</Text>
+          {offer === 'button' && !confirming && (
+            <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.softButton} onPress={() => setConfirming(true)}>
+              <Text style={styles.softButtonText}>+ Add exercise “{typed}”</Text>
             </Pressable>
+          )}
+          {offer === 'link' && !confirming && (
+            <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.textLinkButton} onPress={() => setConfirming(true)}>
+              <Text style={styles.textLink}>Not listed? Add “{typed}”</Text>
+            </Pressable>
+          )}
+          {offer !== 'none' && confirming && (
+            <View style={styles.modeContent}>
+              <Text style={styles.entryText}>
+                Add “{typed}” to {categoryName(category)} for everyone?
+              </Text>
+              {close && (
+                <Pressable accessibilityRole="button" style={styles.textLinkButton} onPress={() => onPick(close)}>
+                  <Text style={styles.textLink}>Did you mean {close.name}?</Text>
+                </Pressable>
+              )}
+              <View style={styles.buttonRow}>
+                <Pressable accessibilityRole="button" disabled={disabled || adding} style={[styles.softButton, styles.buttonInRow]} onPress={add}>
+                  <Text style={styles.softButtonText}>Add</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
+                  <Text style={styles.softButtonText}>Cancel</Text>
+                </Pressable>
+              </View>
+            </View>
           )}
           {error && <Text style={styles.warning}>{error}</Text>}
         </>

@@ -4,7 +4,7 @@ import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '../../api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '../../auth';
-import { cardFromQueued, formatMinutes, workoutText } from '../../cards';
+import { cardFromQueued, formatMinutes, waitingText, workoutText } from '../../cards';
 import { categoryName, type Category } from '../../categories';
 import { copyText } from '../../clipboard';
 import { isOnline, onOnline } from '../../connectivity';
@@ -15,8 +15,9 @@ import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
 import { createDraftOwner } from '../../log/draft-owner';
+import { finishPlan, type FinishChoice } from '../../log/finish-drafts';
 import { syncThenReadSheet } from '../../log/open-log';
-import type { NoteToSave } from '../../log/save-note';
+import type { DraftHandle, NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
 import { ThisWorkout } from '../../log/ThisWorkout';
 import { VoiceInput } from '../../log/VoiceInput';
@@ -64,6 +65,10 @@ export default function LogScreen() {
   // or after a denial, so A's text can never be added for B. A token renewal keeps them.
   const draftOwner = useRef(createDraftOwner(getSession()?.sub ?? null));
   const [draftKey, setDraftKey] = useState(() => draftOwner.current.key());
+  // The Voice and Form editors, so Finish can ask about anything typed but not added.
+  const voiceDraft = useRef<DraftHandle | null>(null);
+  const formDraft = useRef<DraftHandle | null>(null);
+  const [askDrafts, setAskDrafts] = useState(false);
   const draftsDenied = useCallback(() => {
     draftOwner.current.denied();
     setDraftKey(draftOwner.current.key());
@@ -166,6 +171,7 @@ export default function LogScreen() {
     setFailed([]);
     setResult('done');
     setMessage(null);
+    setAskDrafts(false);
     open();
   });
 
@@ -231,6 +237,17 @@ export default function LogScreen() {
       busy.current = false;
       setBusyShown(false);
     }
+  }
+
+  // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
+  async function requestFinish(choice?: FinishChoice) {
+    const plan = finishPlan({ voice: !!voiceDraft.current?.hasDraft(), form: !!formDraft.current?.hasDraft() }, choice);
+    setAskDrafts(plan.ask);
+    for (const kind of plan.add) {
+      // A draft that cannot be added (e.g. a bad number) stops here; its message shows.
+      if (!(await (kind === 'voice' ? voiceDraft : formDraft).current?.submit())) return;
+    }
+    if (plan.finish) await finish();
   }
 
   async function discard() {
@@ -299,7 +316,13 @@ export default function LogScreen() {
             <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
-              <VoiceInput language={preferences.language} visible={preferences.mode === 'voice'} onSave={addVoice} onEdit={clearMessage} />
+              <VoiceInput
+                language={preferences.language}
+                visible={preferences.mode === 'voice'}
+                onSave={addVoice}
+                onEdit={clearMessage}
+                handle={voiceDraft}
+              />
             </View>
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm
@@ -309,14 +332,31 @@ export default function LogScreen() {
                 onSave={addSets}
                 onAddExercise={addExercise}
                 onEdit={clearMessage}
+                handle={formDraft}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}
-            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={finish} onDiscard={discard} />
+            {askDrafts && (
+              <View style={styles.card}>
+                <Text style={styles.entryText}>Add the unsaved items to this workout first?</Text>
+                <Pressable accessibilityRole="button" style={styles.button} onPress={() => requestFinish('add')}>
+                  <Text style={styles.buttonText}>Add and finish</Text>
+                </Pressable>
+                <View style={styles.buttonRow}>
+                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('without')}>
+                    <Text style={styles.softButtonText}>Finish without them</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('cancel')}>
+                    <Text style={styles.softButtonText}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={() => requestFinish()} onDiscard={discard} />
           </>
         )}
         {(!workout || stale) && message && <Text style={styles.status}>{message}</Text>}
-        {waiting.length > 0 && <Text style={styles.status}>{waiting.length} waiting to sync</Text>}
+        {waitingText(waiting) && <Text style={styles.status}>{waitingText(waiting)}</Text>}
         <SyncProblem result={result} onSignedIn={sync} />
         {failed.length > 0 && (
           <View style={styles.card}>

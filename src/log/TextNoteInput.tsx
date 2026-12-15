@@ -1,22 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
-import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
+import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
-export function TextNoteInput({ onSave, onEdit }: { onSave: SaveNote; onEdit(): void }) {
+export function TextNoteInput({ onSave, onEdit, handle }: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null> }) {
   const styles = useStyles();
   const theme = useTheme();
   const [text, setText] = useState('');
 
-  async function save() {
-    // trim() only to skip a blank note; raw_text keeps exactly what was typed.
-    if (!text.trim()) return;
+  async function save(): Promise<boolean> {
+    // trim() only to skip a blank note; the note keeps exactly what was typed.
+    if (!text.trim()) return true;
     // Keep anything typed while saving.
-    if (await onSave({ rawText: text })) setText((current) => (current === text ? '' : current));
+    const saved = await onSave({ rawText: text });
+    if (saved) setText((current) => (current === text ? '' : current));
+    return saved;
   }
+
+  if (handle) handle.current = { hasDraft: () => !!text.trim(), submit: save };
+  useEffect(() => () => {
+    if (handle) handle.current = null;
+  }, [handle]);
 
   return (
     <>

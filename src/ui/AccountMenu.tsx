@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { demoSignIn, forgetSignedInUser, getSignedInUser } from '../auth';
 import { DEMO_OTHER_USER, DEMO_USER } from '../demo/demo-identity';
@@ -15,6 +16,7 @@ export function AccountMenu() {
   const styles = useStyles();
   const [user, setUser] = useState(getSignedInUser);
   const [open, setOpen] = useState(false);
+  const insets = useSafeAreaInsets();
   useSessionChange(() => {
     setUser(getSignedInUser());
     setOpen(false);
@@ -37,8 +39,10 @@ export function AccountMenu() {
       <Pressable accessibilityRole="button" accessibilityLabel="Account" style={styles.headerButton} onPress={() => setOpen((o) => !o)}>
         <Avatar name={user.name || user.email} picture={user.picture} size={36} />
       </Pressable>
-      {open && (
-        <View style={styles.menu}>
+      {/* Over the whole screen, so a tap outside the menu closes it. */}
+      <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>
+        <Pressable accessibilityLabel="Close the account menu" style={styles.backdrop} onPress={() => setOpen(false)} />
+        <View style={[styles.menu, { top: insets.top + 56, right: 16 }]}>
           <Text style={styles.menuName}>{user.name}</Text>
           <Text style={styles.menuEmail}>{user.email}</Text>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={() => leave('switch')}>
@@ -48,7 +52,7 @@ export function AccountMenu() {
             <Text style={styles.menuButtonText}>Sign out</Text>
           </Pressable>
         </View>
-      )}
+      </Modal>
     </View>
   );
 }

@@ -81,3 +81,13 @@ export function cardFromQueued(item: Extract<OutboxItem, { kind: 'workout' }>): 
     sets: workout.sets.map((s) => ({ ...s, exercise: exercises[s.exercise_id]?.name ?? 'Exercise', category: exercises[s.exercise_id]?.category ?? 'other' })),
   };
 }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// "1 workout and 2 exercises waiting to sync", or null when nothing waits.
+export function waitingText(items: { kind: 'workout' | 'exercise' }[]): string | null {
+  const workouts = items.filter((i) => i.kind === 'workout').length;
+  const exercises = items.length - workouts;
+  const parts = [workouts && count(workouts, 'workout'), exercises && count(exercises, 'exercise')].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} waiting to sync` : null;
+}

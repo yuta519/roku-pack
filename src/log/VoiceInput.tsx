@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '../speech';
@@ -6,12 +6,18 @@ import { useStyles } from '../styles';
 import { useTheme } from '../theme';
 import { attachHoldPress } from './hold-press';
 import { createMicHold } from './mic-hold';
-import { MAX_NOTE_LENGTH, type SaveNote } from './save-note';
+import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 import { TextNoteInput } from './TextNoteInput';
 import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voice-lines';
 
-export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; onSave: SaveNote; onEdit(): void }) {
-  const { language, visible, onSave, onEdit } = props;
+export function VoiceInput(props: {
+  language: SpeechLanguage;
+  visible: boolean;
+  onSave: SaveNote;
+  onEdit(): void;
+  handle?: MutableRefObject<DraftHandle | null>;
+}) {
+  const { language, visible, onSave, onEdit, handle } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [lines, setLines] = useState<VoiceLine[]>([]);
@@ -41,12 +47,15 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
 
   // Drop the hold when the language changes, Form is shown, or the screen closes.
   useEffect(() => () => mic.current!.cancel(), [language, visible]);
+  useEffect(() => () => {
+    if (handle) handle.current = null;
+  }, [handle]);
 
   if (!isSpeechAvailable()) {
     return (
       <>
         <Text style={styles.note}>Voice input isn't available here.</Text>
-        <TextNoteInput onSave={onSave} onEdit={onEdit} />
+        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} />
       </>
     );
   }
@@ -56,14 +65,18 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
     onEdit();
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     // A phrase still arriving goes into a new line, not into this note.
     mic.current!.letGo();
     const submitted = lines;
     const rawText = joinLines(submitted);
-    if (!rawText) return;
-    if (await onSave({ rawText })) setLines((current) => removeSubmittedLines(current, submitted));
+    if (!rawText) return true;
+    const saved = await onSave({ rawText });
+    if (saved) setLines((current) => removeSubmittedLines(current, submitted));
+    return saved;
   }
+
+  if (handle) handle.current = { hasDraft: () => !!joinLines(lines), submit: save };
 
   const filledLines = lines.filter((line) => line.text.trim()).length;
 

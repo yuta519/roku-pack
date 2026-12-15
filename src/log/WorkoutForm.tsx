@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '../api-client';
@@ -11,6 +11,7 @@ import {
   addSet,
   applyLastTime,
   emptyExercise,
+  hasTypedSets,
   isUndoActive,
   readForm,
   undoAfterChange,
@@ -20,6 +21,7 @@ import {
   type Undo,
 } from '../workout-form';
 import { ExercisePicker, type AddExercise } from './ExercisePicker';
+import type { DraftHandle } from './save-note';
 
 // The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
 // exercise id; aliases maps ids made on the phone to canonical ones.
@@ -30,8 +32,9 @@ export function WorkoutForm(props: {
   onSave(sets: NewSet[]): Promise<boolean>;
   onAddExercise: AddExercise;
   onEdit(): void;
+  handle?: MutableRefObject<DraftHandle | null>;
 }) {
-  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit } = props;
+  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [exercises, setExercises] = useState<FormExercise[]>([emptyExercise()]);
@@ -80,23 +83,31 @@ export function WorkoutForm(props: {
     sets: exercise.sets.map((s, i) => (i === index ? set : s)),
   });
 
-  async function save() {
+  async function save(): Promise<boolean> {
     const saved = exercises;
     const result = readForm(saved);
     if (!result.ok) {
       setError(result.error);
-      return;
+      return false;
     }
     setSaving(true);
     try {
-      if (await onSave(result.sets)) {
+      const added = await onSave(result.sets);
+      if (added) {
         setExercises((current) => (current === saved ? [emptyExercise()] : current));
         setUndo(null);
       }
+      return added;
     } finally {
       setSaving(false);
     }
   }
+
+  // Unsaved: a card with an exercise picked or a set typed.
+  if (handle) handle.current = { hasDraft: () => exercises.some((e) => !!e.exercise || hasTypedSets(e)), submit: save };
+  useEffect(() => () => {
+    if (handle) handle.current = null;
+  }, [handle]);
 
   return (
     <>

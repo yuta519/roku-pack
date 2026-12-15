@@ -114,7 +114,8 @@ function makeStyles(t: Theme) {
     categoryLabel: { fontSize: 12, fontWeight: '600', color: t.muted, letterSpacing: 0.5 },
 
     avatarImage: { backgroundColor: t.segmentBackground },
-    menu: { position: 'absolute', top: 48, right: 0, minWidth: 220, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 12, gap: 4 },
+    backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+    menu: { position: 'absolute', minWidth: 220, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 12, gap: 4 },
     menuName: { fontSize: 16, fontWeight: '700', color: t.text },
     menuEmail: { fontSize: 13, color: t.muted, marginBottom: 4 },
     menuButton: { minHeight: 44, justifyContent: 'center' },

@@ -1,5 +1,5 @@
 import type { CardSet, WorkoutCard } from '../src/api-client';
-import { avatarColorIndex, avatarInitial, cardStats, formatCardTime, formatMinutes, setLines, workoutDuration, workoutText } from '../src/cards';
+import { avatarColorIndex, avatarInitial, cardStats, formatCardTime, formatMinutes, setLines, waitingText, workoutDuration, workoutText } from '../src/cards';
 
 const s = (exercise_id: string, exercise: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,
@@ -58,4 +58,15 @@ test('avatars: the first letter, and a stable colour per name', () => {
   expect(avatarInitial('mio (demo)')).toBe('M');
   expect(avatarInitial('  ')).toBe('?');
   expect(avatarColorIndex('Kai (demo)', 6)).toBe(avatarColorIndex('Kai (demo)', 6));
+});
+
+test('what is waiting to sync, by kind', () => {
+  const workout = { kind: 'workout' } as const;
+  const exercise = { kind: 'exercise' } as const;
+
+  expect(waitingText([])).toBeNull();
+  expect(waitingText([workout])).toBe('1 workout waiting to sync');
+  expect(waitingText([workout, workout])).toBe('2 workouts waiting to sync');
+  expect(waitingText([exercise])).toBe('1 exercise waiting to sync');
+  expect(waitingText([workout, exercise, exercise])).toBe('1 workout and 2 exercises waiting to sync');
 });
