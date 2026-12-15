@@ -1,4 +1,4 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '../api-client';
@@ -21,6 +21,7 @@ import {
   type Undo,
 } from '../workout-form';
 import { ExercisePicker, type AddExercise } from './ExercisePicker';
+import { createDraftSnapshot } from './draft-snapshot';
 import type { DraftHandle } from './save-note';
 
 // The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
@@ -38,7 +39,10 @@ export function WorkoutForm(props: {
   const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
-  const [exercises, setExercises] = useState<FormExercise[]>([emptyExercise()]);
+  // The live draft; `exercises` is its copy for rendering.
+  const draft = useRef(createDraftSnapshot<FormExercise[]>([emptyExercise()], formHasDraft)).current;
+  const [exercises, setExercisesState] = useState<FormExercise[]>(draft.get);
+  const setExercises = (change: (current: FormExercise[]) => FormExercise[]) => setExercisesState(draft.update(change));
   const [error, setError] = useState<string | null>(null);
   // Inputs are frozen while saving, so the saved form is what gets cleared.
   const [saving, setSaving] = useState(false);
@@ -55,7 +59,7 @@ export function WorkoutForm(props: {
   function applyLast(cardId: number, last: LastTime) {
     if (saving) return;
     const result = applyLastTime(exercises, cardId, last.sets, Date.now());
-    setExercises(result.exercises);
+    setExercises(() => result.exercises);
     setUndo(result.undo);
     setError(null);
     onEdit();
@@ -63,7 +67,7 @@ export function WorkoutForm(props: {
 
   function undoLast() {
     if (saving) return;
-    setExercises(undoLastTime(exercises, undo, Date.now()));
+    setExercises((current) => undoLastTime(current, undo, Date.now()));
     setUndo(null);
     onEdit();
   }
@@ -71,7 +75,7 @@ export function WorkoutForm(props: {
   function change(next: FormExercise[]) {
     // Removing that card or editing its sets ends Undo.
     setUndo((current) => undoAfterChange(current, exercises, next));
-    setExercises(next);
+    setExercises(() => next);
     setError(null);
     onEdit();
   }
@@ -85,7 +89,7 @@ export function WorkoutForm(props: {
   });
 
   async function save(): Promise<boolean> {
-    const saved = exercises;
+    const saved = draft.get();
     const result = readForm(saved);
     if (!result.ok) {
       setError(result.error);
@@ -104,7 +108,7 @@ export function WorkoutForm(props: {
     }
   }
 
-  if (handle) handle.current = { hasDraft: () => formHasDraft(exercises), submit: save };
+  if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save };
   const hasDraft = formHasDraft(exercises);
   useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
   useEffect(() => () => {

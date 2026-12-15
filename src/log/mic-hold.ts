@@ -49,9 +49,10 @@ export function createMicHold(deps: {
             current.textBeforeRelease = text;
             return;
           }
-          end(current);
+          // The line goes into the draft before listening ends, so Finish always sees one or the other.
           if (text) deps.addLine(text);
           else deps.showMessage(speechErrorMessage('noSpeech'));
+          end(current);
         },
         onError: (error) => {
           deps.showMessage(speechErrorMessage(error));

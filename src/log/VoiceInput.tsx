@@ -7,6 +7,7 @@ import { useTheme } from '../theme';
 import { attachHoldPress } from './hold-press';
 import { createMicHold } from './mic-hold';
 import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
+import { createDraftSnapshot } from './draft-snapshot';
 import { TextNoteInput } from './TextNoteInput';
 import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voice-lines';
 
@@ -21,7 +22,10 @@ export function VoiceInput(props: {
   const { language, visible, onSave, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
-  const [lines, setLines] = useState<VoiceLine[]>([]);
+  // The live draft; `lines` is its copy for rendering.
+  const draft = useRef(createDraftSnapshot<VoiceLine[]>([], (l) => !!joinLines(l))).current;
+  const [lines, setLinesState] = useState<VoiceLine[]>(draft.get);
+  const setLines = (change: (current: VoiceLine[]) => VoiceLine[]) => setLinesState(draft.update(change));
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const micButton = useRef<ComponentRef<typeof View>>(null);
@@ -73,7 +77,7 @@ export function VoiceInput(props: {
   async function save(): Promise<boolean> {
     // A phrase still arriving goes into a new line, not into this note.
     mic.current!.letGo();
-    const submitted = lines;
+    const submitted = draft.get();
     const rawText = joinLines(submitted);
     if (!rawText) return true;
     const saved = await onSave({ rawText });
@@ -81,7 +85,7 @@ export function VoiceInput(props: {
     return saved;
   }
 
-  if (handle) handle.current = { hasDraft: () => !!joinLines(lines), submit: save, listening: () => mic.current!.isBusy() };
+  if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save, listening: () => mic.current!.isBusy() };
 
   const filledLines = lines.filter((line) => line.text.trim()).length;
 

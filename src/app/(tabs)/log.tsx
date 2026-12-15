@@ -15,7 +15,7 @@ import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
 import { createDraftOwner } from '../../log/draft-owner';
-import { canFinish, finishPlan, type FinishChoice } from '../../log/finish-drafts';
+import { canFinish, runFinish, type FinishChoice } from '../../log/finish-drafts';
 import { syncThenReadSheet } from '../../log/open-log';
 import type { DraftHandle, NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
@@ -246,31 +246,22 @@ export default function LogScreen() {
 
   // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
   // While speech is still being finalised, it waits ("Still listening — one moment").
-  async function requestFinish(choice?: FinishChoice) {
-    const current = () => ({
-      voice: !!voiceDraft.current?.hasDraft(),
-      form: !!formDraft.current?.hasDraft(),
-      listening: !!voiceDraft.current?.listening?.(),
-    });
-    const plan = finishPlan(current(), choice);
-    if (plan.message) {
-      setMessage(plan.message);
-      return;
-    }
-    setAskDrafts(plan.ask);
-    for (const kind of plan.add) {
-      // A draft that cannot be added (e.g. a bad number) stops here; its message shows.
-      if (!(await (kind === 'voice' ? voiceDraft : formDraft).current?.submit())) return;
-    }
-    if (!plan.finish) return;
-    // Checked again right before closing it: words may have arrived, or a draft been typed, meanwhile.
-    const now = current();
-    if (now.listening || (choice !== 'without' && (now.voice || now.form))) {
-      await requestFinish();
-      return;
-    }
-    await finish();
-  }
+  // The editors' handles read their live drafts, not the last render.
+  const requestFinish = (choice?: FinishChoice) =>
+    runFinish(
+      {
+        drafts: () => ({
+          voice: !!voiceDraft.current?.hasDraft(),
+          form: !!formDraft.current?.hasDraft(),
+          listening: !!voiceDraft.current?.listening?.(),
+        }),
+        submit: async (kind) => !!(await (kind === 'voice' ? voiceDraft : formDraft).current?.submit()),
+        finish,
+        ask: setAskDrafts,
+        say: setMessage,
+      },
+      choice,
+    );
 
   async function discard() {
     const generation = getSession()?.generation;

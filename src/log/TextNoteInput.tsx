@@ -1,8 +1,9 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
+import { createDraftSnapshot } from './draft-snapshot';
 import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
@@ -10,18 +11,22 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
   const { onSave, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
-  const [text, setText] = useState('');
+  // The live draft; `text` is its copy for rendering.
+  const draft = useRef(createDraftSnapshot('', (t) => !!t.trim())).current;
+  const [text, setTextState] = useState(draft.get);
+  const setText = (change: (current: string) => string) => setTextState(draft.update(change));
 
   async function save(): Promise<boolean> {
     // trim() only to skip a blank note; the note keeps exactly what was typed.
-    if (!text.trim()) return true;
+    const submitted = draft.get();
+    if (!submitted.trim()) return true;
     // Keep anything typed while saving.
-    const saved = await onSave({ rawText: text });
-    if (saved) setText((current) => (current === text ? '' : current));
+    const saved = await onSave({ rawText: submitted });
+    if (saved) setText((current) => (current === submitted ? '' : current));
     return saved;
   }
 
-  if (handle) handle.current = { hasDraft: () => !!text.trim(), submit: save };
+  if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save };
   useEffect(() => () => {
     if (handle) handle.current = null;
   }, [handle]);
@@ -39,7 +44,7 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
         placeholderTextColor={theme.placeholder}
         value={text}
         onChangeText={(value) => {
-          setText(value);
+          setText(() => value);
           onEdit();
         }}
       />
