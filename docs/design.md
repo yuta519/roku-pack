@@ -2,9 +2,11 @@
 
 | Status | Last updated |
 |---|---|
-| Version 1.2 built; version 2.0 approved | 2026-12-12 |
+| Version 2.0 built; version 3.0 approved | 2026-12-15 |
 
 > **Replaced in version 2.0:** the per-user sheet design below ("each user's own Google Sheet", `drive.file`, Drive/Sheets calls from the browser) is replaced by one shared spreadsheet behind an Apps Script web app. See "Version 2.0" at the end. The earlier sections stay as the record of what was built and why.
+
+> **Replaced in version 3.0:** version 2.0's data model (one row per note, free-text exercise names) is replaced by Workouts with Start/Finish and a shared exercise catalog. See "Version 3.0" at the end.
 
 ## Problem
 
@@ -219,6 +221,8 @@ Version 1.1 works but looks plain, and the form does not help people remember wh
 
 ## Version 2.0: shared spreadsheet backend and a Friends feed
 
+> **Data model replaced in version 3.0** (tabs, the note-per-save outbox, the Friends feed's cards). The backend, sign-in and security rules below still hold.
+
 Friends want to see each other's workouts. With one sheet per user that is impossible without sharing Drive files. Version 2.0 keeps the data in **one spreadsheet in Yuta's Drive, used only as a database**, behind a **Google Apps Script web app** that checks who is calling. It replaces the per-user sheets, all Drive/Sheets calls from the browser, and the `drive.file` permission.
 
 ### Use-case details
@@ -320,3 +324,110 @@ Error codes: `unauthenticated` (token missing, invalid or expired), `not_member`
 ### Not in version 2.0
 
 Per-post privacy, likes or comments, editing or deleting saved entries, and moving version 1 data.
+
+## Version 3.0: Workouts (Start/Finish), an exercise catalog, Activity
+
+> **Replaces version 2.0's data model.** The v2 tabs (`workouts` as one note per row, `sets` keyed by `entry_id` with free-text exercise names) and the phone's per-note outbox are replaced. There is no real data yet, so nothing is migrated. v2's security rules all stay.
+
+A note per Save made History and the feed a list of fragments. In version 3.0 one gym visit is one **Workout**, started and finished on purpose; exercises come from a shared catalog, so "last time" and stats no longer depend on spelling.
+
+### Domain model
+
+```
+Category (system enum)   chest | back | legs | shoulders | arms | core | cardio | other
+  └─ Exercise (added by users, shared with the whole group)
+Member (our own user_id; google_sub only links the Google account)
+  └─ Workout (one gym visit, Start → Finish) = one card in Activity and in History
+       ├─ Sets        (exercise, position in the workout, reps, kg)
+       └─ Voice notes (raw text; a later AI step turns them into sets — not now)
+```
+
+| Tab | Columns |
+|---|---|
+| `members` | `user_id`, `email`, `display_name`, `google_sub`, `joined_at` |
+| `exercises` | `id`, `category`, `name`, `created_by` (user_id), `created_at` |
+| `workouts` | `id`, `user_id`, `started_at`, `finished_at`, `date` |
+| `sets` | `id`, `workout_id`, `exercise_id`, `position`, `reps`, `weight_kg` |
+| `voice_notes` | `id`, `workout_id`, `text`, `created_at` |
+
+- `user_id` is our own random id, made by the backend for a member row that has none (`setup`, or the first sign-in). The backend maps the token's `sub` → `members.google_sub` → `user_id`, and uses `user_id` everywhere else. `google_sub` is recorded on first sign-in and must match afterwards. To move a member to another Google account, the owner clears (or changes) `google_sub`; their history stays, because it belongs to `user_id`.
+- `category` is a code enum: one list in the app (`src/categories.ts`, with the display names Chest, Back, Legs, Shoulders, Arms, Core, Cardio, Other) and one in the backend, kept identical by a test.
+- `position` is the set's order in the whole workout (1..N). The per-exercise set number is derived from it, never stored. Voice notes are ordered by `created_at`.
+- `started_at`, `finished_at` and `created_at` are local times with offset, as in v2; `date` is the local date at Start.
+
+### Use-case details (approved)
+
+**Workout**
+
+1. When no workout is in progress, Log shows a big **Start workout**. Tapping it starts a Workout, stored on the phone (works offline).
+2. During it, Log shows "Workout in progress · 42 min" and Voice | Form as now. Each Save adds to the current Workout (voice lines → one voice note; form → sets with positions). A "This workout" list shows what has been added; items can be removed. Nothing is posted yet.
+3. **Finish** posts the whole Workout (start, end, sets, voice notes) through the outbox; it appears as one card in Activity and History. Finish needs at least one item. **Discard workout** asks to confirm.
+4. If the app is closed mid-workout, it resumes on reopen. If it started more than 12 hours ago, Log asks "Finish or discard?".
+5. Offline, Finish queues the Workout and sends it later (same outbox rules: idempotent by id, account-bound, generation checks, permanent rejections to "Couldn't save").
+
+**Exercises**
+
+6. The form picks an exercise by category, then from the group's exercises in it (searchable). No free-text exercise names any more.
+7. **+ Add exercise** adds a name under the chosen category for everyone. A name that already exists in that category (ignoring case and spaces) reuses the existing exercise. Adding works offline: it is queued and sent before the Workout that uses it; the backend dedupes and returns the canonical id, and the Workout's sets are sent with it.
+8. "Last time" works per exercise id.
+
+**Voice**
+
+9. Voice notes are stored as raw text inside the Workout and shown with 🎙. No parsing now.
+
+**Screens**
+
+10. The **Friends** tab is renamed **Activity**. One card per Workout: name + avatar, date, start time, duration, stats (exercises · sets · kg), sets grouped by exercise in workout order, voice notes.
+11. **History**: the user's own Workouts, same cards, newest first.
+12. **Top right**: the user's Google profile picture (from the ID token's `picture`; initial as fallback). Tapping opens a small menu: name and email, **Switch account**, **Sign out**. The demo label stays.
+
+### Script actions
+
+| Action | Body | Returns |
+|---|---|---|
+| `whoami` | — | `displayName` |
+| `exercises` | — | Every exercise: `id`, `category`, `name` |
+| `addExercise` | `exercise`: `id`, `category`, `name` | The canonical exercise: the existing one if the id is known, or if the category already has the name (ignoring case and spaces); otherwise the new one |
+| `saveWorkout` | `workout`: `id`, `date`, `started_at`, `finished_at`, `sets` (`exercise_id`, `position`, `reps`, `weight_kg`), `voice_notes` (`text`, `created_at`) | `saved` (false for a retry of the caller's own id) |
+| `history` | — | The caller's own Workouts as cards, newest first |
+| `feed` | `cursor`, `limit` | Up to 50 cards of current members, newest first: `author` (display name), `isYou`, and a `nextCursor`. Never emails or user ids. |
+
+A card is `id`, `date`, `started_at`, `finished_at`, `sets` (`exercise_id`, `exercise` name, `category`, `position`, `reps`, `weight_kg`, in position order) and `voice_notes` (`text`, `created_at`, in time order).
+
+`saveWorkout` keeps v2's write rules under the lock: an id the caller already saved writes nothing; another member's id is `conflict`; sets and voice notes left by an interrupted save of that id are deleted first; `sets` and `voice_notes` rows are written and flushed before the `workouts` row, which means "fully saved". Set and voice-note row ids are made by the backend.
+
+### Limits (checked in the app before queueing, and again in the backend)
+
+| What | Limit |
+|---|---|
+| Workout length | Finish after Start, at most 12 h |
+| Sets per workout | ≤ 100; positions exactly 1..N |
+| Voice notes per workout | ≤ 20, each 1–2,000 characters |
+| Items | At least one set or voice note |
+| Reps / kg | Whole 1–1000 / 0–1000 |
+| Exercise name | 1–60 characters (spaces trimmed and collapsed) |
+| Exercises in the catalog | ≤ 1,000 |
+| Times | Between 2020-01-01 and a day after now |
+| Exercise in a set | Must exist in `exercises` |
+
+### Decisions made while building (not in the brief)
+
+- **Member lookup.** A row whose `google_sub` equals the token's `sub` is the member (so a Google address change does not lock them out). Otherwise a row with the token's email and an empty `google_sub` is claimed (trust on first use). Two rows with the same `google_sub` are refused (fail closed).
+- **Offline exercises.** The phone gives a new exercise a random id at once. When the backend answers with a different canonical id (someone added the same name first), the phone remembers the pair and swaps the id in every queued Workout when it is sent, and in "last time".
+- **"This workout" items.** One item per Save: a voice note, or the sets of one form Save. Removing an item removes all of it. Positions are given at Finish, in the order the sets were added.
+- **A workout open more than 12 hours.** "Finish" there ends it at the time of its last item (so it stays within 12 h); "Discard" drops it.
+- **Feed order.** Newest Start first.
+- **Avatars on cards.** The feed never carries pictures; cards show the initial avatar, except the user's own cards, which use their own Google picture.
+- **Switch account vs Sign out.** Both forget the signed-in account on this phone and stop Google signing it in again by itself, then open Sign in; Switch account says "Pick the account to use". Unsent Workouts and an open Workout stay on the phone for that account. (In demo mode, Switch account signs in the other demo account.)
+
+### Risks (version 3.0)
+
+| Risk | Plan |
+|---|---|
+| Two friends add the same exercise offline under slightly different names ("Bench" / "Bench press"). | Dedupe only catches case and spacing. The owner can merge rows by hand later; no rename yet. |
+| A Workout left open on the phone for days. | After 12 h, Log asks to Finish or Discard before anything else. |
+| Every request reads whole tabs. | Fine for a few friends; see "For later" in `plan.md`. |
+
+### Not in version 3.0
+
+Turning voice notes into sets (AI), renaming or merging exercises in the app, editing a finished Workout, per-workout privacy.

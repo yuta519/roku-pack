@@ -1,6 +1,6 @@
 # Roku Pack
 
-Record a gym workout by voice or with a form, and see your friends' workouts. Each entry is kept on the phone first, then sent to a small Google Apps Script web app that stores everyone's workouts in one spreadsheet (**Roku Pack DB**) in the owner's Drive. Design: [`docs/design.md`](docs/design.md); architecture: [`docs/architecture.md`](docs/architecture.md).
+Record a gym workout (Start → voice notes and sets → Finish) and see your friends' workouts. Each Workout is kept on the phone first, then sent to a small Google Apps Script web app that stores everyone's workouts in one spreadsheet (**Roku Pack DB**) in the owner's Drive. Design: [`docs/design.md`](docs/design.md); architecture: [`docs/architecture.md`](docs/architecture.md).
 
 ## Set up on a new machine
 
@@ -46,13 +46,13 @@ For local testing before the backend exists. Demo mode runs the same script logi
 
 1. `nvm use`, then `npm run web:demo`. Every screen shows a **Demo mode** label.
 2. Tap **Sign in (demo)**. No Google window opens; you are a fake member.
-3. Save a few notes and open **History** and **Friends**. They are still there after a page reload. Friends shows your posts ("You") among the fake friends'.
-   - Log has **Voice | Form**. Voice needs a browser with speech recognition, e.g. desktop Chrome (it asks for the microphone); elsewhere it shows a text box. Form entries also fill the fake sheet's `sets` tab.
-4. Offline: in DevTools > Network, choose **Offline**, then save. The note shows "waiting to sync". Go back online and it is sent.
+3. Tap **Start workout**, save a voice note and some sets (Form: pick a category, then an exercise, or **+ Add exercise**), then **Finish**. Open **History** and **Activity**: the Workout is one card, and Activity shows it ("You") among the fake friends'. A reload keeps everything, an open Workout included.
+   - Log has **Voice | Form**. Voice needs a browser with speech recognition, e.g. desktop Chrome (it asks for the microphone); elsewhere it shows a text box.
+4. Offline: in DevTools > Network, choose **Offline**, then add an exercise and Finish. Log shows "waiting to sync". Go back online and both are sent, the exercise first.
 5. The demo panel on the Log screen:
    - **Expire sign-in**: the next save shows **Sign in again**. The first sign-in after this is refused once on purpose, as when Google turns down a new sign-in; tap **Sign in again** and it works.
    - **Remove me from members**: the next request shows the "not on the friends list" message and "Use another Google account", as for a removed friend; **Add me back** undoes it.
-   - **Fail next send**: the next save shows "Could not sync, will retry." Reading the sheet (e.g. opening History) does not use it up.
+   - **Fail next send**: the next save shows "Could not sync, will retry." Reading (e.g. opening History) does not use it up.
    - **Switch demo account**: signs in as a second fake member on the same phone. Unsaved drafts are cleared, and each account keeps its own queue and data.
 
 Demo mode is on only in a development build with `EXPO_PUBLIC_DEMO_MODE=true`, which only `npm run web:demo` sets. `npm run web`, the export and the deploy workflow do not set it.
@@ -66,7 +66,7 @@ The backend is `backend/Code.js` (Apps Script). It refuses every request without
 2. **Spreadsheet.** In your Google Drive, create an empty spreadsheet named **Roku Pack DB**.
 3. **Script.** In the spreadsheet: **Extensions > Apps Script**. Replace `Code.gs` with the contents of `backend/Code.js`. In **Project Settings**, tick "Show appsscript.json", then replace `appsscript.json` with `backend/appsscript.json`.
 4. **Client ID.** In **Project Settings > Script Properties**, add `GOOGLE_CLIENT_ID` = the friends' OAuth client ID from step 1. Without it, the script refuses everything.
-5. **Setup.** In the editor, choose the function `setup` and **Run** it once. Google shows "Google hasn't verified this app": this is expected for your own script. Choose **Advanced > Go to … (unsafe) > Allow**. The script asks to see and edit spreadsheets (it opens Roku Pack DB by its id; a web app cannot use "the bound spreadsheet") and to connect to an external service (Google's token check). `setup` saves the spreadsheet's id as the Script Property `DB_SPREADSHEET_ID` and creates the `members`, `workouts` and `sets` tabs with their headers. Without `DB_SPREADSHEET_ID`, the script refuses everything.
+5. **Setup.** In the editor, choose the function `setup` and **Run** it once. Google shows "Google hasn't verified this app": this is expected for your own script. Choose **Advanced > Go to … (unsafe) > Allow**. The script asks to see and edit spreadsheets (it opens Roku Pack DB by its id; a web app cannot use "the bound spreadsheet") and to connect to an external service (Google's token check). `setup` saves the spreadsheet's id as the Script Property `DB_SPREADSHEET_ID` and creates the `members`, `exercises`, `workouts`, `sets` and `voice_notes` tabs with their headers. **If you ran an earlier version's `setup` on this spreadsheet, delete its tabs first** (version 3.0 changes every tab; there is no migration). Without `DB_SPREADSHEET_ID`, the script refuses everything.
 6. **Deploy.** **Deploy > New deployment > Web app**: Execute as **Me**, Who has access **Anyone**. Copy the web app URL (it ends in `/exec`). "Anyone" is needed so browsers can call it; the script does the checking.
 7. **Check that anonymous calls are refused, before adding data.** Each of these must print `"ok":false` with the error shown, and nothing else:
 
@@ -75,14 +75,15 @@ The backend is `backend/Code.js` (Apps Script). It refuses every request without
    curl -sL -H 'Content-Type: text/plain' -d '{"action":"whoami"}' "$URL"                        # "error":"unauthenticated"
    curl -sL -H 'Content-Type: text/plain' -d '{"action":"feed","idToken":"not-a-token"}' "$URL"  # "error":"unauthenticated"
    curl -sL -H 'Content-Type: text/plain' -d '{"action":"history"}' "$URL"                       # "error":"unauthenticated"
+   curl -sL -H 'Content-Type: text/plain' -d '{"action":"exercises"}' "$URL"                     # "error":"unauthenticated"
    curl -sL "$URL"                                                                               # "error":"unknown_action"
    ```
 
    If any of them returns `"ok":true` or data, stop: undeploy (**Deploy > Manage deployments > Archive**) and fix it first.
 8. **App.** Set the repository variables `GOOGLE_CLIENT_ID` and `ROKU_API_URL`, set Pages to "GitHub Actions", and deploy the app (see "Deploy"). Open it and **sign in with a Google account that is a test user (step 1) but not in `members`** (members is still empty): you must see "You're not on the Roku Pack friends list yet. Ask the group owner to add you." and nothing else. (An account that is not a test user gets Google's own "Access blocked" page instead, before the app is reached.)
-9. **Members.** Only now, add rows to `members`: `email`, `display_name` (shown in the feed), `joined_at` (e.g. `2026-12-12`), and leave `google_sub` empty. Use the **exact address shown in the friend's Google account** (Google Account > Personal info > Email). Add yourself first. On each member's first sign-in, the script records their Google account id in `google_sub`; after that only that Google account can use the row, so a recycled email address cannot take over. To let someone use a different Google account, clear their `google_sub`. Their earlier workouts stay with the old account (each row's `user_sub`), so after the move they no longer see them in History, last time or as theirs in the feed. To give the old rows to the new account, copy their new `google_sub` (filled in on their next sign-in) into the `user_sub` of those `workouts` rows. Tell friends that the owner of the spreadsheet can read everyone's workouts.
-10. **Smoke check after deploy.** Signed in as yourself: save the voice (or typed) note `=1+1`, and a form entry with **62.5 kg**. In the spreadsheet, `workouts` shows `=1+1` as text (not 2), and `sets` shows 62.5 as a number. History and Friends show both.
-11. **Removing a friend.** Delete their `members` row. Their next request is refused, and their workouts leave the feed; their rows stay in the sheet until you delete them.
+9. **Members.** Only now, add rows to `members`: leave `user_id` empty, then `email`, `display_name` (shown in Activity), leave `google_sub` empty, and `joined_at` (e.g. `2026-12-15`). The script fills in `user_id` on the member's first sign-in (or when you run `setup` again). Use the **exact address shown in the friend's Google account** (Google Account > Personal info > Email). Add yourself first. On each member's first sign-in, the script records their Google account id in `google_sub`; after that only that Google account can use the row, so a recycled email address cannot take over. To let someone use a different Google account, clear their `google_sub`: their next sign-in with that email records the new account, and their Workouts stay with them (they belong to `user_id`). Tell friends that the owner of the spreadsheet can read everyone's workouts.
+10. **Smoke check after deploy.** Signed in as yourself: Start a workout, save the voice (or typed) note `=1+1`, add the exercise `=2+2` under Other and save a set of it with **62.5 kg**, then Finish. In the spreadsheet, `voice_notes` shows `=1+1` and `exercises` shows `=2+2` as text (not numbers), and `sets` shows 62.5 as a number. History and Activity show one card with both.
+11. **Removing a friend.** Delete their `members` row. Their next request is refused, and their Workouts leave Activity; their rows stay in the sheet until you delete them.
 12. **Updating the script later.** Paste the new `Code.js`, then **Deploy > Manage deployments > Edit > Version: New version**. This keeps the same URL. If a new version adds columns, run `setup` again (it keeps the data and rewrites the headers). If a new version changes `oauthScopes` in `appsscript.json`, running `setup` asks for permission again; allow it as in step 5.
 
 On iPhone, Google may ask to sign in again about once an hour (the sign-in lasts about an hour, and quiet renewal is not always allowed there).

@@ -283,3 +283,17 @@ Done. Backend: the spreadsheet is opened by the id `setup` saves (a web app cann
 ## For later (noted 2026-12-12, v2.0)
 
 - Every request reads whole tabs (`members`, `workouts`, `sets`). Fine for a few friends; when the sheet grows, read pages or the last N rows instead (e.g. a `limit` on `history`, and the feed reading from the bottom).
+
+## Version 3.0 tasks (2026-12-15)
+
+Spec: "Version 3.0" in `docs/design.md`; architecture in `docs/architecture.md`. No migration: v2's tabs and phone data are replaced.
+
+- [ ] **Backend** (`backend/Code.js`): tabs `members` (with `user_id`), `exercises`, `workouts`, `sets`, `voice_notes`; `sub` → `google_sub` → `user_id` (made when missing, by `setup` or first sign-in); actions `whoami`, `exercises`, `addExercise` (dedupe by category and name ignoring case and spaces, canonical id back), `saveWorkout` (lock, orphans deleted, sets and voice notes before the workouts row, flushes, idempotent per member, `conflict`, limits), `history` and `feed` as Workout cards; `CATEGORIES` and `LIMITS` exported. Tests first, both directions.
+- [ ] **Shared lists**: `src/categories.ts` and `src/limits.ts`, with a test that they match the backend's.
+- [ ] **Open Workout** (`src/current-workout.ts`): Start, add a voice note or a form Save, remove an item, 12-hour check, Finish into a Workout with positions; stored per account.
+- [ ] **API client, outbox, services**: new actions; outbox items are new exercises and finished Workouts, sent in order with canonical exercise ids swapped in; catalog copy for offline; denial clears it too.
+- [ ] **Log**: Start workout, "Workout in progress · N min", Voice | Form adding to it, "This workout" with remove, Finish, Discard with confirm, resume, "Finish or discard?" after 12 h; the form picks category → exercise (search, + Add exercise); last time per exercise id.
+- [ ] **History and Activity** (Friends renamed): one card per Workout (`src/cards.ts`, `src/ui/WorkoutCard.tsx`).
+- [ ] **Account menu** (`src/ui/AccountMenu.tsx`): Google picture or initial, name and email, Switch account, Sign out.
+- [ ] **Demo mode**: fake members, exercises in a few categories, finished Workouts.
+- [ ] **Checks**: `tsc`, `npm test`, `npm run export:web`, headless demo in light and dark (Start → voice + form → Finish → Activity and History; add exercise offline; resume after reload; avatar menu), screenshots at `/tmp/roku-v3-*.png`.
