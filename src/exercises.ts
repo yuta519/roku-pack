@@ -39,8 +39,8 @@ function editDistance(a: string, b: string): number {
   return previous[b.length];
 }
 
-// "Did you mean …?": an exercise in the category whose name starts with the typed one (or the other way round),
-// or is one or two letters off. Needs at least 3 letters.
+// "Did you mean …?": an exercise in the category whose name starts with the typed one, or is one or two letters
+// off. Not one the typed name merely starts with ("Squat jump" is not "Squat"). Needs at least 3 letters.
 export function closeMatch(catalog: Exercise[], category: Category, typed: string): Exercise | undefined {
   const key = nameKey(typed);
   if (key.length < 3) return undefined;
@@ -48,7 +48,7 @@ export function closeMatch(catalog: Exercise[], category: Category, typed: strin
   for (const exercise of catalog) {
     if (exercise.category !== category) continue;
     const other = nameKey(exercise.name);
-    const distance = other.startsWith(key) || key.startsWith(other) ? 0 : editDistance(key, other);
+    const distance = other.startsWith(key) ? 0 : editDistance(key, other);
     if (distance <= 2 && (!best || distance < best.distance)) best = { exercise, distance };
   }
   return best?.exercise;

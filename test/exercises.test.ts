@@ -44,6 +44,8 @@ describe('when "+ Add exercise" shows', () => {
     expect(closeMatch(legs, 'legs', 'squats')?.name).toBe('Squat');
     expect(closeMatch(legs, 'legs', 'Sqaut')?.name).toBe('Squat');
     expect(closeMatch(legs, 'legs', 'Leg press')).toBeUndefined();
+    // A longer name that starts with an existing one is a different exercise.
+    expect(closeMatch(legs, 'legs', 'Squat jump')).toBeUndefined();
     expect(closeMatch(legs, 'back', 'Squ')).toBeUndefined();
     expect(closeMatch(legs, 'legs', 'S')).toBeUndefined();
   });

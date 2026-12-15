@@ -6,6 +6,7 @@ export type NoteToSave = { rawText: string };
 export type SaveNote = (note: NoteToSave) => Promise<boolean>;
 
 // What Log asks of an editor before Finish: is something typed but not added, and add it now.
-export type DraftHandle = { hasDraft(): boolean; submit(): Promise<boolean> };
+// listening: speech is still being turned into text.
+export type DraftHandle = { hasDraft(): boolean; submit(): Promise<boolean>; listening?(): boolean };
 
 export const MAX_NOTE_LENGTH = WORKOUT_LIMITS.voiceNoteChars;

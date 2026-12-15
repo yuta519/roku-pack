@@ -2,6 +2,7 @@ import {
   addSet,
   applyLastTime,
   emptyExercise,
+  formHasDraft,
   hasTypedSets,
   isUndoActive,
   readForm,
@@ -160,4 +161,11 @@ describe('Use and Undo', () => {
     const otherEdited = [exercises[0], { ...exercises[1], exercise: named('Front squat') }];
     expect(undoAfterChange(undo, exercises, otherEdited)).toBe(undo);
   });
+});
+
+test('the form has an unsaved draft only when a set has numbers, not for a picked exercise alone', () => {
+  expect(formHasDraft([emptyExercise()])).toBe(false);
+  expect(formHasDraft([exercise('Bench press', ['', ''])])).toBe(false);
+  expect(formHasDraft([exercise('Bench press', ['', '']), exercise(null, ['8', ''])])).toBe(true);
+  expect(formHasDraft([exercise('Bench press', ['', '60'])])).toBe(true);
 });

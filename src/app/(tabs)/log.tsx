@@ -15,14 +15,14 @@ import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
 import { createDraftOwner } from '../../log/draft-owner';
-import { finishPlan, type FinishChoice } from '../../log/finish-drafts';
+import { canFinish, finishPlan, type FinishChoice } from '../../log/finish-drafts';
 import { syncThenReadSheet } from '../../log/open-log';
 import type { DraftHandle, NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
 import { ThisWorkout } from '../../log/ThisWorkout';
 import { VoiceInput } from '../../log/VoiceInput';
 import { WorkoutForm } from '../../log/WorkoutForm';
-import type { OutboxItem } from '../../outbox';
+import type { FailedItem, OutboxItem } from '../../outbox';
 import { AccountChangedError, services, type SyncResult } from '../../services';
 import { isSpeechAvailable, type SpeechLanguage } from '../../speech';
 import { useStyles } from '../../styles';
@@ -56,7 +56,7 @@ export default function LogScreen() {
   const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
-  const [failed, setFailed] = useState<OutboxItem[]>([]);
+  const [failed, setFailed] = useState<FailedItem[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   // A ref, not state, so a second tap in the same moment is already blocked.
   const busy = useRef(false);
@@ -69,6 +69,10 @@ export default function LogScreen() {
   const voiceDraft = useRef<DraftHandle | null>(null);
   const formDraft = useRef<DraftHandle | null>(null);
   const [askDrafts, setAskDrafts] = useState(false);
+  // Which editors hold unsaved input, as they report it; enables Finish on an empty Workout.
+  const [drafts, setDrafts] = useState({ voice: false, form: false });
+  const voiceDraftChanged = useCallback((voice: boolean) => setDrafts((d) => (d.voice === voice ? d : { ...d, voice })), []);
+  const formDraftChanged = useCallback((form: boolean) => setDrafts((d) => (d.form === form ? d : { ...d, form })), []);
   const draftsDenied = useCallback(() => {
     draftOwner.current.denied();
     setDraftKey(draftOwner.current.key());
@@ -172,6 +176,7 @@ export default function LogScreen() {
     setResult('done');
     setMessage(null);
     setAskDrafts(false);
+    setDrafts({ voice: false, form: false });
     open();
   });
 
@@ -240,14 +245,31 @@ export default function LogScreen() {
   }
 
   // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
+  // While speech is still being finalised, it waits ("Still listening — one moment").
   async function requestFinish(choice?: FinishChoice) {
-    const plan = finishPlan({ voice: !!voiceDraft.current?.hasDraft(), form: !!formDraft.current?.hasDraft() }, choice);
+    const current = () => ({
+      voice: !!voiceDraft.current?.hasDraft(),
+      form: !!formDraft.current?.hasDraft(),
+      listening: !!voiceDraft.current?.listening?.(),
+    });
+    const plan = finishPlan(current(), choice);
+    if (plan.message) {
+      setMessage(plan.message);
+      return;
+    }
     setAskDrafts(plan.ask);
     for (const kind of plan.add) {
       // A draft that cannot be added (e.g. a bad number) stops here; its message shows.
       if (!(await (kind === 'voice' ? voiceDraft : formDraft).current?.submit())) return;
     }
-    if (plan.finish) await finish();
+    if (!plan.finish) return;
+    // Checked again right before closing it: words may have arrived, or a draft been typed, meanwhile.
+    const now = current();
+    if (now.listening || (choice !== 'without' && (now.voice || now.form))) {
+      await requestFinish();
+      return;
+    }
+    await finish();
   }
 
   async function discard() {
@@ -307,7 +329,7 @@ export default function LogScreen() {
                 This workout started {formatMinutes(minutesSince(workout, now))} ago. Finish ends it at the last thing you added.
               </Text>
             </View>
-            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={finish} onDiscard={discard} />
+            <ThisWorkout workout={workout} busy={busyShown} canFinish={workout.items.length > 0} onRemove={remove} onFinish={finish} onDiscard={discard} />
           </>
         )}
         {workout && !stale && preferences && (
@@ -322,6 +344,7 @@ export default function LogScreen() {
                 onSave={addVoice}
                 onEdit={clearMessage}
                 handle={voiceDraft}
+                onDraftChange={voiceDraftChanged}
               />
             </View>
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
@@ -333,6 +356,7 @@ export default function LogScreen() {
                 onAddExercise={addExercise}
                 onEdit={clearMessage}
                 handle={formDraft}
+                onDraftChange={formDraftChanged}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}
@@ -352,7 +376,14 @@ export default function LogScreen() {
                 </View>
               </View>
             )}
-            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={() => requestFinish()} onDiscard={discard} />
+            <ThisWorkout
+              workout={workout}
+              busy={busyShown}
+              canFinish={canFinish(workout.items.length, drafts)}
+              onRemove={remove}
+              onFinish={() => requestFinish()}
+              onDiscard={discard}
+            />
           </>
         )}
         {(!workout || stale) && message && <Text style={styles.status}>{message}</Text>}
@@ -365,6 +396,7 @@ export default function LogScreen() {
             {failed.map((item) => (
               <View key={item.id} style={styles.entry}>
                 <Text style={styles.entryText}>{failedText(item)}</Text>
+                {item.reason && <Text style={styles.warning}>{item.reason}</Text>}
                 <View style={styles.demoButtons}>
                   <Pressable
                     accessibilityRole="button"

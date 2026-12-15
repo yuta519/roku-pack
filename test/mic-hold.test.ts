@@ -122,3 +122,45 @@ test('a second press while holding is ignored; cancel drops a hold', () => {
   expect(t.session.cancel).toHaveBeenCalledTimes(1);
   expect(t.listening).toEqual([true, false]);
 });
+
+describe('busy: speech still being finalised', () => {
+  test('from the press until the words arrive after release', () => {
+    const t = setup();
+    expect(t.mic.isBusy()).toBe(false);
+    t.mic.press();
+    expect(t.mic.isBusy()).toBe(true);
+    t.wait(1000);
+    t.mic.letGo();
+    expect(t.mic.isBusy()).toBe(true);
+    t.speech().onDone('bench 60');
+    expect(t.mic.isBusy()).toBe(false);
+  });
+
+  test('until an error after release, too', () => {
+    const t = setup();
+    t.mic.press();
+    t.wait(1000);
+    t.mic.letGo();
+    t.speech().onError('failed');
+    expect(t.mic.isBusy()).toBe(false);
+  });
+
+  test('not after a quick tap, a cancel, or an error while held', () => {
+    const quick = setup();
+    quick.mic.press();
+    quick.mic.letGo();
+    expect(quick.mic.isBusy()).toBe(false);
+
+    const cancelled = setup();
+    cancelled.mic.press();
+    cancelled.mic.cancel();
+    expect(cancelled.mic.isBusy()).toBe(false);
+
+    const failed = setup();
+    failed.mic.press();
+    failed.speech().onError('failed');
+    failed.wait(1000);
+    failed.mic.letGo();
+    expect(failed.mic.isBusy()).toBe(false);
+  });
+});

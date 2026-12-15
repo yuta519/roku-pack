@@ -6,7 +6,8 @@ import { useTheme } from '../theme';
 import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
-export function TextNoteInput({ onSave, onEdit, handle }: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null> }) {
+export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null>; onDraftChange?(hasDraft: boolean): void }) {
+  const { onSave, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [text, setText] = useState('');
@@ -24,6 +25,8 @@ export function TextNoteInput({ onSave, onEdit, handle }: { onSave: SaveNote; on
   useEffect(() => () => {
     if (handle) handle.current = null;
   }, [handle]);
+  const hasDraft = !!text.trim();
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
 
   return (
     <>

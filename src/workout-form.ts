@@ -23,6 +23,9 @@ export const withLastSets = (exercise: FormExercise, sets: { reps: number; weigh
 // Whether "Use" would replace something the user typed.
 export const hasTypedSets = (exercise: FormExercise) => exercise.sets.some((set) => !isBlankSet(set));
 
+// Unsaved input Finish asks about: a set with numbers (a picked exercise alone is not).
+export const formHasDraft = (exercises: FormExercise[]) => exercises.some(hasTypedSets);
+
 // How long "Replaced · Undo" stays after Use replaced typed sets.
 export const UNDO_MS = 6000;
 

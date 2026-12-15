@@ -11,7 +11,7 @@ import {
   addSet,
   applyLastTime,
   emptyExercise,
-  hasTypedSets,
+  formHasDraft,
   isUndoActive,
   readForm,
   undoAfterChange,
@@ -33,8 +33,9 @@ export function WorkoutForm(props: {
   onAddExercise: AddExercise;
   onEdit(): void;
   handle?: MutableRefObject<DraftHandle | null>;
+  onDraftChange?(hasDraft: boolean): void;
 }) {
-  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle } = props;
+  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [exercises, setExercises] = useState<FormExercise[]>([emptyExercise()]);
@@ -103,8 +104,9 @@ export function WorkoutForm(props: {
     }
   }
 
-  // Unsaved: a card with an exercise picked or a set typed.
-  if (handle) handle.current = { hasDraft: () => exercises.some((e) => !!e.exercise || hasTypedSets(e)), submit: save };
+  if (handle) handle.current = { hasDraft: () => formHasDraft(exercises), submit: save };
+  const hasDraft = formHasDraft(exercises);
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
   useEffect(() => () => {
     if (handle) handle.current = null;
   }, [handle]);

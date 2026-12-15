@@ -16,8 +16,9 @@ export function VoiceInput(props: {
   onSave: SaveNote;
   onEdit(): void;
   handle?: MutableRefObject<DraftHandle | null>;
+  onDraftChange?(hasDraft: boolean): void;
 }) {
-  const { language, visible, onSave, onEdit, handle } = props;
+  const { language, visible, onSave, onEdit, handle, onDraftChange } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [lines, setLines] = useState<VoiceLine[]>([]);
@@ -50,12 +51,16 @@ export function VoiceInput(props: {
   useEffect(() => () => {
     if (handle) handle.current = null;
   }, [handle]);
+  const hasLines = !!joinLines(lines);
+  useEffect(() => {
+    if (isSpeechAvailable()) onDraftChange?.(hasLines);
+  }, [hasLines, onDraftChange]);
 
   if (!isSpeechAvailable()) {
     return (
       <>
         <Text style={styles.note}>Voice input isn't available here.</Text>
-        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} />
+        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} onDraftChange={onDraftChange} />
       </>
     );
   }
@@ -76,7 +81,7 @@ export function VoiceInput(props: {
     return saved;
   }
 
-  if (handle) handle.current = { hasDraft: () => !!joinLines(lines), submit: save };
+  if (handle) handle.current = { hasDraft: () => !!joinLines(lines), submit: save, listening: () => mic.current!.isBusy() };
 
   const filledLines = lines.filter((line) => line.text.trim()).length;
 

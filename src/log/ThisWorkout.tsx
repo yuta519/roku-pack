@@ -15,8 +15,16 @@ function itemText(item: WorkoutItem): string {
 }
 
 // "This workout": what has been added (each removable), Finish, and Discard with a confirm.
-export function ThisWorkout(props: { workout: OpenWorkout; busy: boolean; onRemove(itemId: string): void; onFinish(): void; onDiscard(): void }) {
-  const { workout, busy, onRemove, onFinish, onDiscard } = props;
+// canFinish: something added, or an unsaved draft Finish can offer to add (the services still refuse an empty one).
+export function ThisWorkout(props: {
+  workout: OpenWorkout;
+  busy: boolean;
+  canFinish: boolean;
+  onRemove(itemId: string): void;
+  onFinish(): void;
+  onDiscard(): void;
+}) {
+  const { workout, busy, canFinish, onRemove, onFinish, onDiscard } = props;
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
@@ -33,7 +41,7 @@ export function ThisWorkout(props: { workout: OpenWorkout; busy: boolean; onRemo
           </Pressable>
         </View>
       ))}
-      <Pressable style={[styles.button, (empty || busy) && styles.buttonDisabled]} disabled={empty || busy} onPress={onFinish}>
+      <Pressable style={[styles.button, (!canFinish || busy) && styles.buttonDisabled]} disabled={!canFinish || busy} onPress={onFinish}>
         <Text style={styles.buttonText}>Finish</Text>
       </Pressable>
       {confirming ? (

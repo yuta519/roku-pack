@@ -1,4 +1,4 @@
-import { finishPlan } from '../src/log/finish-drafts';
+import { canFinish, finishPlan, LISTENING_MESSAGE } from '../src/log/finish-drafts';
 
 test('with nothing unsaved, Finish finishes at once', () => {
   expect(finishPlan({ voice: false, form: false })).toEqual({ ask: false, add: [], finish: true });
@@ -14,4 +14,16 @@ test('"Add and finish" adds each unsaved draft, then finishes; "Finish without t
   expect(finishPlan({ voice: false, form: true }, 'add')).toEqual({ ask: false, add: ['form'], finish: true });
   expect(finishPlan({ voice: true, form: true }, 'without')).toEqual({ ask: false, add: [], finish: true });
   expect(finishPlan({ voice: true, form: true }, 'cancel')).toEqual({ ask: false, add: [], finish: false });
+});
+
+test('while speech is still being finalised, Finish waits: it neither asks nor finishes', () => {
+  expect(finishPlan({ voice: false, form: false, listening: true })).toEqual({ ask: false, add: [], finish: false, message: LISTENING_MESSAGE });
+  expect(finishPlan({ voice: true, form: false, listening: true }, 'add')).toMatchObject({ add: [], finish: false, message: LISTENING_MESSAGE });
+  expect(LISTENING_MESSAGE).toBe('Still listening — one moment');
+});
+
+test('Finish can start with an unsaved draft even when nothing is added yet', () => {
+  expect(canFinish(0, { voice: false, form: false })).toBe(false);
+  expect(canFinish(0, { voice: true, form: false })).toBe(true);
+  expect(canFinish(2, { voice: false, form: false })).toBe(true);
 });
