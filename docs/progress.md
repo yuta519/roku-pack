@@ -126,3 +126,28 @@
 - Rolled the Pages actions back to the last working versions (`aa6715b`: upload-pages-artifact v3.0.1, deploy-pages v4.0.5). It fails the same way, so the new action versions are not the cause.
 - The export's file list matches the last good deploy (`ed0963f`) except two new JS chunks. GitHub status shows Pages operational. The live site still serves `ed0963f`. Most likely a GitHub-side or repo Pages setting issue; next: Yuta checks Settings > Pages and re-runs later.
 - Re-run of `aa6715b` succeeded after a long `syncing_files` phase. The live site now serves v2.0 (new entry bundle), confirming a temporary GitHub Pages problem. Pages actions are still rolled back to v3/v4; retry v5 later.
+
+## 2026-12-15 — v3.0 decided: Workouts, exercise catalog, Activity
+
+- Yuta's points:
+  - Google avatar top right;
+  - one post per workout, not per voice input;
+  - History grouped like posts;
+  - rename Friends;
+  - voice parsed by backend AI later;
+  - system categories with user-added exercises.
+- Decided:
+  - a Workout with Start and Finish;
+  - exercises shared with the whole group, with no seed list and names deduped per category;
+  - fixed categories as a code enum (chest, back, legs, shoulders, arms, core, cardio, other);
+  - our own `user_id` in `members`, with `google_sub` only as the Google link, so switching accounts keeps history;
+  - `sets.position` gives the order in the workout (set numbers are derived from it);
+  - "Activity" as the tab name.
+- Tabs: members, exercises, workouts, sets, voice_notes. Brief: `/tmp/roku-v3-brief.md`. Before the build I compacted `roku`'s context.
+- Built: `b6f1532` docs, `f46315a` backend, `54d8404` app, `7c4e45f` docs. Jest 345/345. Demo checked headless (`/tmp/roku-v3-*.png`). Review round 1 sent.
+- Review round 1: Codex raised 1 Blocking (Finish is two local writes, so a crash between them allows editing a queued Workout and losing items) and 4 Important (duplicate user_ids authorise access, sheet grid not expanded before an append, no session recheck after the alias read, exercise id collision acknowledged as success). The Claude reviewer raised 2 Important (Finish drops unsaved drafts; '+ Add exercise' from half-typed search pollutes the shared catalog) and README/UX Nits. Sent `/tmp/roku-fix-v3.md`.
+- Fix round: 6 commits up to `e01cc45`. Jest 368/368. Also fixed a bug found in passing: a member row with no email was still matched by `google_sub`, so clearing the email did not pause anyone. Round 2 review sent.
+- Round 2: Codex raised 1 Blocking (a rejected exercise's dependent Workout would be saved under the wrong exercise) and 2 Important (Finish during speech finalisation; Finish disabled when only a draft exists). The Claude reviewer found nothing Blocking or Important, 2 Nits. Sent round-2 fixes.
+- Round-2 fixes: `de3dc43`, `d9f09fc`. Jest 375/375. Round 3 (final) review sent.
+- Round 3 (final): no Blocking points. Both reviewers found the same timing bug: draft handles read the last render, so "Add and finish" asked again, and a just-recognised phrase could be dropped. Fixed in `3138247` without a 4th round. Each editor now keeps its draft in a live snapshot, the mic adds the line before it stops listening, and the Finish sequence is the pure `runFinish`. I checked the diff: `tsc` clean, Jest 380/380. In the demo, Add and finish completed in one tap.
+- v3.0 code is complete. Not run against real Google or Apps Script yet.
