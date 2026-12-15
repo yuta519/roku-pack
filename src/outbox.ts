@@ -11,6 +11,11 @@ export type OutboxItem =
   | { kind: 'exercise'; id: string; exercise: Exercise }
   | { kind: 'workout'; id: string; workout: Workout; exercises: Record<string, { name: string; category: string }> };
 
+// In "Couldn't save"; reason says why when it is not the item's own data.
+export type FailedItem = OutboxItem & { reason?: string };
+
+export const EXERCISE_REFUSED_REASON = 'An exercise in this workout could not be added';
+
 // One drain belongs to one account: its token snapshot, and whether it is still the signed-in account.
 export type SendSession = { idToken: string; isCurrent(): boolean };
 
@@ -19,7 +24,7 @@ export type Outbox = {
   list(): Promise<OutboxItem[]>;
   send(session: SendSession): Promise<void>;
   // Items the script refused for good, shown on Log as "Couldn't save".
-  listFailed(): Promise<OutboxItem[]>;
+  listFailed(): Promise<FailedItem[]>;
   removeFailed(id: string): Promise<void>;
   // Exercise ids made on the phone → the script's canonical ids, where they differ.
   aliases(): Promise<Record<string, string>>;
@@ -31,6 +36,8 @@ export type Outbox = {
 export function createOutbox(storage: KeyValueStorage, storageKey: string, api: Pick<ApiClient, 'addExercise' | 'saveWorkout'>): Outbox {
   const failedKey = `${storageKey}.failed`;
   const aliasesKey = `${storageKey}.exerciseIds`;
+  // Exercise ids the script refused for good. Kept, so a Workout using one is never saved under another exercise.
+  const refusedKey = `${storageKey}.refusedExercises`;
 
   // Runs storage changes one at a time so an add and a removal never overwrite each other.
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -62,7 +69,13 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
       return true;
     }
     const aliases = await oneAtATime(() => read<Record<string, string>>(aliasesKey, {}));
+    const refused = await oneAtATime(() => read<string[]>(refusedKey, []));
     if (!session.isCurrent()) return false;
+    if (item.workout.sets.some((s) => refused.includes(s.exercise_id))) {
+      // Not sent: its sets would land on another exercise, or be refused.
+      await changeFor(session, failedKey, (failed: FailedItem[]) => [...failed, { ...item, reason: EXERCISE_REFUSED_REASON }], [] as FailedItem[]);
+      return true;
+    }
     const sets = item.workout.sets.map((s) => ({ ...s, exercise_id: aliases[s.exercise_id] ?? s.exercise_id }));
     await api.saveWorkout({ ...item.workout, sets }, session.idToken);
     return true;
@@ -82,7 +95,8 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
         } catch (error) {
           if (!isPermanentRejection(error)) throw error;
           // Refused for good: out of the queue, so later items are not blocked, and kept for the user.
-          await changeFor(session, failedKey, (failed: OutboxItem[]) => [...failed, item], [] as OutboxItem[]);
+          if (item.kind === 'exercise') await changeFor(session, refusedKey, (ids: string[]) => [...ids, item.id], [] as string[]);
+          await changeFor(session, failedKey, (failed: FailedItem[]) => [...failed, item], [] as FailedItem[]);
         }
         if (!session.isCurrent()) return;
         await changeFor(session, storageKey, (queued: OutboxItem[]) => queued.filter((i) => i.id !== item.id), [] as OutboxItem[]);

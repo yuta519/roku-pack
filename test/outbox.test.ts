@@ -291,3 +291,29 @@ describe('the session is checked before every call and every write', () => {
     expect(await outbox.list()).toHaveLength(1);
   });
 });
+
+describe('an exercise refused for good', () => {
+  test('its Workouts are not sent: they move to "Couldn\'t save" with the reason, now and later', async () => {
+    const { api, outbox } = setup();
+    api.refuse.set('local-row', 'conflict');
+    await outbox.add(exerciseItem('local-row'));
+    await outbox.add(entry(1, 'local-row'));
+    await outbox.add(entry(2));
+
+    await outbox.send(session());
+
+    expect(api.saved).toEqual(['id-2']);
+    expect(await outbox.list()).toEqual([]);
+    const failed = await outbox.listFailed();
+    expect(failed.map((i) => [i.id, i.reason])).toEqual([
+      ['local-row', undefined],
+      ['id-1', 'An exercise in this workout could not be added'],
+    ]);
+
+    // A Workout finished later with the same exercise is held back too.
+    await outbox.add(entry(3, 'local-row'));
+    await outbox.send(session());
+    expect(api.saved).toEqual(['id-2']);
+    expect((await outbox.listFailed()).map((i) => i.id)).toEqual(['local-row', 'id-1', 'id-3']);
+  });
+});

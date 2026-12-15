@@ -32,7 +32,7 @@ import {
 } from './current-workout';
 import { findSameName, mergeCatalog, normaliseName } from './exercises';
 import { WORKOUT_LIMITS } from './limits';
-import { createOutbox, type Outbox, type OutboxItem } from './outbox';
+import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from './outbox';
 import { DEMO_KEY_PREFIX } from './storage-keys';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
@@ -234,7 +234,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       return ctx ? outboxFor(ctx.sub).list() : [];
     },
 
-    async failedItems(): Promise<OutboxItem[]> {
+    async failedItems(): Promise<FailedItem[]> {
       const ctx = capture();
       return ctx ? outboxFor(ctx.sub).listFailed() : [];
     },
