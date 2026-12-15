@@ -240,3 +240,54 @@ test('adding an item with an id already waiting replaces it, so a repeated Finis
 
   expect(await outbox.list()).toHaveLength(1);
 });
+
+describe('the session is checked before every call and every write', () => {
+  test('a switch while the exercise ids are read sends no Workout and removes nothing', async () => {
+    const { api, outbox, storage } = setup();
+    await outbox.add(entry(1));
+    let signedIn = 'a';
+    const getItem = storage.getItem;
+    storage.getItem = async (key) => {
+      if (key.endsWith('.exerciseIds')) signedIn = 'b';
+      return getItem(key);
+    };
+
+    await outbox.send(session('token-of-a', () => signedIn === 'a'));
+
+    expect(api.saved).toEqual([]);
+    expect(await outbox.list()).toHaveLength(1);
+  });
+
+  test('a switch during addExercise records no id pair for the old session; the next drain does', async () => {
+    const { api, outbox } = setup();
+    api.canonical.set('local-row', { id: 'row', category: 'back', name: 'Row' });
+    await outbox.add(exerciseItem('local-row'));
+    let signedIn = 'a';
+    api.onSave = () => (signedIn = 'b');
+
+    await outbox.send(session('token-of-a', () => signedIn === 'a'));
+    expect(await outbox.aliases()).toEqual({});
+    expect(await outbox.list()).toHaveLength(1);
+
+    api.onSave = () => {};
+    await outbox.send(session());
+    expect(await outbox.aliases()).toEqual({ 'local-row': 'row' });
+  });
+
+  test('a switch just before an item is moved to "Couldn\'t save" leaves it in the queue', async () => {
+    const { api, outbox, storage } = setup();
+    await outbox.add(entry(1));
+    api.refuse.set('id-1', 'bad_request');
+    let signedIn = 'a';
+    const getItem = storage.getItem;
+    storage.getItem = async (key) => {
+      if (key.endsWith('.failed')) signedIn = 'b';
+      return getItem(key);
+    };
+
+    await outbox.send(session('token-of-a', () => signedIn === 'a'));
+
+    expect(await outbox.listFailed()).toEqual([]);
+    expect(await outbox.list()).toHaveLength(1);
+  });
+});

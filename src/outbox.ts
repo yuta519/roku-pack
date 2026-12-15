@@ -46,39 +46,46 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
   }
   const readItems = (key = storageKey) => read<OutboxItem[]>(key, []);
   const write = (key: string, value: unknown) => storage.setItem(key, JSON.stringify(value));
-  const remove = (id: string) => oneAtATime(async () => write(storageKey, (await readItems()).filter((i) => i.id !== id)));
+  // A change made for a drain: written only if its session is still current after the read.
+  const changeFor = <T,>(session: SendSession, key: string, next: (current: T) => unknown, empty: T) =>
+    oneAtATime(async () => {
+      const current = await read<T>(key, empty);
+      if (session.isCurrent()) await write(key, next(current));
+    });
 
-  async function sendOne(item: OutboxItem, idToken: string) {
+  // Sends one item. False if the session changed before the call, so the drain stops.
+  async function sendOne(item: OutboxItem, session: SendSession): Promise<boolean> {
     if (item.kind === 'exercise') {
-      const canonical = await api.addExercise(item.exercise, idToken);
-      if (canonical.id !== item.id) {
-        await oneAtATime(async () => write(aliasesKey, { ...(await read(aliasesKey, {})), [item.id]: canonical.id }));
-      }
-      return;
+      if (!session.isCurrent()) return false;
+      const canonical = await api.addExercise(item.exercise, session.idToken);
+      if (canonical.id !== item.id) await changeFor(session, aliasesKey, (aliases: Record<string, string>) => ({ ...aliases, [item.id]: canonical.id }), {});
+      return true;
     }
     const aliases = await oneAtATime(() => read<Record<string, string>>(aliasesKey, {}));
+    if (!session.isCurrent()) return false;
     const sets = item.workout.sets.map((s) => ({ ...s, exercise_id: aliases[s.exercise_id] ?? s.exercise_id }));
-    await api.saveWorkout({ ...item.workout, sets }, idToken);
+    await api.saveWorkout({ ...item.workout, sets }, session.idToken);
+    return true;
   }
 
   async function sendAll(session: SendSession) {
-    // The session is checked after every await: if another account signed in (or this one signed in again),
-    // the drain stops, and nothing more is sent or removed. An item sent but not yet removed is safe to send again.
+    // The session is checked before every call and after every await: if another account signed in (or this
+    // one signed in again), the drain stops, and nothing more is sent, written or removed. An item sent but not
+    // yet removed is safe to send again.
     let items = await oneAtATime(() => readItems());
     // Loop again for items added while sending. Stops at a failure that may pass later; the rest stay.
     while (items.length > 0) {
       for (const item of items) {
         if (!session.isCurrent()) return;
         try {
-          await sendOne(item, session.idToken);
+          if (!(await sendOne(item, session))) return;
         } catch (error) {
           if (!isPermanentRejection(error)) throw error;
-          if (!session.isCurrent()) return;
           // Refused for good: out of the queue, so later items are not blocked, and kept for the user.
-          await oneAtATime(async () => write(failedKey, [...(await readItems(failedKey)), item]));
+          await changeFor(session, failedKey, (failed: OutboxItem[]) => [...failed, item], [] as OutboxItem[]);
         }
         if (!session.isCurrent()) return;
-        await remove(item.id);
+        await changeFor(session, storageKey, (queued: OutboxItem[]) => queued.filter((i) => i.id !== item.id), [] as OutboxItem[]);
       }
       items = await oneAtATime(() => readItems());
     }
