@@ -1,15 +1,16 @@
+import { CATEGORIES } from '../src/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from '../src/demo/fake-backend';
 
 // The Apps Script code, run under Node.
 const backend = require('../backend/Code.js');
 
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
-const NOW = Date.parse('2026-12-12T20:00:00Z');
+const NOW = Date.parse('2026-12-15T20:00:00Z');
 const nowSeconds = NOW / 1000;
 
 // Canonical (lower-case, version 4) UUIDs, as the app makes.
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const ID = { e1: uuid(1), a1: uuid(2), a2: uuid(3), b1: uuid(4), orphan: uuid(5) };
+const ID = { w1: uuid(1), a1: uuid(2), a2: uuid(3), b1: uuid(4), orphan: uuid(5), bench: uuid(10), squat: uuid(11), newEx: uuid(12) };
 
 // An ID token shaped like Google's, so the backend can read its payload before asking Google.
 const jwt = (payload: Record<string, unknown>, signature = 'signature') =>
@@ -33,27 +34,39 @@ const tokenClaims = {
   wrong_iss: claims('member-a@example.com', { iss: 'https://evil.example.com' }),
   expired: claims('member-a@example.com', { exp: String(nowSeconds - 1) }),
   unverified: claims('member-a@example.com', { email_verified: 'false' }),
-  // Member A's address, but a different Google account (e.g. a recycled email).
+  // Member A's address, but a different Google account (e.g. a recycled email, or A's new account).
   other_account_a: claims('member-a@example.com', { sub: 'someone-else' }),
+  // Member A's Google account after its address changed.
+  a_new_email: claims('renamed-a@example.com', { sub: 'sub-member-a@example.com' }),
 };
 const TOKENS = Object.fromEntries(Object.entries(tokenClaims).map(([name, c]) => [name, jwt(c)])) as Record<keyof typeof tokenClaims, string>;
+
+const MEMBER = { user_id: 0, email: 1, name: 2, sub: 3 };
 
 function setup() {
   const db = createFakeDb({
     members: [
-      ['email', 'display_name', 'joined_at', 'google_sub'],
-      ['member-a@example.com', 'Member A', '2026-12-01', ''],
-      ['Member-B@Example.com ', 'Member B', '2026-12-01', ''],
+      ['user_id', 'email', 'display_name', 'google_sub', 'joined_at'],
+      ['', 'member-a@example.com', 'Member A', '', '2026-12-01'],
+      ['', 'Member-B@Example.com ', 'Member B', '', '2026-12-01'],
     ],
-    workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub']],
-    sets: [['entry_id', 'exercise', 'set', 'reps', 'weight_kg']],
+    exercises: [
+      ['id', 'category', 'name', 'created_by', 'created_at'],
+      [ID.bench, 'chest', 'Bench press', 'seed', '2026-12-01T00:00:00.000Z'],
+      [ID.squat, 'legs', 'Squat', 'seed', '2026-12-01T00:00:00.000Z'],
+    ],
+    workouts: [['id', 'user_id', 'started_at', 'finished_at', 'date']],
+    sets: [['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg']],
+    voice_notes: [['id', 'workout_id', 'text', 'created_at']],
   });
   const tokens = createFakeTokenInfo(Object.fromEntries(Object.entries(tokenClaims).map(([name, c]) => [TOKENS[name as keyof typeof TOKENS], c])));
   const cache = createFakeCache();
   const lock = createFakeLock();
+  let ids = 0;
   const deps = {
     clientId: CLIENT_ID,
     nowMs: () => NOW,
+    newId: () => uuid(9000 + ++ids),
     fetchTokenInfo: tokens.fetchTokenInfo,
     sha256Hex: fakeSha256Hex,
     decodeBase64Url: (text: string) => Buffer.from(text, 'base64url').toString('utf8'),
@@ -63,20 +76,23 @@ function setup() {
     db,
   };
   const call = (body: unknown, overrides: Record<string, unknown> = {}) => backend.handleRequest(body, { ...deps, ...overrides });
-  return { db, tokens, cache, lock, call };
+  const userIdOf = (email: string) => db.tabs.members.find((row) => String(row[MEMBER.email]).trim().toLowerCase() === email)?.[MEMBER.user_id];
+  return { db, deps, tokens, cache, lock, call, userIdOf };
 }
 
-const entry = (id: string, extra: Record<string, unknown> = {}) => ({
+const workout = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
-  date: '2026-12-12',
-  raw_text: 'Bench press: 10×60kg, 8×60kg',
-  created_at: '2026-12-12T14:00:00-05:00',
+  date: '2026-12-15',
+  started_at: '2026-12-15T13:00:00-05:00',
+  finished_at: '2026-12-15T14:10:00-05:00',
+  sets: [
+    { exercise_id: ID.bench, position: 1, reps: 10, weight_kg: 60 },
+    { exercise_id: ID.squat, position: 2, reps: 5, weight_kg: 100 },
+    { exercise_id: ID.bench, position: 3, reps: 8, weight_kg: 60 },
+  ],
+  voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
   ...extra,
 });
-const benchSets = [
-  { exercise: 'Bench press', set: 1, reps: 10, weight_kg: 60 },
-  { exercise: 'Bench press', set: 2, reps: 8, weight_kg: 60 },
-];
 
 describe('who may call (fail closed)', () => {
   test('a member gets their display name', () => {
@@ -97,29 +113,38 @@ describe('who may call (fail closed)', () => {
     ['a token with odd characters', 'abc def<script>'],
   ])('%s is refused as unauthenticated', (_, idToken) => {
     const t = setup();
-    for (const action of ['whoami', 'save', 'history', 'feed', 'nope']) {
-      expect(t.call({ action, idToken, entry: entry(ID.e1) })).toEqual({ ok: false, error: 'unauthenticated' });
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed', 'nope']) {
+      expect(t.call({ action, idToken, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
+        ok: false,
+        error: 'unauthenticated',
+      });
     }
     expect(t.db.tabs.workouts).toHaveLength(1);
+    expect(t.db.tabs.exercises).toHaveLength(3);
   });
 
   test('a signed-in Google account that is not in members is refused, for every action', () => {
     const t = setup();
-    for (const action of ['whoami', 'save', 'history', 'feed']) {
-      expect(t.call({ action, idToken: TOKENS.outsider, entry: entry(ID.e1) })).toEqual({ ok: false, error: 'not_member' });
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed']) {
+      expect(t.call({ action, idToken: TOKENS.outsider, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
+        ok: false,
+        error: 'not_member',
+      });
     }
     expect(t.db.tabs.workouts).toHaveLength(1);
+    expect(t.db.tabs.exercises).toHaveLength(3);
   });
 
-  test('with no client ID configured, everything is refused before any token check', () => {
+  test('with no client ID or no spreadsheet configured, everything is refused before any token check', () => {
     const t = setup();
 
     expect(t.call({ action: 'whoami', idToken: TOKENS.a }, { clientId: '' })).toEqual({ ok: false, error: 'not_configured' });
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a }, { db: null })).toEqual({ ok: false, error: 'not_configured' });
     expect(t.tokens.calls).toBe(0);
   });
 
-  test('an unknown action from a member is refused', () => {
-    expect(setup().call({ action: 'deleteEverything', idToken: TOKENS.a })).toEqual({ ok: false, error: 'unknown_action' });
+  test.each(['deleteEverything', 'save', 'constructor', '__proto__', 'hasOwnProperty', 'toString'])('the action %s is unknown', (action) => {
+    expect(setup().call({ action, idToken: TOKENS.a })).toEqual({ ok: false, error: 'unknown_action' });
   });
 
   test('a body that is not an object is a bad request', () => {
@@ -131,7 +156,7 @@ describe('who may call (fail closed)', () => {
     const t = setup();
     expect(t.call({ action: 'whoami', idToken: TOKENS.a }).ok).toBe(true);
 
-    t.db.tabs.members = t.db.tabs.members.filter((row) => row[0] !== 'member-a@example.com');
+    t.db.tabs.members = t.db.tabs.members.filter((row) => row[MEMBER.email] !== 'member-a@example.com');
 
     expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
   });
@@ -150,10 +175,7 @@ describe('who may call (fail closed)', () => {
     const t = setup();
     t.call({ action: 'whoami', idToken: TOKENS.a });
 
-    expect(t.call({ action: 'whoami', idToken: TOKENS.a }, { nowMs: () => NOW + 3601 * 1000 })).toEqual({
-      ok: false,
-      error: 'unauthenticated',
-    });
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a }, { nowMs: () => NOW + 3601 * 1000 })).toEqual({ ok: false, error: 'unauthenticated' });
   });
 
   test('an error inside never leaks details', () => {
@@ -161,334 +183,6 @@ describe('who may call (fail closed)', () => {
     const broken = { ...t.db, readRows: () => { throw new Error('Sheet secret path /x'); } };
 
     expect(t.call({ action: 'whoami', idToken: TOKENS.a }, { db: broken })).toEqual({ ok: false, error: 'server_error' });
-  });
-});
-
-describe('save', () => {
-  test('stores the entry for the email in the token, never one from the body', () => {
-    const t = setup();
-
-    const result = t.call({ action: 'save', idToken: TOKENS.a, email: 'member-b@example.com', entry: { ...entry(ID.e1), user_email: 'member-b@example.com' } });
-
-    expect(result).toEqual({ ok: true, saved: true });
-    expect(t.db.tabs.workouts[1]).toEqual([
-      ID.e1,
-      'member-a@example.com',
-      '2026-12-12',
-      'Bench press: 10×60kg, 8×60kg',
-      '2026-12-12T14:00:00-05:00',
-      'sub-member-a@example.com',
-    ]);
-  });
-
-  test('writes the sets rows before the workouts row, under the lock', () => {
-    const t = setup();
-    const order: string[] = [];
-    const db = { ...t.db, appendRows: (tab: string, rows: unknown[][]) => { order.push(`${tab}:${t.lock.held}`); t.db.appendRows(tab, rows as never); } };
-
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) }, { db });
-
-    expect(order).toEqual(['sets:true', 'workouts:true']);
-    expect(t.db.tabs.sets.slice(1)).toEqual([
-      [ID.e1, 'Bench press', 1, 10, 60],
-      [ID.e1, 'Bench press', 2, 8, 60],
-    ]);
-  });
-
-  test('saving the same id again by the same user writes nothing (a retry)', () => {
-    const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) });
-
-    expect(t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) })).toEqual({ ok: true, saved: false });
-    expect(t.db.tabs.workouts).toHaveLength(2);
-    expect(t.db.tabs.sets).toHaveLength(3);
-  });
-
-  test("an id that belongs to someone else is refused, and their row is untouched", () => {
-    const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1) });
-
-    expect(t.call({ action: 'save', idToken: TOKENS.b, entry: entry(ID.e1, { raw_text: 'overwrite' }) })).toEqual({ ok: false, error: 'conflict' });
-    expect(t.db.tabs.workouts).toHaveLength(2);
-    expect(t.db.tabs.workouts[1][1]).toBe('member-a@example.com');
-  });
-
-  test('a retry after the sets were written but not the workouts row adds no sets twice', () => {
-    const t = setup();
-    t.db.appendRows('sets', [[`'${ID.e1}`, "'Bench press", 1, 10, 60], [`'${ID.e1}`, "'Bench press", 2, 8, 60]]);
-
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) });
-
-    expect(t.db.tabs.sets).toHaveLength(3);
-    expect(t.db.tabs.workouts).toHaveLength(2);
-  });
-
-  test('every text cell is written as text: nothing becomes a formula or a date', () => {
-    const t = setup();
-    const risky = entry(ID.e1, {
-      raw_text: '=IMPORTXML("https://example.com","//a")',
-      sets: [{ exercise: '+cmd', set: 1, reps: 5, weight_kg: 20 }, { exercise: '@sum', set: 1, reps: 5, weight_kg: 0 }, { exercise: '-dip', set: 1, reps: 1, weight_kg: 1 }],
-    });
-
-    expect(t.call({ action: 'save', idToken: TOKENS.a, entry: risky }).ok).toBe(true);
-    expect(t.db.formulas).toEqual([]);
-    expect(t.db.tabs.workouts[1][3]).toBe('=IMPORTXML("https://example.com","//a")');
-    expect(t.db.tabs.sets.slice(1).map((r) => r[1])).toEqual(['+cmd', '@sum', '-dip']);
-  });
-
-  test.each([
-    ['no entry', undefined],
-    ['an id with odd characters', entry('../../x')],
-    ['a long id', entry('x'.repeat(65))],
-    ['an id that is not a UUID', entry('e1')],
-    ['an id like constructor', entry('constructor')],
-    ['an id like __proto__', entry('__proto__')],
-    ['an upper-case UUID', entry('ABCDEF12-0000-4000-8000-000000000001')],
-    ['a bad date', entry(ID.e1, { date: '12/12/2026' })],
-    ['a bad created_at', entry(ID.e1, { created_at: 'yesterday' })],
-    ['an empty note', entry(ID.e1, { raw_text: '   ' })],
-    ['a note over 5,000 characters', entry(ID.e1, { raw_text: 'a'.repeat(5001) })],
-    ['reps over 1000', entry(ID.e1, { sets: [{ exercise: 'Row', set: 1, reps: 1001, weight_kg: 1 }] })],
-    ['reps not whole', entry(ID.e1, { sets: [{ exercise: 'Row', set: 1, reps: 8.5, weight_kg: 1 }] })],
-    ['kg over 1000', entry(ID.e1, { sets: [{ exercise: 'Row', set: 1, reps: 8, weight_kg: 1000.5 }] })],
-    ['kg not a number', entry(ID.e1, { sets: [{ exercise: 'Row', set: 1, reps: 8, weight_kg: '60' }] })],
-    ['an empty exercise name', entry(ID.e1, { sets: [{ exercise: ' ', set: 1, reps: 8, weight_kg: 1 }] })],
-    ['a long exercise name', entry(ID.e1, { sets: [{ exercise: 'x'.repeat(101), set: 1, reps: 8, weight_kg: 1 }] })],
-    ['more than 50 exercises', entry(ID.e1, { sets: Array.from({ length: 51 }, (_, i) => ({ exercise: `E${i}`, set: 1, reps: 1, weight_kg: 1 })) })],
-    ['more than 500 sets', entry(ID.e1, { sets: Array.from({ length: 501 }, (_, i) => ({ exercise: 'Row', set: (i % 1000) + 1, reps: 1, weight_kg: 1 })) })],
-  ])('%s is a bad request and writes nothing', (_, bad) => {
-    const t = setup();
-
-    expect(t.call({ action: 'save', idToken: TOKENS.a, entry: bad })).toEqual({ ok: false, error: 'bad_request' });
-    expect(t.db.tabs.workouts).toHaveLength(1);
-    expect(t.db.tabs.sets).toHaveLength(1);
-  });
-});
-
-describe('history', () => {
-  test("returns only the caller's own rows and their sets", () => {
-    const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1, { sets: benchSets }) });
-    t.call({ action: 'save', idToken: TOKENS.b, entry: entry(ID.b1, { sets: [{ exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }] }) });
-
-    expect(t.call({ action: 'history', idToken: TOKENS.a })).toEqual({
-      ok: true,
-      workouts: [{ id: ID.a1, date: '2026-12-12', raw_text: 'Bench press: 10×60kg, 8×60kg', created_at: '2026-12-12T14:00:00-05:00' }],
-      sets: [
-        { entry_id: ID.a1, exercise: 'Bench press', set: 1, reps: 10, weight_kg: 60 },
-        { entry_id: ID.a1, exercise: 'Bench press', set: 2, reps: 8, weight_kg: 60 },
-      ],
-    });
-  });
-
-  test('sets with no workouts row (a half-finished save) are left out', () => {
-    const t = setup();
-    t.db.appendRows('sets', [[`'${ID.orphan}`, "'Row", 1, 1, 1]]);
-
-    expect(t.call({ action: 'history', idToken: TOKENS.a }).sets).toEqual([]);
-  });
-
-  test('works with tabs not created yet', () => {
-    const t = setup();
-    delete t.db.tabs.workouts;
-    delete t.db.tabs.sets;
-
-    expect(t.call({ action: 'history', idToken: TOKENS.a })).toEqual({ ok: true, workouts: [], sets: [] });
-  });
-});
-
-describe('feed', () => {
-  function withPosts() {
-    const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1, { created_at: '2026-12-12T10:00:00-05:00', sets: benchSets }) });
-    t.call({ action: 'save', idToken: TOKENS.b, entry: entry(ID.b1, { created_at: '2026-12-12T12:00:00-05:00', raw_text: 'ベンチ60キロ10回' }) });
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a2, { created_at: '2026-12-11T19:00:00-05:00', raw_text: 'squat 80 5x5' }) });
-    return t;
-  }
-
-  test("everyone's workouts, newest first, by display name, with 'isYou' and sets, and no emails", () => {
-    const result = withPosts().call({ action: 'feed', idToken: TOKENS.a });
-
-    expect(result.ok).toBe(true);
-    expect(result.items.map((i: { id: string; author: string; isYou: boolean }) => [i.id, i.author, i.isYou])).toEqual([
-      [ID.b1, 'Member B', false],
-      [ID.a1, 'Member A', true],
-      [ID.a2, 'Member A', true],
-    ]);
-    expect(result.items[1].sets).toEqual(benchSets);
-    expect(result.items[0].sets).toEqual([]);
-    expect(JSON.stringify(result)).not.toMatch(/@example\.com/i);
-    expect(result.nextCursor).toBeNull();
-  });
-
-  test('only current members are shown; a removed member leaves the feed but their rows stay', () => {
-    const t = withPosts();
-    t.db.tabs.members = t.db.tabs.members.filter((row) => !String(row[0]).toLowerCase().includes('member-b'));
-
-    const result = t.call({ action: 'feed', idToken: TOKENS.a });
-
-    expect(result.items.map((i: { id: string }) => i.id)).toEqual([ID.a1, ID.a2]);
-    expect(t.db.tabs.workouts).toHaveLength(4);
-  });
-
-  test('pages with a cursor: no item twice, none missed', () => {
-    const t = withPosts();
-
-    const first = t.call({ action: 'feed', idToken: TOKENS.a, limit: 2 });
-    const second = t.call({ action: 'feed', idToken: TOKENS.a, limit: 2, cursor: first.nextCursor });
-
-    expect(first.items.map((i: { id: string }) => i.id)).toEqual([ID.b1, ID.a1]);
-    expect(second.items.map((i: { id: string }) => i.id)).toEqual([ID.a2]);
-    expect(second.nextCursor).toBeNull();
-  });
-
-  test('at most 50 per page, and a bad cursor is a bad request', () => {
-    const t = setup();
-    for (let i = 0; i < 55; i++) {
-      t.call({ action: 'save', idToken: TOKENS.a, entry: entry(uuid(100 + i), { created_at: `2026-12-12T${String(10 + (i % 10)).padStart(2, '0')}:${String(i).padStart(2, '0')}:00-05:00` }) });
-    }
-
-    const page = t.call({ action: 'feed', idToken: TOKENS.a, limit: 500 });
-    expect(page.items).toHaveLength(50);
-    expect(page.nextCursor).not.toBeNull();
-    expect(t.call({ action: 'feed', idToken: TOKENS.a, cursor: 'x|y|z' })).toEqual({ ok: false, error: 'bad_request' });
-  });
-});
-
-describe('the Apps Script entry points', () => {
-  test('setup creates the missing tabs with their headers', () => {
-    const db = createFakeDb({});
-    backend.ensureTabs(db);
-
-    expect(db.tabs).toEqual({
-      members: [['email', 'display_name', 'joined_at', 'google_sub']],
-      workouts: [['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub']],
-      sets: [['entry_id', 'exercise', 'set', 'reps', 'weight_kg']],
-    });
-  });
-
-  test('parsing the POST body: text/plain JSON, size limited', () => {
-    expect(backend.parseBody({ postData: { contents: '{"action":"whoami"}' } })).toEqual({ action: 'whoami' });
-    expect(backend.parseBody({ postData: { contents: 'not json' } })).toBeNull();
-    expect(backend.parseBody({})).toBeNull();
-    expect(backend.parseBody({ postData: { contents: JSON.stringify({ x: 'a'.repeat(300000) }) } })).toBeNull();
-  });
-});
-
-describe('fix round: v2.0 backend', () => {
-  test('with no spreadsheet configured (setup not run), everything is refused', () => {
-    expect(setup().call({ action: 'whoami', idToken: TOKENS.a }, { db: null })).toEqual({ ok: false, error: 'not_configured' });
-  });
-
-  describe('orphan sets (a save interrupted after the sets write)', () => {
-    function interrupted() {
-      const t = setup();
-      // The earlier save wrote its sets, then failed before the workouts row.
-      t.db.appendRows('sets', [[`'${ID.e1}`, "'Old exercise", 1, 1, 1]]);
-      return t;
-    }
-
-    test('a retry by the same user with different sets keeps only the new sets', () => {
-      const t = interrupted();
-
-      expect(t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) })).toEqual({ ok: true, saved: true });
-      expect(t.db.tabs.sets.slice(1)).toEqual([
-        [ID.e1, 'Bench press', 1, 10, 60],
-        [ID.e1, 'Bench press', 2, 8, 60],
-      ]);
-    });
-
-    test('another user saving that id gets only their own sets', () => {
-      const t = interrupted();
-
-      t.call({ action: 'save', idToken: TOKENS.b, entry: entry(ID.e1, { sets: [{ exercise: 'Squat', set: 1, reps: 5, weight_kg: 100 }] }) });
-
-      expect(t.db.tabs.sets.slice(1)).toEqual([[ID.e1, 'Squat', 1, 5, 100]]);
-      expect(t.db.tabs.workouts[1][1]).toBe('member-b@example.com');
-    });
-
-    test('a voice note with that id leaves no orphan sets behind', () => {
-      const t = interrupted();
-
-      t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { raw_text: 'squat 80' }) });
-
-      expect(t.db.tabs.sets).toHaveLength(1);
-    });
-  });
-
-  test('writes are flushed after the sets and after the workouts row, before the lock is released', () => {
-    const t = setup();
-    const events: string[] = [];
-    const db = {
-      ...t.db,
-      appendRows: (tab: string, rows: never) => {
-        events.push(`append ${tab}`);
-        t.db.appendRows(tab, rows);
-      },
-    };
-    const flush = () => events.push(`flush (lock held: ${t.lock.held})`);
-    // The first request records the member's Google account id (its own flush); count after it.
-    t.call({ action: 'whoami', idToken: TOKENS.a });
-
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { sets: benchSets }) }, { db, flush });
-
-    expect(events).toEqual(['append sets', 'flush (lock held: true)', 'append workouts', 'flush (lock held: true)']);
-  });
-
-  test.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('an action named %s is unknown', (action) => {
-    expect(setup().call({ action, idToken: TOKENS.a })).toEqual({ ok: false, error: 'unknown_action' });
-  });
-
-  describe('identity: the Google account is fixed on first sign-in', () => {
-    test("a member's first sign-in records their Google account id", () => {
-      const t = setup();
-
-      t.call({ action: 'whoami', idToken: TOKENS.a });
-
-      expect(t.db.tabs.members[1][3]).toBe('sub-member-a@example.com');
-    });
-
-    test('afterwards, another Google account with the same email is refused', () => {
-      const t = setup();
-      t.call({ action: 'whoami', idToken: TOKENS.a });
-
-      expect(t.call({ action: 'whoami', idToken: TOKENS.other_account_a })).toEqual({ ok: false, error: 'not_member' });
-      expect(t.call({ action: 'whoami', idToken: TOKENS.a }).ok).toBe(true);
-      expect(t.db.tabs.members[1][3]).toBe('sub-member-a@example.com');
-    });
-
-    test('a token with no account id is refused', () => {
-      const t = setup();
-      const noSub = jwt({ ...claims('member-a@example.com'), sub: undefined });
-      t.tokens.claimsByToken[noSub] = { ...claims('member-a@example.com'), sub: undefined };
-
-      expect(t.call({ action: 'whoami', idToken: noSub })).toEqual({ ok: false, error: 'unauthenticated' });
-    });
-  });
-
-  describe('created_at range', () => {
-    test.each([
-      ['2019-12-31T23:59:59Z', false],
-      ['2020-01-01T00:00:00Z', true],
-      [new Date(NOW + 86_400_000).toISOString(), true],
-      [new Date(NOW + 86_400_000 + 1000).toISOString(), false],
-    ])('%s is accepted: %s', (created_at, accepted) => {
-      const result = setup().call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.e1, { created_at }) });
-
-      expect(result.ok).toBe(accepted);
-    });
-
-    test('the cursor reads back exactly what it wrote', () => {
-      const t = setup();
-      t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1, { created_at: '2020-01-01T00:00:00Z' }) });
-      t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a2, { created_at: '2020-01-01T00:00:00Z' }) });
-
-      const first = t.call({ action: 'feed', idToken: TOKENS.a, limit: 1 });
-      const second = t.call({ action: 'feed', idToken: TOKENS.a, limit: 1, cursor: first.nextCursor });
-
-      expect(first.nextCursor).toBe(`${Date.parse('2020-01-01T00:00:00Z')}|${first.items[0].id}`);
-      expect([first.items[0].id, second.items[0].id].sort()).toEqual([ID.a1, ID.a2].sort());
-    });
   });
 
   describe('quota guard: the token is read before asking Google', () => {
@@ -505,54 +199,72 @@ describe('fix round: v2.0 backend', () => {
 
     test('a token with the right audience but a forged signature still fails at tokeninfo', () => {
       const t = setup();
-      const forged = jwt(claims('member-a@example.com'), 'forged');
 
-      expect(t.call({ action: 'whoami', idToken: forged })).toEqual({ ok: false, error: 'unauthenticated' });
+      expect(t.call({ action: 'whoami', idToken: jwt(claims('member-a@example.com'), 'forged') })).toEqual({ ok: false, error: 'unauthenticated' });
       expect(t.tokens.calls).toBe(1);
     });
   });
+
+  test('a token with no account id is refused', () => {
+    const t = setup();
+    const noSub = jwt({ ...claims('member-a@example.com'), sub: undefined });
+    t.tokens.claimsByToken[noSub] = { ...claims('member-a@example.com'), sub: undefined };
+
+    expect(t.call({ action: 'whoami', idToken: noSub })).toEqual({ ok: false, error: 'unauthenticated' });
+  });
 });
 
-describe('fix round 2: rows belong to a Google account, not an email', () => {
-  // The owner clears Member A's google_sub, and the address now belongs to someone else (a recycled email).
-  function recycled() {
+describe('identity: sub → google_sub → user_id', () => {
+  test("the first sign-in records the Google account id and makes the member's user_id", () => {
     const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1, { sets: benchSets }) });
-    t.db.tabs.members = t.db.tabs.members.map((row) => (row[0] === 'member-a@example.com' ? [row[0], row[1], row[2], ''] : row));
-    expect(t.call({ action: 'whoami', idToken: TOKENS.other_account_a }).ok).toBe(true);
-    return t;
-  }
 
-  test("the new holder of a recycled email sees none of the old holder's rows in History", () => {
-    expect(recycled().call({ action: 'history', idToken: TOKENS.other_account_a })).toEqual({ ok: true, workouts: [], sets: [] });
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+
+    const row = t.db.tabs.members[1];
+    expect(row[MEMBER.sub]).toBe('sub-member-a@example.com');
+    expect(row[MEMBER.user_id]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  test("the old holder's rows leave the feed; they are not shown as the new holder's", () => {
-    const result = recycled().call({ action: 'feed', idToken: TOKENS.b });
-
-    expect(result.items.map((i: { id: string }) => i.id)).toEqual([]);
-  });
-
-  test("the new holder cannot claim the old holder's entry id", () => {
-    const t = recycled();
-
-    expect(t.call({ action: 'save', idToken: TOKENS.other_account_a, entry: entry(ID.a1) })).toEqual({ ok: false, error: 'conflict' });
-  });
-
-  test("a member's own retry is still matched by their Google account", () => {
+  test('an existing user_id is kept', () => {
     const t = setup();
-    t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1) });
+    t.db.tabs.members[1][MEMBER.user_id] = 'kept-id';
 
-    expect(t.call({ action: 'save', idToken: TOKENS.a, entry: entry(ID.a1) })).toEqual({ ok: true, saved: false });
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+
+    expect(t.db.tabs.members[1][MEMBER.user_id]).toBe('kept-id');
   });
 
-  test('old rows with no user_sub are left out of History and the feed', () => {
+  test('afterwards, another Google account with the same email is refused', () => {
     const t = setup();
     t.call({ action: 'whoami', idToken: TOKENS.a });
-    t.db.appendRows('workouts', [[`'${ID.a2}`, "'member-a@example.com", "'2026-12-12", "'old row", "'2026-12-12T10:00:00-05:00", '']]);
 
-    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts).toEqual([]);
-    expect(t.call({ action: 'feed', idToken: TOKENS.a }).items).toEqual([]);
+    expect(t.call({ action: 'whoami', idToken: TOKENS.other_account_a })).toEqual({ ok: false, error: 'not_member' });
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a }).ok).toBe(true);
+  });
+
+  test('the recorded Google account is found by its id even after its address changed', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a_new_email })).toEqual({ ok: true, displayName: 'Member A' });
+  });
+
+  test('two member rows with the same Google account id are refused', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    t.db.tabs.members.push(['', 'copy@example.com', 'Copy', 'sub-member-a@example.com', '2026-12-01']);
+
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
+  });
+
+  test('the owner moves a member to another Google account by clearing google_sub; their history stays', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.db.tabs.members[1][MEMBER.sub] = '';
+
+    expect(t.call({ action: 'whoami', idToken: TOKENS.other_account_a }).ok).toBe(true);
+    expect(t.call({ action: 'history', idToken: TOKENS.other_account_a }).workouts.map((w: { id: string }) => w.id)).toEqual([ID.a1]);
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
   });
 
   test('members are read once per request', () => {
@@ -565,4 +277,431 @@ describe('fix round 2: rows belong to a Google account, not an email', () => {
 
     expect(reads).toBe(1);
   });
+});
+
+describe('exercises', () => {
+  test('lists the whole catalog: id, category and name', () => {
+    expect(setup().call({ action: 'exercises', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      exercises: [
+        { id: ID.bench, category: 'chest', name: 'Bench press' },
+        { id: ID.squat, category: 'legs', name: 'Squat' },
+      ],
+    });
+  });
+
+  test('a row with an unknown category is left out', () => {
+    const t = setup();
+    t.db.tabs.exercises.push([uuid(13), 'wings', 'Flap', 'seed', '2026-12-01']);
+
+    expect(t.call({ action: 'exercises', idToken: TOKENS.a }).exercises).toHaveLength(2);
+  });
+
+  test('adding a new name stores it for everyone, by the caller, as text', () => {
+    const t = setup();
+
+    const result = t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: '  Lat   pulldown ' } });
+
+    expect(result).toEqual({ ok: true, exercise: { id: ID.newEx, category: 'back', name: 'Lat pulldown' } });
+    expect(t.db.tabs.exercises[3]).toEqual([ID.newEx, 'back', 'Lat pulldown', t.userIdOf('member-a@example.com'), new Date(NOW).toISOString()]);
+    expect(t.call({ action: 'exercises', idToken: TOKENS.b }).exercises.map((e: { id: string }) => e.id)).toContain(ID.newEx);
+  });
+
+  test('a name already in that category, ignoring case and spaces, gives back the existing exercise', () => {
+    const t = setup();
+
+    const result = t.call({ action: 'addExercise', idToken: TOKENS.b, exercise: { id: ID.newEx, category: 'chest', name: 'benchpress' } });
+
+    expect(result).toEqual({ ok: true, exercise: { id: ID.bench, category: 'chest', name: 'Bench press' } });
+    expect(t.db.tabs.exercises).toHaveLength(3);
+  });
+
+  test('the same name in another category is a different exercise', () => {
+    const t = setup();
+
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'other', name: 'Bench press' } }).exercise.id).toBe(ID.newEx);
+  });
+
+  test('a retry of the same id gives back what was stored', () => {
+    const t = setup();
+    t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } });
+
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
+      ok: true,
+      exercise: { id: ID.newEx, category: 'back', name: 'Row' },
+    });
+    expect(t.db.tabs.exercises).toHaveLength(4);
+  });
+
+  test('is written under the lock and flushed', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    const events: string[] = [];
+    const db = { ...t.db, appendRows: (tab: string, rows: never) => { events.push(`append ${tab} (lock held: ${t.lock.held})`); t.db.appendRows(tab, rows); } };
+
+    t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } }, { db, flush: () => events.push(`flush (lock held: ${t.lock.held})`) });
+
+    expect(events).toEqual(['append exercises (lock held: true)', 'flush (lock held: true)']);
+  });
+
+  test('names are stored as text: nothing becomes a formula', () => {
+    const t = setup();
+    t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'other', name: '=HYPERLINK("x")' } });
+
+    expect(t.db.formulas).toEqual([]);
+    expect(t.db.tabs.exercises[3][2]).toBe('=HYPERLINK("x")');
+  });
+
+  test.each([
+    ['no exercise', undefined],
+    ['an id that is not a UUID', { id: 'x1', category: 'back', name: 'Row' }],
+    ['an unknown category', { id: ID.newEx, category: 'wings', name: 'Row' }],
+    ['a category like constructor', { id: ID.newEx, category: 'constructor', name: 'Row' }],
+    ['an empty name', { id: ID.newEx, category: 'back', name: '   ' }],
+    ['a name over 60 characters', { id: ID.newEx, category: 'back', name: 'x'.repeat(61) }],
+    ['a name that is not text', { id: ID.newEx, category: 'back', name: 5 }],
+  ])('%s is a bad request and writes nothing', (_, exercise) => {
+    const t = setup();
+
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.db.tabs.exercises).toHaveLength(3);
+  });
+
+  test('a full catalog takes no more exercises', () => {
+    const t = setup();
+    for (let i = 0; i < backend.LIMITS.catalog; i++) t.db.tabs.exercises.push([uuid(20000 + i), 'other', `E${i}`, 'seed', '2026-12-01']);
+
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({ ok: false, error: 'bad_request' });
+  });
+
+  test('works before the tab exists, and creates it', () => {
+    const t = setup();
+    delete t.db.tabs.exercises;
+
+    expect(t.call({ action: 'exercises', idToken: TOKENS.a })).toEqual({ ok: true, exercises: [] });
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } }).ok).toBe(true);
+    expect(t.db.tabs.exercises[0]).toEqual(backend.TABS.exercises);
+  });
+});
+
+describe('saveWorkout', () => {
+  test("stores the Workout for the caller's user_id, never anyone from the body", () => {
+    const t = setup();
+
+    const result = t.call({ action: 'saveWorkout', idToken: TOKENS.a, user_id: 'someone', workout: { ...workout(ID.w1), user_id: 'someone' } });
+
+    expect(result).toEqual({ ok: true, saved: true });
+    expect(t.db.tabs.workouts[1]).toEqual([ID.w1, t.userIdOf('member-a@example.com'), '2026-12-15T13:00:00-05:00', '2026-12-15T14:10:00-05:00', '2026-12-15']);
+    expect(t.db.tabs.sets.slice(1).map((row) => row.slice(1))).toEqual([
+      [ID.w1, ID.bench, 1, 10, 60],
+      [ID.w1, ID.squat, 2, 5, 100],
+      [ID.w1, ID.bench, 3, 8, 60],
+    ]);
+    expect(t.db.tabs.voice_notes.slice(1).map((row) => row.slice(1))).toEqual([[ID.w1, 'felt strong', '2026-12-15T13:30:00-05:00']]);
+    // Row ids are made by the backend and all differ.
+    const rowIds = [...t.db.tabs.sets.slice(1), ...t.db.tabs.voice_notes.slice(1)].map((row) => row[0]);
+    expect(new Set(rowIds).size).toBe(4);
+  });
+
+  test('sets and voice notes are written and flushed before the workouts row, under the lock', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    const events: string[] = [];
+    const db = { ...t.db, appendRows: (tab: string, rows: never) => { events.push(`append ${tab}`); t.db.appendRows(tab, rows); } };
+
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) }, { db, flush: () => events.push(`flush (lock held: ${t.lock.held})`) });
+
+    expect(events).toEqual(['append sets', 'append voice_notes', 'flush (lock held: true)', 'append workouts', 'flush (lock held: true)']);
+  });
+
+  test('a voice-only Workout and a sets-only Workout are both fine', () => {
+    const t = setup();
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { voice_notes: [] }) }).ok).toBe(true);
+  });
+
+  test('saving the same id again by the same member writes nothing (a retry)', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) });
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) })).toEqual({ ok: true, saved: false });
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+
+  test('an id that belongs to another member is refused, and their rows are untouched', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) });
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.w1, { voice_notes: [] }) })).toEqual({ ok: false, error: 'conflict' });
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.workouts[1][1]).toBe(t.userIdOf('member-a@example.com'));
+  });
+
+  test('sets and voice notes left by an interrupted save of that id are replaced, for whoever saves it', () => {
+    const t = setup();
+    t.db.appendRows('sets', [[`'${uuid(50)}`, `'${ID.w1}`, `'${ID.squat}`, 1, 1, 1]]);
+    t.db.appendRows('voice_notes', [[`'${uuid(51)}`, `'${ID.w1}`, "'old note", "'2026-12-15T13:00:00-05:00"]]);
+
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.w1) });
+
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes.slice(1).map((row) => row[2])).toEqual(['felt strong']);
+  });
+
+  test('every text cell is written as text: nothing becomes a formula or a date', () => {
+    const t = setup();
+    const risky = workout(ID.w1, { voice_notes: [{ text: '=IMPORTXML("https://example.com","//a")', created_at: '2026-12-15T13:30:00-05:00' }, { text: '+1', created_at: '2026-12-15T13:31:00-05:00' }] });
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: risky }).ok).toBe(true);
+    expect(t.db.formulas).toEqual([]);
+    expect(t.db.tabs.voice_notes[1][2]).toBe('=IMPORTXML("https://example.com","//a")');
+  });
+
+  const set = (extra: Record<string, unknown> = {}) => ({ exercise_id: ID.bench, position: 1, reps: 8, weight_kg: 60, ...extra });
+  const note = (extra: Record<string, unknown> = {}) => ({ text: 'ok', created_at: '2026-12-15T13:30:00-05:00', ...extra });
+  test.each([
+    ['no workout', undefined],
+    ['an id that is not a UUID', workout('w1')],
+    ['an upper-case UUID', workout('ABCDEF12-0000-4000-8000-000000000001')],
+    ['a bad date', workout(ID.w1, { date: '12/15/2026' })],
+    ['a bad started_at', workout(ID.w1, { started_at: 'this morning' })],
+    ['a finish before the start', workout(ID.w1, { finished_at: '2026-12-15T12:59:00-05:00' })],
+    ['a Workout over 12 hours', workout(ID.w1, { finished_at: '2026-12-16T01:00:01-05:00' })],
+    ['a start before 2020', workout(ID.w1, { started_at: '2019-12-31T23:00:00Z', finished_at: '2019-12-31T23:30:00Z' })],
+    ['a finish more than a day ahead', workout(ID.w1, { started_at: new Date(NOW + 86_400_000).toISOString(), finished_at: new Date(NOW + 86_400_000 + 1000).toISOString() })],
+    ['nothing in it', workout(ID.w1, { sets: [], voice_notes: [] })],
+    ['sets that are not a list', workout(ID.w1, { sets: 'x' })],
+    ['more than 100 sets', workout(ID.w1, { sets: Array.from({ length: 101 }, (_, i) => set({ position: i + 1 })) })],
+    ['positions not 1..N', workout(ID.w1, { sets: [set({ position: 1 }), set({ position: 3 })] })],
+    ['an exercise not in the catalog', workout(ID.w1, { sets: [set({ exercise_id: uuid(77) })] })],
+    ['an exercise id like constructor', workout(ID.w1, { sets: [set({ exercise_id: 'constructor' })] })],
+    ['reps over 1000', workout(ID.w1, { sets: [set({ reps: 1001 })] })],
+    ['reps not whole', workout(ID.w1, { sets: [set({ reps: 8.5 })] })],
+    ['kg over 1000', workout(ID.w1, { sets: [set({ weight_kg: 1000.5 })] })],
+    ['kg not a number', workout(ID.w1, { sets: [set({ weight_kg: '60' })] })],
+    ['more than 20 voice notes', workout(ID.w1, { voice_notes: Array.from({ length: 21 }, () => note()) })],
+    ['an empty voice note', workout(ID.w1, { voice_notes: [note({ text: '  ' })] })],
+    ['a voice note over 2,000 characters', workout(ID.w1, { voice_notes: [note({ text: 'a'.repeat(2001) })] })],
+    ['a voice note with a bad time', workout(ID.w1, { voice_notes: [note({ created_at: 'later' })] })],
+  ])('%s is a bad request and writes nothing', (_, bad) => {
+    const t = setup();
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: bad })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.db.tabs.workouts).toHaveLength(1);
+    expect(t.db.tabs.sets).toHaveLength(1);
+    expect(t.db.tabs.voice_notes).toHaveLength(1);
+  });
+
+  test('exactly 12 hours, 100 sets and 20 voice notes are accepted', () => {
+    const t = setup();
+    const full = workout(ID.w1, {
+      finished_at: '2026-12-16T01:00:00-05:00',
+      sets: Array.from({ length: 100 }, (_, i) => set({ position: i + 1 })),
+      voice_notes: Array.from({ length: 20 }, () => note({ text: 'a'.repeat(2000) })),
+    });
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: full })).toEqual({ ok: true, saved: true });
+  });
+
+  test('works before the tabs exist, and creates them', () => {
+    const t = setup();
+    delete t.db.tabs.workouts;
+    delete t.db.tabs.sets;
+    delete t.db.tabs.voice_notes;
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) }).ok).toBe(true);
+    expect(t.db.tabs.voice_notes[0]).toEqual(backend.TABS.voice_notes);
+  });
+});
+
+const card = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  date: '2026-12-15',
+  started_at: '2026-12-15T13:00:00-05:00',
+  finished_at: '2026-12-15T14:10:00-05:00',
+  sets: [
+    { exercise_id: ID.bench, exercise: 'Bench press', category: 'chest', position: 1, reps: 10, weight_kg: 60 },
+    { exercise_id: ID.squat, exercise: 'Squat', category: 'legs', position: 2, reps: 5, weight_kg: 100 },
+    { exercise_id: ID.bench, exercise: 'Bench press', category: 'chest', position: 3, reps: 8, weight_kg: 60 },
+  ],
+  voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
+  ...extra,
+});
+
+describe('history', () => {
+  test("returns only the caller's own Workouts as cards, newest first", () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { started_at: '2026-12-14T13:00:00-05:00', finished_at: '2026-12-14T14:00:00-05:00', date: '2026-12-14' }) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+
+    const result = t.call({ action: 'history', idToken: TOKENS.a });
+
+    expect(result.workouts.map((w: { id: string }) => w.id)).toEqual([ID.a2, ID.a1]);
+    expect(result.workouts[0]).toEqual(card(ID.a2));
+  });
+
+  test('sets come back in position order and voice notes in time order, however the rows are sorted', () => {
+    const t = setup();
+    t.call({
+      action: 'saveWorkout',
+      idToken: TOKENS.a,
+      workout: workout(ID.w1, { voice_notes: [{ text: 'second', created_at: '2026-12-15T13:40:00-05:00' }, { text: 'first', created_at: '2026-12-15T13:20:00-05:00' }] }),
+    });
+    t.db.tabs.sets = [t.db.tabs.sets[0], ...t.db.tabs.sets.slice(1).reverse()];
+
+    const [w] = t.call({ action: 'history', idToken: TOKENS.a }).workouts;
+
+    expect(w.sets.map((s: { position: number }) => s.position)).toEqual([1, 2, 3]);
+    expect(w.voice_notes.map((n: { text: string }) => n.text)).toEqual(['first', 'second']);
+  });
+
+  test('sets and voice notes with no workouts row (an interrupted save) are left out', () => {
+    const t = setup();
+    t.db.appendRows('sets', [[`'${uuid(50)}`, `'${ID.orphan}`, `'${ID.bench}`, 1, 1, 1]]);
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a })).toEqual({ ok: true, workouts: [] });
+  });
+
+  test('an exercise missing from the catalog shows as "Exercise"', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) });
+    t.db.tabs.exercises = t.db.tabs.exercises.filter((row) => row[0] !== ID.squat);
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets[1]).toMatchObject({ exercise_id: ID.squat, exercise: 'Exercise', category: 'other' });
+  });
+
+  test('works with tabs not created yet', () => {
+    const t = setup();
+    for (const tab of ['workouts', 'sets', 'voice_notes', 'exercises']) delete t.db.tabs[tab];
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a })).toEqual({ ok: true, workouts: [] });
+  });
+});
+
+describe('feed', () => {
+  function withWorkouts() {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { started_at: '2026-12-15T10:00:00-05:00', finished_at: '2026-12-15T11:00:00-05:00' }) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1, { started_at: '2026-12-15T12:00:00-05:00', finished_at: '2026-12-15T12:30:00-05:00', sets: [] }) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { date: '2026-12-14', started_at: '2026-12-14T19:00:00-05:00', finished_at: '2026-12-14T20:00:00-05:00' }) });
+    return t;
+  }
+
+  test("everyone's Workouts, newest start first, by display name, with 'isYou', and no emails or user ids", () => {
+    const t = withWorkouts();
+    const result = t.call({ action: 'feed', idToken: TOKENS.a });
+
+    expect(result.items.map((i: { id: string; author: string; isYou: boolean }) => [i.id, i.author, i.isYou])).toEqual([
+      [ID.b1, 'Member B', false],
+      [ID.a1, 'Member A', true],
+      [ID.a2, 'Member A', true],
+    ]);
+    expect(result.items[1]).toEqual({ ...card(ID.a1, { started_at: '2026-12-15T10:00:00-05:00', finished_at: '2026-12-15T11:00:00-05:00' }), author: 'Member A', isYou: true });
+    const text = JSON.stringify(result);
+    expect(text).not.toMatch(/@example\.com/i);
+    expect(text).not.toContain(String(t.userIdOf('member-a@example.com')));
+    expect(result.nextCursor).toBeNull();
+  });
+
+  test('only current members are shown; a removed member leaves the feed but their rows stay', () => {
+    const t = withWorkouts();
+    t.db.tabs.members = t.db.tabs.members.filter((row) => !String(row[MEMBER.email]).toLowerCase().includes('member-b'));
+
+    expect(t.call({ action: 'feed', idToken: TOKENS.a }).items.map((i: { id: string }) => i.id)).toEqual([ID.a1, ID.a2]);
+    expect(t.db.tabs.workouts).toHaveLength(4);
+  });
+
+  test('pages with a cursor: no item twice, none missed, and the cursor reads back what it wrote', () => {
+    const t = withWorkouts();
+
+    const first = t.call({ action: 'feed', idToken: TOKENS.a, limit: 2 });
+    const second = t.call({ action: 'feed', idToken: TOKENS.a, limit: 2, cursor: first.nextCursor });
+
+    expect(first.items.map((i: { id: string }) => i.id)).toEqual([ID.b1, ID.a1]);
+    expect(first.nextCursor).toBe(`${Date.parse('2026-12-15T10:00:00-05:00')}|${ID.a1}`);
+    expect(second.items.map((i: { id: string }) => i.id)).toEqual([ID.a2]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  test('Workouts starting at the same moment page by id, with none missed', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) });
+
+    const first = t.call({ action: 'feed', idToken: TOKENS.a, limit: 1 });
+    const second = t.call({ action: 'feed', idToken: TOKENS.a, limit: 1, cursor: first.nextCursor });
+
+    expect([first.items[0].id, second.items[0].id].sort()).toEqual([ID.a1, ID.a2]);
+  });
+
+  test('at most 50 per page, and a bad cursor is a bad request', () => {
+    const t = setup();
+    for (let i = 0; i < 55; i++) {
+      const start = new Date(NOW - (i + 1) * 3_600_000).toISOString();
+      t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(100 + i), { started_at: start, finished_at: start }) });
+    }
+
+    const page = t.call({ action: 'feed', idToken: TOKENS.a, limit: 500 });
+    expect(page.items).toHaveLength(50);
+    expect(page.nextCursor).not.toBeNull();
+    expect(t.call({ action: 'feed', idToken: TOKENS.a, cursor: 'x|y|z' })).toEqual({ ok: false, error: 'bad_request' });
+  });
+});
+
+describe('the Apps Script entry points', () => {
+  test('setup creates the missing tabs with their headers, and gives each member a user_id', () => {
+    const db = createFakeDb({ members: [backend.TABS.members, ['', 'friend@example.com', 'Friend', '', '2026-12-15'], ['kept', 'other@example.com', 'Other', '', '2026-12-15']] });
+    let n = 0;
+
+    backend.prepareDb(db, () => `new-id-${++n}`);
+
+    expect(Object.keys(db.tabs).sort()).toEqual(['exercises', 'members', 'sets', 'voice_notes', 'workouts']);
+    expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
+    expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual(['new-id-1', 'kept']);
+  });
+
+  test('the tabs are the approved ones', () => {
+    expect(backend.TABS).toEqual({
+      members: ['user_id', 'email', 'display_name', 'google_sub', 'joined_at'],
+      exercises: ['id', 'category', 'name', 'created_by', 'created_at'],
+      workouts: ['id', 'user_id', 'started_at', 'finished_at', 'date'],
+      sets: ['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg'],
+      voice_notes: ['id', 'workout_id', 'text', 'created_at'],
+    });
+  });
+
+  test('parsing the POST body: text/plain JSON, size limited', () => {
+    expect(backend.parseBody({ postData: { contents: '{"action":"whoami"}' } })).toEqual({ action: 'whoami' });
+    expect(backend.parseBody({ postData: { contents: 'not json' } })).toBeNull();
+    expect(backend.parseBody({})).toBeNull();
+    expect(backend.parseBody({ postData: { contents: JSON.stringify({ x: 'a'.repeat(300000) }) } })).toBeNull();
+  });
+});
+
+test('the app and the backend have the same categories, in the same order', () => {
+  expect(backend.CATEGORIES).toEqual(CATEGORIES.map((c) => c.id));
+});
+
+test('the app checks the same limits as the backend', () => {
+  const { WORKOUT_LIMITS } = require('../src/limits');
+  expect(WORKOUT_LIMITS).toEqual({
+    hours: backend.LIMITS.workoutHours,
+    sets: backend.LIMITS.sets,
+    voiceNotes: backend.LIMITS.voiceNotes,
+    voiceNoteChars: backend.LIMITS.voiceNoteChars,
+    reps: backend.LIMITS.reps,
+    kg: backend.LIMITS.kg,
+    exerciseNameChars: backend.LIMITS.exerciseNameChars,
+  });
+});
+
+test('setup refuses tabs left from an earlier version, so no data lands in the wrong columns', () => {
+  const db = createFakeDb({ members: [['email', 'display_name', 'joined_at', 'google_sub'], ['friend@example.com', 'Friend', '2026-12-12', '']] });
+
+  expect(() => backend.prepareDb(db, () => 'id')).toThrow(/members/);
+  expect(db.tabs.members[1][0]).toBe('friend@example.com');
 });

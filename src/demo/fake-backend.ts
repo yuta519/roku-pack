@@ -11,6 +11,10 @@ export function createFakeDb(tabs: Tabs = {}, onChange: (tabs: Tabs) => void = (
   const db = {
     tabs,
     formulas: [] as string[],
+    // The first row, or null if there is no such tab.
+    readHeader(tab: string): FakeCell[] | null {
+      return db.tabs[tab]?.[0] ?? null;
+    },
     readRows(tab: string): FakeCell[][] {
       return (db.tabs[tab] ?? []).slice(1).map((row) => [...row]);
     },

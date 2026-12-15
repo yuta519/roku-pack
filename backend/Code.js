@@ -2,39 +2,47 @@
  * Roku Pack backend: a Google Apps Script web app bound to the "Roku Pack DB" spreadsheet.
  * Paste this file into Extensions > Apps Script (see README), run `setup` once from the editor,
  * then deploy as a web app: Execute as Me, Who has access Anyone. Every request is refused unless
- * it carries a valid Google ID token for this app's client ID and the email is in `members`.
+ * it carries a valid Google ID token for this app's client ID of someone in `members`.
  *
  * All logic is in handleRequest, which gets its Google services as `deps`, so it runs under
  * Node in the tests (test/backend.test.ts) and in demo mode.
  */
 
 var TABS = {
-  // google_sub: the member's Google account id, recorded on their first sign-in.
-  members: ['email', 'display_name', 'joined_at', 'google_sub'],
-  // user_sub: the Google account id from the verified token. Rows belong to it, not to the email,
-  // so someone who later gets a recycled email address never sees or claims the old holder's rows.
-  workouts: ['id', 'user_email', 'date', 'raw_text', 'created_at', 'user_sub'],
-  sets: ['entry_id', 'exercise', 'set', 'reps', 'weight_kg'],
+  // user_id: our own id for the member, made by the script. google_sub: the Google account id, recorded on
+  // first sign-in; it only links the Google account to the member.
+  members: ['user_id', 'email', 'display_name', 'google_sub', 'joined_at'],
+  exercises: ['id', 'category', 'name', 'created_by', 'created_at'],
+  // One gym visit, Start to Finish. Rows belong to user_id.
+  workouts: ['id', 'user_id', 'started_at', 'finished_at', 'date'],
+  // position: the set's order in the whole workout (1..N).
+  sets: ['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg'],
+  voice_notes: ['id', 'workout_id', 'text', 'created_at'],
 };
-var MEMBER_SUB_COLUMN = 3;
-var WORKOUT_SUB_COLUMN = 5;
+var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
+var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
 
+// The same ids, in the same order, as src/categories.ts (checked by a test).
+var CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other'];
+
+// The app checks the same limits (src/limits.ts, checked by a test).
 var LIMITS = {
-  noteChars: 5000,
-  exerciseChars: 100,
-  exercises: 50,
-  sets: 500,
+  workoutHours: 12,
+  sets: 100,
+  voiceNotes: 20,
+  voiceNoteChars: 2000,
   reps: 1000,
   kg: 1000,
-  setNumber: 1000,
+  exerciseNameChars: 60,
+  catalog: 1000,
   feedPage: 50,
   bodyChars: 200000,
-  // created_at must be after this and at most a day ahead of now.
+  // Times must be after this and at most a day ahead of now.
   earliestTime: Date.UTC(2020, 0, 1),
   futureMs: 24 * 60 * 60 * 1000,
 };
 
-// Entry ids are canonical UUIDs, as the app makes them (lower case).
+// Ids made by the app are canonical UUIDs (lower case).
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 var GOOGLE_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 // A good token check is reused for at most this long (and never past the token's expiry).
@@ -130,35 +138,52 @@ function claimsAreValid(claims, clientId, nowSeconds) {
   );
 }
 
-// email → { name, sub, row }. A Map, so no email can collide with an object's built-in names.
 function readMembers(db) {
-  var members = new Map();
-  db.readRows('members').forEach(function (row, index) {
-    var email = normaliseEmail(row[0]);
-    if (email) members.set(email, { name: cellText(row[1]).trim() || 'Friend', sub: cellText(row[MEMBER_SUB_COLUMN]).trim(), row: index });
+  return db.readRows('members').map(function (row, index) {
+    return {
+      row: index,
+      userId: cellText(row[MEMBER.userId]).trim(),
+      email: normaliseEmail(row[MEMBER.email]),
+      name: cellText(row[MEMBER.name]).trim() || 'Friend',
+      sub: cellText(row[MEMBER.sub]).trim(),
+    };
   });
-  return members;
 }
 
-// Trust on first use: the first sign-in records the Google account id; later requests must match it,
-// so someone who gets a recycled email address cannot take over the member.
-// Returns the members map for the rest of the request (members is read once), or null if refused.
+// The member for this Google account: the row with its google_sub, or else the one row with its email and
+// no google_sub yet (trust on first use). Null when none, or when it is not clear which (fail closed).
+function findMember(members, caller) {
+  var bySub = members.filter(function (m) {
+    return m.sub === caller.sub;
+  });
+  if (bySub.length > 0) return bySub.length === 1 ? bySub[0] : null;
+  var byEmail = members.filter(function (m) {
+    return m.email && m.email === caller.email;
+  });
+  return byEmail.length === 1 && !byEmail[0].sub ? byEmail[0] : null;
+}
+
+// Maps the token's sub → members.google_sub → user_id. The first sign-in records the Google account id,
+// and a missing user_id is made then. Returns { members, me } (members read once per request), or null.
 function checkMemberAccount(caller, deps) {
   var members = readMembers(deps.db);
-  var member = members.get(caller.email);
-  if (!member) return null;
-  if (member.sub) return member.sub === caller.sub ? members : null;
+  var me = findMember(members, caller);
+  if (!me) return null;
+  if (me.sub && me.userId) return { members: members, me: me };
   return deps.lock.withLock(function () {
     var fresh = readMembers(deps.db);
-    var row = fresh.get(caller.email);
+    var row = findMember(fresh, caller);
     if (!row) return null;
     if (!row.sub) {
-      deps.db.setCell('members', row.row, MEMBER_SUB_COLUMN, asText(caller.sub));
-      deps.flush();
+      deps.db.setCell('members', row.row, MEMBER.sub, asText(caller.sub));
       row.sub = caller.sub;
-      return fresh;
     }
-    return row.sub === caller.sub ? fresh : null;
+    if (!row.userId) {
+      row.userId = deps.newId();
+      deps.db.setCell('members', row.row, MEMBER.userId, asText(row.userId));
+    }
+    deps.flush();
+    return { members: fresh, me: row };
   });
 }
 
@@ -172,12 +197,12 @@ function handleRequest(body, deps) {
     var caller = verifyIdToken(body.idToken, deps);
     if (!caller) return fail('unauthenticated');
 
-    var members = checkMemberAccount(caller, deps);
-    if (!members) return fail('not_member');
+    var account = checkMemberAccount(caller, deps);
+    if (!account) return fail('not_member');
 
     var action = typeof body.action === 'string' ? ACTIONS.get(body.action) : undefined;
     if (!action) return fail('unknown_action');
-    return action(body, { email: caller.email, sub: caller.sub, members: members }, deps);
+    return action(body, { me: account.me, members: account.members }, deps);
   } catch (e) {
     // Never return or log details: they could include data or the token.
     return fail('server_error');
@@ -188,41 +213,94 @@ var ACTIONS = new Map([
   [
     'whoami',
     function (body, caller) {
-      return ok({ displayName: caller.members.get(caller.email).name });
+      return ok({ displayName: caller.me.name });
     },
   ],
   [
-    'save',
+    'exercises',
     function (body, caller, deps) {
-      var entry = validateEntry(body.entry, deps.nowMs());
-      if (!entry) return fail('bad_request');
+      return ok({
+        exercises: readExercises(deps.db).map(function (e) {
+          return { id: e.id, category: e.category, name: e.name };
+        }),
+      });
+    },
+  ],
+  [
+    'addExercise',
+    function (body, caller, deps) {
+      var exercise = validateExercise(body.exercise);
+      if (!exercise) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        var catalog = readExercises(deps.db);
+        // A retry of the same id, or the same name in the category (ignoring case and spaces): the existing one.
+        var existing = catalog.filter(function (e) {
+          return e.id === exercise.id || (e.category === exercise.category && nameKey(e.name) === nameKey(exercise.name));
+        })[0];
+        if (existing) return ok({ exercise: { id: existing.id, category: existing.category, name: existing.name } });
+        if (deps.db.readRows('exercises').length >= LIMITS.catalog) return fail('bad_request');
+        deps.db.ensureTab('exercises', TABS.exercises);
+        deps.db.appendRows('exercises', [
+          [asText(exercise.id), asText(exercise.category), asText(exercise.name), asText(caller.me.userId), asText(new Date(deps.nowMs()).toISOString())],
+        ]);
+        deps.flush();
+        return ok({ exercise: exercise });
+      });
+    },
+  ],
+  [
+    'saveWorkout',
+    function (body, caller, deps) {
+      var workout = validateWorkout(body.workout, deps.nowMs());
+      if (!workout) return fail('bad_request');
       return deps.lock.withLock(function () {
         var existing = deps.db.readRows('workouts').filter(function (row) {
-          return cellText(row[0]) === entry.id;
+          return cellText(row[WORKOUT.id]) === workout.id;
         })[0];
         if (existing) {
-          // A retry of the caller's own save writes nothing; anyone else's id (by Google account) is refused.
-          return cellText(existing[WORKOUT_SUB_COLUMN]) === caller.sub ? ok({ saved: false }) : fail('conflict');
+          // A retry of the caller's own save writes nothing; another member's id is refused.
+          return cellText(existing[WORKOUT.userId]) === caller.me.userId ? ok({ saved: false }) : fail('conflict');
         }
-        deps.db.ensureTab('workouts', TABS.workouts);
-        deps.db.ensureTab('sets', TABS.sets);
-        // Sets with no workouts row are left from a save that was interrupted; they are not this entry's.
-        deps.db.deleteRows('sets', function (row) {
-          return cellText(row[0]) === entry.id;
+        var known = new Set(
+          readExercises(deps.db).map(function (e) {
+            return e.id;
+          }),
+        );
+        if (
+          !workout.sets.every(function (s) {
+            return known.has(s.exercise_id);
+          })
+        ) {
+          return fail('bad_request');
+        }
+        ['workouts', 'sets', 'voice_notes'].forEach(function (tab) {
+          deps.db.ensureTab(tab, TABS[tab]);
         });
-        // Sets first, the workouts row last: a workouts row means "fully saved".
-        if (entry.sets.length > 0) {
+        // Rows with no workouts row are left from a save that was interrupted; they are not this Workout's.
+        var ofThisWorkout = function (row) {
+          return cellText(row[1]) === workout.id;
+        };
+        deps.db.deleteRows('sets', ofThisWorkout);
+        deps.db.deleteRows('voice_notes', ofThisWorkout);
+        // Sets and voice notes first, the workouts row last: a workouts row means "fully saved".
+        if (workout.sets.length > 0) {
           deps.db.appendRows(
             'sets',
-            entry.sets.map(function (s) {
-              return [asText(entry.id), asText(s.exercise), s.set, s.reps, s.weight_kg];
+            workout.sets.map(function (s) {
+              return [asText(deps.newId()), asText(workout.id), asText(s.exercise_id), s.position, s.reps, s.weight_kg];
+            }),
+          );
+        }
+        if (workout.voice_notes.length > 0) {
+          deps.db.appendRows(
+            'voice_notes',
+            workout.voice_notes.map(function (n) {
+              return [asText(deps.newId()), asText(workout.id), asText(n.text), asText(n.created_at)];
             }),
           );
         }
         deps.flush();
-        deps.db.appendRows('workouts', [
-          [asText(entry.id), asText(caller.email), asText(entry.date), asText(entry.raw_text), asText(entry.created_at), asText(caller.sub)],
-        ]);
+        deps.db.appendRows('workouts', [[asText(workout.id), asText(caller.me.userId), asText(workout.started_at), asText(workout.finished_at), asText(workout.date)]]);
         deps.flush();
         return ok({ saved: true });
       });
@@ -231,13 +309,14 @@ var ACTIONS = new Map([
   [
     'history',
     function (body, caller, deps) {
-      var workouts = deps.db
-        .readRows('workouts')
-        .filter(function (row) {
-          return cellText(row[WORKOUT_SUB_COLUMN]) === caller.sub;
-        })
-        .map(workoutFromRow);
-      return ok({ workouts: workouts, sets: setsFor(deps.db, workouts) });
+      var own = deps.db.readRows('workouts').filter(function (row) {
+        return cellText(row[WORKOUT.userId]) === caller.me.userId;
+      });
+      return ok({
+        workouts: workoutCards(deps.db, own.map(workoutFromRow).sort(newestFirst)).map(function (c) {
+          return c.card;
+        }),
+      });
     },
   ],
   [
@@ -250,24 +329,17 @@ var ACTIONS = new Map([
         if (!cursor) return fail('bad_request');
       }
 
-      // Only rows whose Google account is a current member's (members.google_sub); by display name, never by email.
-      var memberBySub = new Map();
+      // Only Workouts of current members; by display name, never by email or user_id.
+      var memberByUserId = new Map();
       caller.members.forEach(function (member) {
-        if (member.sub) memberBySub.set(member.sub, member);
+        if (member.userId) memberByUserId.set(member.userId, member);
       });
       var posts = deps.db
         .readRows('workouts')
         .filter(function (row) {
-          return memberBySub.has(cellText(row[WORKOUT_SUB_COLUMN]));
+          return memberByUserId.has(cellText(row[WORKOUT.userId]));
         })
-        .map(function (row) {
-          var sub = cellText(row[WORKOUT_SUB_COLUMN]);
-          var workout = workoutFromRow(row);
-          workout.author = memberBySub.get(sub).name;
-          workout.isYou = sub === caller.sub;
-          workout.time = Math.max(0, Date.parse(workout.created_at) || 0);
-          return workout;
-        })
+        .map(workoutFromRow)
         .sort(newestFirst);
       if (cursor) {
         posts = posts.filter(function (p) {
@@ -276,14 +348,12 @@ var ACTIONS = new Map([
       }
 
       var page = posts.slice(0, limit);
-      var setsById = new Map();
-      setsFor(deps.db, page).forEach(function (s) {
-        if (!setsById.has(s.entry_id)) setsById.set(s.entry_id, []);
-        setsById.get(s.entry_id).push({ exercise: s.exercise, set: s.set, reps: s.reps, weight_kg: s.weight_kg });
-      });
       return ok({
-        items: page.map(function (p) {
-          return { id: p.id, author: p.author, isYou: p.isYou, date: p.date, created_at: p.created_at, raw_text: p.raw_text, sets: setsById.get(p.id) || [] };
+        items: workoutCards(deps.db, page).map(function (c) {
+          var item = c.card;
+          item.author = memberByUserId.get(c.userId).name;
+          item.isYou = c.userId === caller.me.userId;
+          return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
       });
@@ -291,7 +361,7 @@ var ACTIONS = new Map([
   ],
 ]);
 
-// Newest first; ties by id, so paging never repeats or skips a post.
+// Newest start first; ties by id, so paging never repeats or skips a Workout.
 function newestFirst(a, b) {
   if (a.time !== b.time) return b.time - a.time;
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
@@ -313,57 +383,135 @@ function decodeCursor(value) {
 }
 
 function workoutFromRow(row) {
-  return { id: cellText(row[0]), date: cellText(row[2]).slice(0, 10), raw_text: cellText(row[3]), created_at: cellText(row[4]) };
+  var startedAt = cellText(row[WORKOUT.startedAt]);
+  return {
+    id: cellText(row[WORKOUT.id]),
+    userId: cellText(row[WORKOUT.userId]),
+    started_at: startedAt,
+    finished_at: cellText(row[WORKOUT.finishedAt]),
+    date: cellText(row[WORKOUT.date]).slice(0, 10),
+    time: Math.max(0, Date.parse(startedAt) || 0),
+  };
 }
 
-// Sets of these workouts, in the order saved. Sets with no workouts row are left out.
-function setsFor(db, workouts) {
-  var ids = new Set(
-    workouts.map(function (w) {
-      return w.id;
+// The catalog, without rows that are not a known category.
+function readExercises(db) {
+  var exercises = [];
+  db.readRows('exercises').forEach(function (row) {
+    var id = cellText(row[0]);
+    var category = cellText(row[1]);
+    if (id && CATEGORIES.indexOf(category) !== -1) exercises.push({ id: id, category: category, name: cellText(row[2]) });
+  });
+  return exercises;
+}
+
+// The cards of these Workouts, in the same order: sets by position (with the exercise's name), voice notes by
+// time. Sets and voice notes with no workouts row are left out.
+function workoutCards(db, workouts) {
+  var exerciseById = new Map(
+    readExercises(db).map(function (e) {
+      return [e.id, e];
     }),
   );
-  var sets = [];
-  db.readRows('sets').forEach(function (row) {
-    var entryId = cellText(row[0]);
-    var numbers = [row[2], row[3], row[4]].map(Number);
-    if (!ids.has(entryId) || row[2] === '' || numbers.some(function (n) { return !isFinite(n); })) return;
-    sets.push({ entry_id: entryId, exercise: cellText(row[1]), set: numbers[0], reps: numbers[1], weight_kg: numbers[2] });
+  var setsById = new Map();
+  var notesById = new Map();
+  workouts.forEach(function (w) {
+    setsById.set(w.id, []);
+    notesById.set(w.id, []);
   });
-  return sets;
+  db.readRows('sets').forEach(function (row) {
+    var list = setsById.get(cellText(row[1]));
+    var numbers = [row[3], row[4], row[5]].map(Number);
+    if (!list || row[3] === '' || numbers.some(function (n) { return !isFinite(n); })) return;
+    var exerciseId = cellText(row[2]);
+    var exercise = exerciseById.get(exerciseId);
+    list.push({
+      exercise_id: exerciseId,
+      exercise: exercise ? exercise.name : 'Exercise',
+      category: exercise ? exercise.category : 'other',
+      position: numbers[0],
+      reps: numbers[1],
+      weight_kg: numbers[2],
+    });
+  });
+  db.readRows('voice_notes').forEach(function (row) {
+    var list = notesById.get(cellText(row[1]));
+    if (list) list.push({ text: cellText(row[2]), created_at: cellText(row[3]) });
+  });
+  return workouts.map(function (w) {
+    return {
+      userId: w.userId,
+      card: {
+        id: w.id,
+        date: w.date,
+        started_at: w.started_at,
+        finished_at: w.finished_at,
+        sets: setsById.get(w.id).sort(function (a, b) {
+          return a.position - b.position;
+        }),
+        voice_notes: notesById.get(w.id).sort(function (a, b) {
+          return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
+        }),
+      },
+    };
+  });
 }
 
 // ---- Checking what the app sends ----
 
-function validateEntry(entry, nowMs) {
-  if (!entry || typeof entry !== 'object') return null;
-  var id = entry.id;
-  var date = entry.date;
-  var created = entry.created_at;
-  var text = entry.raw_text;
-  if (typeof id !== 'string' || !UUID.test(id)) return null;
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  if (typeof created !== 'string' || created.length > 40) return null;
-  var time = Date.parse(created);
-  if (!isFinite(time) || time < LIMITS.earliestTime || time > nowMs + LIMITS.futureMs) return null;
-  if (typeof text !== 'string' || !text.trim() || text.length > LIMITS.noteChars) return null;
+// Names match ignoring case and spaces.
+function nameKey(name) {
+  return String(name).replace(/\s+/g, '').toLowerCase();
+}
 
-  var rawSets = entry.sets === undefined ? [] : entry.sets;
+function validateExercise(exercise) {
+  if (!exercise || typeof exercise !== 'object') return null;
+  if (typeof exercise.id !== 'string' || !UUID.test(exercise.id)) return null;
+  if (typeof exercise.category !== 'string' || CATEGORIES.indexOf(exercise.category) === -1) return null;
+  if (typeof exercise.name !== 'string') return null;
+  var name = exercise.name.trim().replace(/\s+/g, ' ');
+  if (!name || name.length > LIMITS.exerciseNameChars) return null;
+  return { id: exercise.id, category: exercise.category, name: name };
+}
+
+// A time string within the allowed range, as ms; or NaN.
+function timeIn(value, nowMs) {
+  if (typeof value !== 'string' || value.length > 40) return NaN;
+  var time = Date.parse(value);
+  return isFinite(time) && time >= LIMITS.earliestTime && time <= nowMs + LIMITS.futureMs ? time : NaN;
+}
+
+function validateWorkout(workout, nowMs) {
+  if (!workout || typeof workout !== 'object') return null;
+  if (typeof workout.id !== 'string' || !UUID.test(workout.id)) return null;
+  if (typeof workout.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(workout.date)) return null;
+  var started = timeIn(workout.started_at, nowMs);
+  var finished = timeIn(workout.finished_at, nowMs);
+  if (!isFinite(started) || !isFinite(finished) || finished < started) return null;
+  if (finished - started > LIMITS.workoutHours * 60 * 60 * 1000) return null;
+
+  var rawSets = workout.sets === undefined ? [] : workout.sets;
+  var rawNotes = workout.voice_notes === undefined ? [] : workout.voice_notes;
   if (!Array.isArray(rawSets) || rawSets.length > LIMITS.sets) return null;
-  var names = new Set();
+  if (!Array.isArray(rawNotes) || rawNotes.length > LIMITS.voiceNotes) return null;
+  if (rawSets.length + rawNotes.length === 0) return null;
+
   var sets = [];
   for (var i = 0; i < rawSets.length; i++) {
     var s = rawSets[i];
-    if (!s || typeof s !== 'object' || typeof s.exercise !== 'string') return null;
-    var name = s.exercise.trim();
-    if (!name || name.length > LIMITS.exerciseChars) return null;
-    if (!isWhole(s.set, 1, LIMITS.setNumber) || !isWhole(s.reps, 1, LIMITS.reps)) return null;
+    if (!s || typeof s !== 'object' || typeof s.exercise_id !== 'string' || !UUID.test(s.exercise_id)) return null;
+    if (s.position !== i + 1 || !isWhole(s.reps, 1, LIMITS.reps)) return null;
     if (typeof s.weight_kg !== 'number' || !isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > LIMITS.kg) return null;
-    names.add(name.toLowerCase());
-    sets.push({ exercise: name, set: s.set, reps: s.reps, weight_kg: s.weight_kg });
+    sets.push({ exercise_id: s.exercise_id, position: s.position, reps: s.reps, weight_kg: s.weight_kg });
   }
-  if (names.size > LIMITS.exercises) return null;
-  return { id: id, date: date, created_at: created, raw_text: text, sets: sets };
+  var notes = [];
+  for (var j = 0; j < rawNotes.length; j++) {
+    var n = rawNotes[j];
+    if (!n || typeof n !== 'object' || typeof n.text !== 'string') return null;
+    if (!n.text.trim() || n.text.length > LIMITS.voiceNoteChars || !isFinite(timeIn(n.created_at, nowMs))) return null;
+    notes.push({ text: n.text, created_at: n.created_at });
+  }
+  return { id: workout.id, date: workout.date, started_at: workout.started_at, finished_at: workout.finished_at, sets: sets, voice_notes: notes };
 }
 
 function isWhole(value, min, max) {
@@ -382,9 +530,22 @@ function parseBody(e) {
   }
 }
 
-function ensureTabs(db) {
+// Creates missing tabs and gives each member row a user_id. Refuses tabs with other headers (from an
+// earlier version), so nothing is written into the wrong columns.
+function prepareDb(db, newId) {
+  Object.keys(TABS).forEach(function (tab) {
+    var header = db.readHeader(tab);
+    if (!header) return;
+    var same = TABS[tab].every(function (name, i) {
+      return cellText(header[i]) === name;
+    });
+    if (!same) throw new Error('The ' + tab + ' tab is from an earlier version. Delete the old tabs, then run setup again.');
+  });
   Object.keys(TABS).forEach(function (tab) {
     db.ensureTab(tab, TABS[tab]);
+  });
+  readMembers(db).forEach(function (member) {
+    if (member.email && !member.userId) db.setCell('members', member.row, MEMBER.userId, asText(newId()));
   });
 }
 
@@ -403,17 +564,15 @@ function doGet() {
   return json(fail('unknown_action'));
 }
 
-// Run once from the editor. A web app cannot see its bound spreadsheet ("getActiveSpreadsheet" is not
-// available there), so this saves the spreadsheet's id for requests to open, and creates the tabs.
+// Run once from the editor (and again after adding members, to give them a user_id). A web app cannot see its
+// bound spreadsheet ("getActiveSpreadsheet" is not available there), so this saves the spreadsheet's id for
+// requests to open, and creates the tabs.
 function setup() {
   var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  PropertiesService.getScriptProperties().setProperty('DB_SPREADSHEET_ID', spreadsheet.getId());
-  var db = spreadsheetDb(spreadsheet);
-  ensureTabs(db);
-  // Headers in full, e.g. the google_sub column on a members tab made earlier.
-  Object.keys(TABS).forEach(function (tab) {
-    spreadsheet.getSheetByName(tab).getRange(1, 1, 1, TABS[tab].length).setValues([TABS[tab]]);
+  prepareDb(spreadsheetDb(spreadsheet), function () {
+    return Utilities.getUuid();
   });
+  PropertiesService.getScriptProperties().setProperty('DB_SPREADSHEET_ID', spreadsheet.getId());
 }
 
 function realDeps() {
@@ -424,6 +583,9 @@ function realDeps() {
     clientId: properties.getProperty('GOOGLE_CLIENT_ID') || '',
     nowMs: function () {
       return Date.now();
+    },
+    newId: function () {
+      return Utilities.getUuid();
     },
     fetchTokenInfo: function (idToken) {
       var response = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), {
@@ -472,6 +634,12 @@ function spreadsheetDb(spreadsheet) {
     readRows: function (tab) {
       return rowsOf(spreadsheet.getSheetByName(tab), tab);
     },
+    // The first row, or null if there is no such tab.
+    readHeader: function (tab) {
+      var sheet = spreadsheet.getSheetByName(tab);
+      if (!sheet) return null;
+      return sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+    },
     appendRows: function (tab, rows) {
       var sheet = spreadsheet.getSheetByName(tab);
       sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, TABS[tab].length).setValues(rows);
@@ -496,5 +664,5 @@ function spreadsheetDb(spreadsheet) {
 
 // For the tests and demo mode (Node / the app bundle). Apps Script has no `module`.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { handleRequest: handleRequest, ensureTabs: ensureTabs, parseBody: parseBody, validateEntry: validateEntry, TABS: TABS, LIMITS: LIMITS };
+  module.exports = { handleRequest: handleRequest, prepareDb: prepareDb, parseBody: parseBody, TABS: TABS, LIMITS: LIMITS, CATEGORIES: CATEGORIES };
 }
