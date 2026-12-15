@@ -2,6 +2,22 @@
 
 Record a gym workout by voice or with a form, and see your friends' workouts. Each entry is kept on the phone first, then sent to a small Google Apps Script web app that stores everyone's workouts in one spreadsheet (**Roku Pack DB**) in the owner's Drive. Design: [`docs/design.md`](docs/design.md); architecture: [`docs/architecture.md`](docs/architecture.md).
 
+## Set up on a new machine
+
+With [Nix](https://nixos.org/download/) (flakes on) and [direnv](https://direnv.net/), the dev shell gives the right Node (24, from nixpkgs-unstable) and git:
+
+```bash
+git clone <repo-url> roku-pack && cd roku-pack
+direnv allow      # loads the shell from flake.nix (.envrc: use flake); or run `nix develop`
+npm ci
+npm test
+npm run web:demo  # the app with a fake backend, no Google setup needed
+```
+
+- The shell is defined for Apple silicon Macs and 64-bit Linux (x86_64, aarch64). nixpkgs-unstable no longer supports Intel Macs; use nvm there.
+- Without Nix, nvm still works: `nvm use` reads `.nvmrc` (24).
+- `.env` is not in the repo: copy `.env.example` and fill in the OAuth client ID and the web app URL (see "Backend setup" and "App configuration" below). Demo mode needs neither.
+
 ## Run locally
 
 ```bash

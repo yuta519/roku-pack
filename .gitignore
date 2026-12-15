@@ -42,3 +42,6 @@ yarn-error.*
 
 # Local OAuth client ID
 .env
+
+# direnv cache for the Nix dev shell
+.direnv/
