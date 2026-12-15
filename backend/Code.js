@@ -163,8 +163,9 @@ function readMembers(db) {
 // The member for this Google account: the row with its google_sub, or else the one row with its email and
 // no google_sub yet (trust on first use). Null when none, or when it is not clear which (fail closed).
 function findMember(members, caller) {
+  // A row with no email is paused by the owner: it lets nobody in.
   var bySub = members.filter(function (m) {
-    return m.sub === caller.sub;
+    return m.email && m.sub === caller.sub;
   });
   if (bySub.length > 0) return bySub.length === 1 && bySub[0].idOk ? bySub[0] : null;
   var byEmail = members.filter(function (m) {
@@ -349,10 +350,10 @@ var ACTIONS = new Map([
         if (!cursor) return fail('bad_request');
       }
 
-      // Only Workouts of current members; by display name, never by email or user_id.
+      // Only Workouts of current members (not paused); by display name, never by email or user_id.
       var memberByUserId = new Map();
       caller.members.forEach(function (member) {
-        if (member.userId && member.idOk) memberByUserId.set(member.userId, member);
+        if (member.email && member.userId && member.idOk) memberByUserId.set(member.userId, member);
       });
       var posts = deps.db
         .readRows('workouts')

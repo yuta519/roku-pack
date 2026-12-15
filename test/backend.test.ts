@@ -288,6 +288,18 @@ describe('identity: sub → google_sub → user_id', () => {
     expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
   });
 
+  test('the owner pauses a member by clearing their email: refused and out of the feed; putting it back restores both', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.db.tabs.members[1][MEMBER.email] = '';
+
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items).toEqual([]);
+
+    t.db.tabs.members[1][MEMBER.email] = 'member-a@example.com';
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items.map((i: { id: string }) => i.id)).toEqual([ID.a1]);
+  });
+
   test('members are read once per request', () => {
     const t = setup();
     t.call({ action: 'whoami', idToken: TOKENS.a });
