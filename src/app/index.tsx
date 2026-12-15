@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -14,6 +14,9 @@ export default function SignInScreen() {
   const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [notMember, setNotMember] = useState(false);
+  // From the account menu: Switch account or Sign out.
+  const { reason } = useLocalSearchParams<{ reason?: string }>();
+  const hint = reason === 'switch' ? 'Pick the account to use.' : reason === 'signedOut' ? 'Signed out.' : null;
 
   useEffect(() => {
     (async () => {
@@ -60,7 +63,10 @@ export default function SignInScreen() {
           {notMember ? (
             <NotMember onSignedIn={onSignedIn} onForgotten={() => setNotMember(false)} />
           ) : (
-            <GoogleSignInButton onSignedIn={onSignedIn} />
+            <>
+              {hint && <Text style={styles.note}>{hint}</Text>}
+              <GoogleSignInButton onSignedIn={onSignedIn} />
+            </>
           )}
           {message && <Text style={[styles.warning, { textAlign: 'center' }]}>{message}</Text>}
         </View>

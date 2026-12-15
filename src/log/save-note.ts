@@ -1,12 +1,8 @@
-import type { SetRow } from '../entry';
+import { WORKOUT_LIMITS } from '../limits';
 
-export type NoteToSave = { rawText: string; sets?: SetRow[] };
+export type NoteToSave = { rawText: string };
 
-// Resolves true once the note is stored on the phone (it is sent afterwards).
+// Resolves true once the note is added to the open Workout on the phone.
 export type SaveNote = (note: NoteToSave) => Promise<boolean>;
 
-// Well under the Sheets limit of 50,000 characters per cell; a longer note would block the queue.
-export const MAX_NOTE_LENGTH = 5000;
-
-export const noteLengthError = (rawText: string): string | null =>
-  rawText.length > MAX_NOTE_LENGTH ? 'Too long to save. Please shorten it.' : null;
+export const MAX_NOTE_LENGTH = WORKOUT_LIMITS.voiceNoteChars;

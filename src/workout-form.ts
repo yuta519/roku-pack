@@ -1,14 +1,18 @@
-import type { SetRow } from './entry';
+import type { Exercise } from './api-client';
+import type { Category } from './categories';
+import type { NewSet } from './current-workout';
+import { WORKOUT_LIMITS } from './limits';
 
 // What the boxes hold, as typed.
 export type FormSet = { reps: string; kg: string };
-// `id` stays with the card when other cards are added or removed.
-export type FormExercise = { id: number; name: string; sets: FormSet[] };
+// `id` stays with the card when other cards are added or removed. `category` is the one being browsed until
+// an exercise is picked.
+export type FormExercise = { id: number; category: Category | null; exercise: Exercise | null; sets: FormSet[] };
 
-export type FormResult = { ok: true; rawText: string; sets: SetRow[] } | { ok: false; error: string };
+export type FormResult = { ok: true; sets: NewSet[] } | { ok: false; error: string };
 
 let lastCardId = 0;
-export const emptyExercise = (): FormExercise => ({ id: ++lastCardId, name: '', sets: [{ reps: '', kg: '' }] });
+export const emptyExercise = (): FormExercise => ({ id: ++lastCardId, category: null, exercise: null, sets: [{ reps: '', kg: '' }] });
 
 // "Use" on the last-time line: the card's sets become last time's sets.
 export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[]): FormExercise => ({
@@ -57,11 +61,7 @@ export function addSet(exercise: FormExercise): FormExercise {
 
 const isBlankSet = (set: FormSet) => !set.reps.trim() && !set.kg.trim();
 
-// The same limits as the backend (backend/Code.js), so an entry is not refused after it is queued.
-const MAX_EXERCISES = 50;
-const MAX_SETS = 500;
-const MAX_REPS = 1000;
-const MAX_KG = 1000;
+const { reps: MAX_REPS, kg: MAX_KG } = WORKOUT_LIMITS;
 
 // Whole number 1–1000, or null.
 function parseReps(text: string): number | null {
@@ -80,37 +80,29 @@ function parseKg(text: string): number | null {
   return Number.isFinite(value) && value >= 0 && value <= MAX_KG ? value : null;
 }
 
+// The sets of one form Save, in card order. Errors name the card and set as shown on screen.
 export function readForm(exercises: FormExercise[]): FormResult {
-  const sets: SetRow[] = [];
-  const lines: string[] = [];
+  const sets: NewSet[] = [];
 
-  for (const [cardIndex, exercise] of exercises.entries()) {
-    const name = exercise.name.trim();
-    if (!name && exercise.sets.every(isBlankSet)) continue;
-    // Errors name the card and set as shown on screen, blank sets included.
-    const place = name || `Exercise ${cardIndex + 1}`;
-    if (!name) return { ok: false, error: `${place}: give it a name.` };
+  for (const [cardIndex, card] of exercises.entries()) {
+    const exercise = card.exercise;
+    if (!exercise && card.sets.every(isBlankSet)) continue;
+    if (!exercise) return { ok: false, error: `Exercise ${cardIndex + 1}: pick an exercise.` };
 
-    const parts: string[] = [];
-    for (const [setIndex, set] of exercise.sets.entries()) {
+    let count = 0;
+    for (const [setIndex, set] of card.sets.entries()) {
       if (isBlankSet(set)) continue;
       const reps = parseReps(set.reps);
-      if (reps === null) return { ok: false, error: `${place}, set ${setIndex + 1}: reps must be a whole number from 1 to 1000.` };
+      const place = `${exercise.name}, set ${setIndex + 1}`;
+      if (reps === null) return { ok: false, error: `${place}: reps must be a whole number from 1 to ${MAX_REPS}.` };
       const kg = parseKg(set.kg);
-      if (kg === null) return { ok: false, error: `${place}, set ${setIndex + 1}: weight must be from 0 to 1000 kg.` };
-
-      // Saved sets count from 1 without the blank ones.
-      sets.push({ exercise: name, set: parts.length + 1, reps, weight_kg: kg });
-      parts.push(`${reps}×${kg}kg`);
+      if (kg === null) return { ok: false, error: `${place}: weight must be from 0 to ${MAX_KG} kg.` };
+      sets.push({ exercise_id: exercise.id, exercise: exercise.name, category: exercise.category, reps, weight_kg: kg });
+      count += 1;
     }
-    if (parts.length === 0) return { ok: false, error: `${place}: add at least one set with reps.` };
-    lines.push(`${name}: ${parts.join(', ')}`);
+    if (count === 0) return { ok: false, error: `${exercise.name}: add at least one set with reps.` };
   }
 
-  if (lines.length === 0) return { ok: false, error: 'Add an exercise name and at least one set with reps.' };
-  if (new Set(sets.map((s) => s.exercise.toLowerCase())).size > MAX_EXERCISES) {
-    return { ok: false, error: `Too many exercises: at most ${MAX_EXERCISES} in one entry.` };
-  }
-  if (sets.length > MAX_SETS) return { ok: false, error: `Too many sets: at most ${MAX_SETS} in one entry.` };
-  return { ok: true, rawText: lines.join('\n'), sets };
+  if (sets.length === 0) return { ok: false, error: 'Pick an exercise and add at least one set with reps.' };
+  return { ok: true, sets };
 }

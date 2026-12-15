@@ -34,7 +34,7 @@ export function TextNoteInput({ onSave, onEdit }: { onSave: SaveNote; onEdit(): 
         }}
       />
       <Pressable style={[styles.button, !text.trim() && styles.buttonDisabled]} disabled={!text.trim()} onPress={save}>
-        <Text style={styles.buttonText}>Save</Text>
+        <Text style={styles.buttonText}>Add to workout</Text>
       </Pressable>
     </>
   );

@@ -1,0 +1,74 @@
+import { randomUUID } from 'expo-crypto';
+
+import type { Workout } from './api-client';
+import { WORKOUT_LIMITS } from './limits';
+import { localDate, localTimestamp } from './time';
+
+// A set added from the form; the exercise's name and category are kept for showing it.
+export type NewSet = { exercise_id: string; exercise: string; category: string; reps: number; weight_kg: number };
+// One item per Save.
+export type WorkoutItem =
+  | { id: string; kind: 'voice'; text: string; created_at: string }
+  | { id: string; kind: 'sets'; sets: NewSet[]; created_at: string };
+// The Workout in progress, kept on the phone until Finish.
+export type OpenWorkout = { id: string; started_at: string; date: string; items: WorkoutItem[] };
+
+export type Added = { ok: true; workout: OpenWorkout } | { ok: false; error: string };
+export type Finished =
+  | { ok: true; workout: Workout; exercises: Record<string, { name: string; category: string }> }
+  | { ok: false; error: string };
+
+const MAX_MS = WORKOUT_LIMITS.hours * 60 * 60 * 1000;
+
+export const startWorkout = (now: Date, id: string = randomUUID()): OpenWorkout => ({
+  id,
+  started_at: localTimestamp(now),
+  date: localDate(now),
+  items: [],
+});
+
+const countSets = (w: OpenWorkout) => w.items.reduce((n, item) => n + (item.kind === 'sets' ? item.sets.length : 0), 0);
+
+export function addVoiceNote(w: OpenWorkout, text: string, now: Date): Added {
+  if (!text.trim()) return { ok: false, error: 'Nothing to save.' };
+  if (text.length > WORKOUT_LIMITS.voiceNoteChars) return { ok: false, error: 'Too long to save. Please shorten it.' };
+  if (w.items.filter((i) => i.kind === 'voice').length >= WORKOUT_LIMITS.voiceNotes) {
+    return { ok: false, error: `Too many voice notes: at most ${WORKOUT_LIMITS.voiceNotes} in one workout.` };
+  }
+  return { ok: true, workout: { ...w, items: [...w.items, { id: randomUUID(), kind: 'voice', text, created_at: localTimestamp(now) }] } };
+}
+
+export function addSets(w: OpenWorkout, sets: NewSet[], now: Date): Added {
+  if (sets.length === 0) return { ok: false, error: 'Nothing to save.' };
+  if (countSets(w) + sets.length > WORKOUT_LIMITS.sets) return { ok: false, error: `Too many sets: at most ${WORKOUT_LIMITS.sets} in one workout.` };
+  return { ok: true, workout: { ...w, items: [...w.items, { id: randomUUID(), kind: 'sets', sets, created_at: localTimestamp(now) }] } };
+}
+
+export const removeItem = (w: OpenWorkout, itemId: string): OpenWorkout => ({ ...w, items: w.items.filter((i) => i.id !== itemId) });
+
+export const minutesSince = (w: OpenWorkout, nowMs: number) => Math.max(0, Math.floor((nowMs - Date.parse(w.started_at)) / 60_000));
+
+// Started more than 12 hours ago: Log asks "Finish or discard?".
+export const isStale = (w: OpenWorkout, nowMs: number) => nowMs - Date.parse(w.started_at) > MAX_MS;
+
+// The Workout to send. A stale one ends at its last item, so it stays within 12 hours.
+export function finishWorkout(w: OpenWorkout, nowMs: number): Finished {
+  if (w.items.length === 0) return { ok: false, error: 'Add a voice note or a set first.' };
+  const startMs = Date.parse(w.started_at);
+  const lastItemMs = Math.max(...w.items.map((i) => Date.parse(i.created_at)));
+  const endMs = Math.min(Math.max(isStale(w, nowMs) ? lastItemMs : nowMs, startMs), startMs + MAX_MS);
+
+  const exercises: Record<string, { name: string; category: string }> = {};
+  const sets = w.items
+    .flatMap((item) => (item.kind === 'sets' ? item.sets : []))
+    .map((s, index) => {
+      exercises[s.exercise_id] = { name: s.exercise, category: s.category };
+      return { exercise_id: s.exercise_id, position: index + 1, reps: s.reps, weight_kg: s.weight_kg };
+    });
+  const voice_notes = w.items.flatMap((item) => (item.kind === 'voice' ? [{ text: item.text, created_at: item.created_at }] : []));
+  return {
+    ok: true,
+    workout: { id: w.id, date: w.date, started_at: w.started_at, finished_at: localTimestamp(new Date(endMs)), sets, voice_notes },
+    exercises,
+  };
+}

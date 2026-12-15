@@ -14,7 +14,8 @@ const EXPIRY_MARGIN_MS = 60_000;
 // Give up on a quiet renewal Google never answers, so "Sign in again" shows soon.
 const RENEW_TIMEOUT_MS = 5_000;
 
-export type SignedInUser = { sub: string; email: string; name: string };
+// picture: the Google profile picture's https address, if the token has one.
+export type SignedInUser = { sub: string; email: string; name: string; picture?: string };
 type StoredToken = { idToken: string; expiresAt: number };
 
 type PromptNotification = { isNotDisplayed?(): boolean; isSkippedMoment?(): boolean };
@@ -73,7 +74,8 @@ export function decodeIdToken(idToken: string): (SignedInUser & { exp: number })
     const json = decodeURIComponent(escape(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))));
     const claims = JSON.parse(json);
     if (typeof claims.sub !== 'string' || typeof claims.email !== 'string' || typeof claims.exp !== 'number') return null;
-    return { sub: claims.sub, email: claims.email, name: typeof claims.name === 'string' ? claims.name : '', exp: claims.exp };
+    const picture = typeof claims.picture === 'string' && claims.picture.startsWith('https://') ? claims.picture : undefined;
+    return { sub: claims.sub, email: claims.email, name: typeof claims.name === 'string' ? claims.name : '', ...(picture && { picture }), exp: claims.exp };
   } catch {
     return null;
   }
@@ -83,7 +85,7 @@ function acceptCredential(idToken: string | undefined) {
   const claims = idToken ? decodeIdToken(idToken) : null;
   if (!idToken || !claims) return;
   token = { idToken, expiresAt: claims.exp * 1000 };
-  user = { sub: claims.sub, email: claims.email, name: claims.name };
+  user = { sub: claims.sub, email: claims.email, name: claims.name, ...(claims.picture && { picture: claims.picture }) };
   localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   renewal?.resolve(idToken);

@@ -2,21 +2,26 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
-import type { History } from '../../api-client';
+import type { Exercise, History, WorkoutCard } from '../../api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '../../auth';
+import { cardFromQueued, formatMinutes, workoutText } from '../../cards';
+import { categoryName, type Category } from '../../categories';
 import { copyText } from '../../clipboard';
 import { isOnline, onOnline } from '../../connectivity';
+import { isStale, minutesSince, type NewSet, type OpenWorkout } from '../../current-workout';
 import { DemoPanel } from '../../demo/DemoPanel';
 import { DEMO_MODE } from '../../demo/demo-mode';
-import { makeEntry, type Entry } from '../../entry';
+import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
 import { createDraftOwner } from '../../log/draft-owner';
 import { syncThenReadSheet } from '../../log/open-log';
-import { noteLengthError, type NoteToSave } from '../../log/save-note';
+import type { NoteToSave } from '../../log/save-note';
 import { Segmented } from '../../log/Segmented';
+import { ThisWorkout } from '../../log/ThisWorkout';
 import { VoiceInput } from '../../log/VoiceInput';
 import { WorkoutForm } from '../../log/WorkoutForm';
+import type { OutboxItem } from '../../outbox';
 import { AccountChangedError, services, type SyncResult } from '../../services';
 import { isSpeechAvailable, type SpeechLanguage } from '../../speech';
 import { useStyles } from '../../styles';
@@ -33,22 +38,30 @@ const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
   { value: 'ja-JP', label: '日本語' },
 ];
 
+// "Couldn't save": a refused Workout as its text, a refused exercise by name.
+const failedText = (item: OutboxItem) =>
+  item.kind === 'workout' ? workoutText(cardFromQueued(item)) : `Exercise: ${item.exercise.name} (${categoryName(item.exercise.category)})`;
+
 export default function LogScreen() {
   const styles = useStyles();
   const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage } | null>(null);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState<Entry[]>([]);
-  // The sheet's rows for last time's numbers, kept in memory between reads.
-  // The account's own rows for last time's numbers (cleared when the session changes).
-  const [history, setHistory] = useState<History | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  // The open Workout; undefined while it is being read.
+  const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
+  const [now, setNow] = useState(() => Date.now());
+  const [waiting, setWaiting] = useState<OutboxItem[]>([]);
+  // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
+  const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
+  const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
   const [result, setResult] = useState<SyncResult>('done');
-  // Entries the script refused for good ("Couldn't save"), with Copy and Remove.
-  const [failed, setFailed] = useState<Entry[]>([]);
+  // Items the script refused for good ("Couldn't save"), with Copy and Remove.
+  const [failed, setFailed] = useState<OutboxItem[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   // A ref, not state, so a second tap in the same moment is already blocked.
-  const saving = useRef(false);
+  const busy = useRef(false);
+  const [busyShown, setBusyShown] = useState(false);
   // Unsaved drafts belong to one account: the editors start empty for another account, after sign-out,
-  // or after a denial, so A's text can never be saved under B. A token renewal keeps them.
+  // or after a denial, so A's text can never be added for B. A token renewal keeps them.
   const draftOwner = useRef(createDraftOwner(getSession()?.sub ?? null));
   const [draftKey, setDraftKey] = useState(() => draftOwner.current.key());
   const draftsDenied = useCallback(() => {
@@ -56,21 +69,34 @@ export default function LogScreen() {
     setDraftKey(draftOwner.current.key());
   }, []);
 
-  // Rows for last time. A failed read keeps the last good rows; a denial shows the message.
-  const refreshHistory = useCallback(async () => {
+  // Runs an answer only if the session is still the one it was asked for.
+  const forThisSession = useCallback(async <T,>(work: () => Promise<T>, apply: (value: T) => void) => {
     const generation = getSession()?.generation;
     try {
-      const loaded = await services.loadHistory();
-      if (getSession()?.generation !== generation) return;
-      setHistory(loaded.rows);
-      if (loaded.result === 'notMember') {
-        setResult('notMember');
-        draftsDenied();
-      }
+      const value = await work();
+      if (getSession()?.generation === generation) apply(value);
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     }
-  }, [draftsDenied]);
+  }, []);
+
+  // Workouts for last time. A failed read keeps the last good rows; a denial shows the message.
+  const refreshHistory = useCallback(
+    () =>
+      forThisSession(services.loadHistory, (loaded) => {
+        setHistory({ rows: loaded.rows, waiting: loaded.waiting });
+        if (loaded.result === 'notMember') {
+          setResult('notMember');
+          draftsDenied();
+        }
+      }),
+    [forThisSession, draftsDenied],
+  );
+
+  const refreshCatalog = useCallback(
+    () => forThisSession(services.loadExercises, (loaded) => setCatalog({ exercises: loaded.exercises, aliases: loaded.aliases })),
+    [forThisSession],
+  );
 
   // Returns the result, so opening Log can still read when the sync did not succeed.
   const sync = useCallback(async (): Promise<SyncResult> => {
@@ -79,36 +105,36 @@ export default function LogScreen() {
     // A sync for a session that has changed is ignored.
     if (synced === 'stale' || getSession()?.generation !== generation) return 'stale';
     setResult(synced);
-    const [nowWaiting, nowFailed] = [await services.waitingEntries(), await services.failedEntries()];
+    const [nowWaiting, nowFailed] = [await services.waitingItems(), await services.failedItems()];
     if (getSession()?.generation !== generation) return 'stale';
     setWaiting(nowWaiting);
     setFailed(nowFailed);
     if (synced === 'notMember') {
-      setHistory(null);
+      setHistory({ rows: null, waiting: [] });
+      setCatalog({ exercises: [], aliases: {} });
       draftsDenied();
     }
-    // Fresh rows after each successful sync.
-    if (synced === 'done') await refreshHistory();
+    // Fresh Workouts and catalog (with any canonical ids) after each successful sync.
+    if (synced === 'done') await Promise.all([refreshHistory(), refreshCatalog()]);
     return synced;
-  }, [refreshHistory, draftsDenied]);
+  }, [refreshHistory, refreshCatalog, draftsDenied]);
 
-  const lastTime = useMemo(() => {
-    const rows = history ?? { workouts: [], sets: [] };
-    return findLastTime(rows.workouts, rows.sets, waiting);
-  }, [history, waiting]);
+  const lastTime = useMemo(
+    () => findLastTime([...(history.rows?.workouts ?? []), ...history.waiting], catalog.aliases),
+    [history, catalog.aliases],
+  );
 
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
   const open = useCallback(async () => {
-    if (!getSignedInUser()) {
+    if (!getSignedInUser() || (await services.isMarkedNotMember())) {
       router.replace('/');
       return;
     }
-    if (await services.isMarkedNotMember()) {
-      router.replace('/');
-      return;
-    }
-    await syncThenReadSheet(sync, refreshHistory);
-  }, [sync, refreshHistory]);
+    await forThisSession(services.openWorkout, setWorkout);
+    await syncThenReadSheet(sync, async () => {
+      await Promise.all([refreshHistory(), refreshCatalog()]);
+    });
+  }, [forThisSession, sync, refreshHistory, refreshCatalog]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
@@ -121,54 +147,115 @@ export default function LogScreen() {
     };
   }, [open, sync]);
 
+  // The minutes shown while a Workout is open.
+  useEffect(() => {
+    if (!workout) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [workout]);
+
   // Another account, a sign-out or a denial: clear this account's views at once, then open again.
   useSessionChange(() => {
     draftOwner.current.sessionChanged(getSession()?.sub ?? null);
     setDraftKey(draftOwner.current.key());
-    setHistory(null);
+    setWorkout(undefined);
+    setHistory({ rows: null, waiting: [] });
+    setCatalog({ exercises: [], aliases: {} });
     setWaiting([]);
     setFailed([]);
     setResult('done');
-    setSaveMessage(null);
+    setMessage(null);
     open();
   });
 
-  // Called straight from a Save tap. Resolves true once the note is stored on the phone.
-  function saveNote(note: NoteToSave): Promise<boolean> {
-    if (saving.current) return Promise.resolve(false);
-    const tooLong = noteLengthError(note.rawText);
-    if (tooLong) {
-      setSaveMessage(tooLong);
-      return Promise.resolve(false);
-    }
-    // The entry belongs to the account signed in at the tap.
-    const session = getSession();
-    if (!session) return Promise.resolve(false);
-    const outbox = services.outboxFor(session.sub);
-    saving.current = true;
-    // An expired sign-in is renewed quietly if Google allows; otherwise the sync shows "Sign in again".
-    // Offline, the entry just waits.
-    const tokenReady = getIdToken() || !isOnline() ? Promise.resolve() : renewSignIn().catch(() => {});
-    return (async () => {
-      try {
-        await outbox.add({ ...makeEntry(note.rawText), ...(note.sets && { sets: note.sets }) });
-      } catch {
-        setSaveMessage('Could not save on this phone. Please try again.');
+  // One change at a time, only for the session it started in. Resolves true once done on the phone.
+  async function change(work: () => Promise<{ ok: true; workout: OpenWorkout } | { ok: false; error: string } | null>, done?: string): Promise<boolean> {
+    if (busy.current) return false;
+    busy.current = true;
+    setBusyShown(true);
+    const generation = getSession()?.generation;
+    try {
+      const outcome = await work();
+      if (getSession()?.generation !== generation || !outcome) return false;
+      if (!outcome.ok) {
+        setMessage(outcome.error);
         return false;
-      } finally {
-        saving.current = false;
       }
-      if (getSession()?.generation !== session.generation) return true;
-      setSaveMessage('Saved');
-      setWaiting(await services.waitingEntries());
-      tokenReady.then(sync);
+      setWorkout(outcome.workout);
+      setMessage(done ?? null);
       return true;
-    })();
+    } catch {
+      setMessage('Could not save on this phone. Please try again.');
+      return false;
+    } finally {
+      busy.current = false;
+      setBusyShown(false);
+    }
+  }
+
+  const start = () => change(async () => {
+    const started = await services.startWorkout();
+    return started && { ok: true, workout: started };
+  });
+  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNote(note.rawText), 'Added to this workout');
+  const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), 'Added to this workout');
+  const remove = (itemId: string) => change(async () => {
+    const left = await services.removeWorkoutItem(itemId);
+    return left && { ok: true, workout: left };
+  });
+
+  // Called straight from the Finish tap: queued on the phone, then sent.
+  async function finish() {
+    if (busy.current) return;
+    busy.current = true;
+    setBusyShown(true);
+    const generation = getSession()?.generation;
+    // An expired sign-in is renewed quietly if Google allows; otherwise the sync shows "Sign in again".
+    // Offline, the Workout just waits.
+    const tokenReady = getIdToken() || !isOnline() ? Promise.resolve() : renewSignIn().catch(() => {});
+    try {
+      const finished = await services.finishWorkout();
+      if (getSession()?.generation !== generation) return;
+      if (!finished.ok) {
+        setMessage(finished.error);
+        return;
+      }
+      setWorkout(null);
+      setMessage('Workout saved');
+      setWaiting(await services.waitingItems());
+      tokenReady.then(sync);
+    } catch {
+      setMessage('Could not save on this phone. Please try again.');
+    } finally {
+      busy.current = false;
+      setBusyShown(false);
+    }
+  }
+
+  async function discard() {
+    const generation = getSession()?.generation;
+    await services.discardWorkout();
+    if (getSession()?.generation !== generation) return;
+    setWorkout(null);
+    setMessage('Workout discarded');
+  }
+
+  // "+ Add exercise": shown at once (offline too), sent before the Workout that uses it.
+  async function addExercise(category: Category, name: string) {
+    const generation = getSession()?.generation;
+    const added = await services.addExercise(category, name);
+    if (added.ok && getSession()?.generation === generation) {
+      setCatalog((current) => ({ ...current, exercises: mergeCatalog(current.exercises, [added.exercise]) }));
+      setWaiting(await services.waitingItems());
+      if (getIdToken() && isOnline()) sync();
+    }
+    return added;
   }
 
   function changeMode(mode: LogMode) {
     setPreferences((current) => current && { ...current, mode });
-    setSaveMessage(null);
+    setMessage(null);
     saveLogMode(mode);
   }
 
@@ -177,62 +264,81 @@ export default function LogScreen() {
     saveSpeechLanguage(language);
   }
 
-  const clearSaveMessage = () => setSaveMessage(null);
-
-  const showLanguage = preferences?.mode === 'voice' && isSpeechAvailable();
+  const clearMessage = () => setMessage(null);
+  const stale = !!workout && isStale(workout, now);
+  const showLanguage = !!workout && !stale && preferences?.mode === 'voice' && isSpeechAvailable();
 
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title="Log"
-        right={
-          showLanguage && (
-            <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />
-          )
-        }
+        account
+        right={showLanguage && <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />}
       />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        {preferences && (
+        {workout === null && (
+          <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
+            <Text style={styles.startButtonText}>Start workout</Text>
+            <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
+          </Pressable>
+        )}
+        {workout && stale && (
           <>
+            <View style={styles.card}>
+              <Text style={styles.dayTitle}>Finish or discard?</Text>
+              <Text style={styles.note}>
+                This workout started {formatMinutes(minutesSince(workout, now))} ago. Finish ends it at the last thing you added.
+              </Text>
+            </View>
+            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={finish} onDiscard={discard} />
+          </>
+        )}
+        {workout && !stale && preferences && (
+          <>
+            <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>
             <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
-              <VoiceInput
-                language={preferences.language}
-                visible={preferences.mode === 'voice'}
-                onSave={saveNote}
-                onEdit={clearSaveMessage}
-              />
+              <VoiceInput language={preferences.language} visible={preferences.mode === 'voice'} onSave={addVoice} onEdit={clearMessage} />
             </View>
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
-              <WorkoutForm lastTime={lastTime} onSave={saveNote} onEdit={clearSaveMessage} />
+              <WorkoutForm
+                catalog={catalog.exercises}
+                aliases={catalog.aliases}
+                lastTime={lastTime}
+                onSave={addSets}
+                onAddExercise={addExercise}
+                onEdit={clearMessage}
+              />
             </View>
+            {message && <Text style={styles.status}>{message}</Text>}
+            <ThisWorkout workout={workout} busy={busyShown} onRemove={remove} onFinish={finish} onDiscard={discard} />
           </>
         )}
-        {saveMessage && <Text style={styles.status}>{saveMessage}</Text>}
+        {(!workout || stale) && message && <Text style={styles.status}>{message}</Text>}
         {waiting.length > 0 && <Text style={styles.status}>{waiting.length} waiting to sync</Text>}
         <SyncProblem result={result} onSignedIn={sync} />
         {failed.length > 0 && (
           <View style={styles.card}>
             <Text style={styles.dayTitle}>Couldn't save</Text>
-            <Text style={styles.note}>These were refused and will not be sent. Copy the text to save it again.</Text>
-            {failed.map((entry) => (
-              <View key={entry.id} style={styles.entry}>
-                <Text style={styles.entryText}>{entry.raw_text}</Text>
+            <Text style={styles.note}>These were refused and will not be sent. Copy the text to keep it.</Text>
+            {failed.map((item) => (
+              <View key={item.id} style={styles.entry}>
+                <Text style={styles.entryText}>{failedText(item)}</Text>
                 <View style={styles.demoButtons}>
                   <Pressable
                     accessibilityRole="button"
                     style={styles.useButton}
-                    onPress={async () => setCopied((await copyText(entry.raw_text)) ? entry.id : null)}
+                    onPress={async () => setCopied((await copyText(failedText(item))) ? item.id : null)}
                   >
-                    <Text style={styles.useLink}>{copied === entry.id ? 'Copied' : 'Copy'}</Text>
+                    <Text style={styles.useLink}>{copied === item.id ? 'Copied' : 'Copy'}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     style={styles.useButton}
                     onPress={async () => {
-                      await services.removeFailed(entry.id);
-                      setFailed(await services.failedEntries());
+                      await services.removeFailed(item.id);
+                      setFailed(await services.failedItems());
                     }}
                   >
                     <Text style={styles.useLink}>Remove</Text>

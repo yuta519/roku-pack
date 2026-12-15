@@ -11,18 +11,21 @@ import {
   withLastSets,
   type FormExercise,
 } from '../src/workout-form';
+import type { Exercise } from '../src/api-client';
 
 let nextTestId = 1000;
-const exercise = (name: string, ...sets: [string, string][]): FormExercise => ({
-  id: nextTestId++,
-  name,
-  sets: sets.map(([reps, kg]) => ({ reps, kg })),
-});
+const BENCH: Exercise = { id: 'bench-id', category: 'chest', name: 'Bench press' };
+const named = (name: string): Exercise => ({ id: `${name}-id`, category: 'other', name });
+const exercise = (picked: string | Exercise | null, ...sets: [string, string][]): FormExercise => {
+  const chosen = typeof picked === 'string' ? (picked === 'Bench press' ? BENCH : named(picked)) : picked;
+  return { id: nextTestId++, category: chosen?.category ?? null, exercise: chosen, sets: sets.map(([reps, kg]) => ({ reps, kg })) };
+};
 // Compare without the card id.
 const withoutId = ({ id: _, ...rest }: FormExercise) => rest;
+const newSet = (e: Exercise, reps: number, weight_kg: number) => ({ exercise_id: e.id, exercise: e.name, category: e.category, reps, weight_kg });
 
-test('a new card has an empty name, one empty set, and its own id', () => {
-  expect(withoutId(emptyExercise())).toEqual({ name: '', sets: [{ reps: '', kg: '' }] });
+test('a new card has no exercise picked, one empty set, and its own id', () => {
+  expect(withoutId(emptyExercise())).toEqual({ category: null, exercise: null, sets: [{ reps: '', kg: '' }] });
   expect(emptyExercise().id).not.toBe(emptyExercise().id);
 });
 
@@ -30,37 +33,28 @@ test('+ Set copies the previous set', () => {
   expect(withoutId(addSet(exercise('Bench press', ['10', '60'])))).toEqual(withoutId(exercise('Bench press', ['10', '60'], ['10', '60'])));
 });
 
-test('makes readable text, one exercise per line, and one set row per set numbered from 1', () => {
-  const result = readForm([exercise('Bench press', ['10', '60'], ['8', '60']), exercise('Squat', ['5', '102.5'])]);
+test('gives the sets in card order, with the picked exercise', () => {
+  const squat = named('Squat');
+  const result = readForm([exercise(BENCH, ['10', '60'], ['8', '60']), exercise(squat, ['5', '102.5'])]);
 
-  expect(result).toEqual({
-    ok: true,
-    rawText: 'Bench press: 10×60kg, 8×60kg\nSquat: 5×102.5kg',
-    sets: [
-      { exercise: 'Bench press', set: 1, reps: 10, weight_kg: 60 },
-      { exercise: 'Bench press', set: 2, reps: 8, weight_kg: 60 },
-      { exercise: 'Squat', set: 1, reps: 5, weight_kg: 102.5 },
-    ],
-  });
+  expect(result).toEqual({ ok: true, sets: [newSet(BENCH, 10, 60), newSet(BENCH, 8, 60), newSet(squat, 5, 102.5)] });
 });
 
 test('empty kg means bodyweight (0); a comma works as the decimal mark', () => {
   const result = readForm([exercise('Pull-up', ['12', '']), exercise('Dip', ['8', '2,5'])]);
 
   expect(result.ok && result.sets.map((s) => s.weight_kg)).toEqual([0, 2.5]);
-  expect(result.ok && result.rawText).toBe('Pull-up: 12×0kg\nDip: 8×2.5kg');
 });
 
-test('skips empty sets and empty cards, and trims names', () => {
-  const result = readForm([exercise('  Row  ', ['10', '40'], ['', '']), emptyExercise()]);
+test('skips empty sets and empty cards', () => {
+  const result = readForm([exercise('Row', ['10', '40'], ['', '']), emptyExercise()]);
 
-  expect(result.ok && result.rawText).toBe('Row: 10×40kg');
   expect(result.ok && result.sets).toHaveLength(1);
 });
 
 test.each([
-  [[emptyExercise()], 'Add an exercise name and at least one set with reps.'],
-  [[exercise('Squat', ['5', '100']), exercise('', ['10', '60'])], 'Exercise 2: give it a name.'],
+  [[emptyExercise()], 'Pick an exercise and add at least one set with reps.'],
+  [[exercise('Squat', ['5', '100']), exercise(null, ['10', '60'])], 'Exercise 2: pick an exercise.'],
   [[exercise('Bench press', ['', ''])], 'Bench press: add at least one set with reps.'],
   [[exercise('Bench press', ['', '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
   [[exercise('Bench press', ['0', '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
@@ -74,32 +68,18 @@ test.each([
   [[exercise('Bench press', ['8', '.'])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   // The set number is the one shown on the card, blank sets included.
   [[exercise('Bench press', ['10', '60'], ['', ''], ['8', '2000'])], 'Bench press, set 3: weight must be from 0 to 1000 kg.'],
-  [[exercise('', ['', '']), exercise('', ['8', '20'])], 'Exercise 2: give it a name.'],
+  [[exercise(null, ['', '']), exercise(null, ['8', '20'])], 'Exercise 2: pick an exercise.'],
 ])('rejects %j with a message', (exercises, error) => {
   expect(readForm(exercises)).toEqual({ ok: false, error });
 });
 
-test('accepts .5 and 5. style kg, and uses the parsed numbers in the text and the sets', () => {
-  const result = readForm([exercise('Curl', ['010', '.5'], ['12', '5.'], ['1000', '1000'])]);
+test('accepts .5 and 5. style kg, and 1000 × 1000', () => {
+  const result = readForm([exercise(BENCH, ['010', '.5'], ['12', '5.'], ['1000', '1000'])]);
 
-  expect(result).toEqual({
-    ok: true,
-    rawText: 'Curl: 10×0.5kg, 12×5kg, 1000×1000kg',
-    sets: [
-      { exercise: 'Curl', set: 1, reps: 10, weight_kg: 0.5 },
-      { exercise: 'Curl', set: 2, reps: 12, weight_kg: 5 },
-      { exercise: 'Curl', set: 3, reps: 1000, weight_kg: 1000 },
-    ],
-  });
+  expect(result).toEqual({ ok: true, sets: [newSet(BENCH, 10, 0.5), newSet(BENCH, 12, 5), newSet(BENCH, 1000, 1000)] });
 });
 
-test('counts sets from 1 on each card, even for the same exercise name', () => {
-  const result = readForm([exercise('Squat', ['5', '100']), exercise('Squat', ['3', '110'])]);
-
-  expect(result.ok && result.sets.map((s) => s.set)).toEqual([1, 1]);
-});
-
-test('Use replaces the card\'s sets with last time\'s sets, keeping the name', () => {
+test('Use replaces the card\'s sets with last time\'s sets, keeping the exercise', () => {
   const card = exercise('Bench press', ['5', '40']);
 
   const result = withLastSets(card, [
@@ -175,19 +155,9 @@ describe('Use and Undo', () => {
     const editedSets = [{ ...exercises[0], sets: [{ reps: '9', kg: '60' }, exercises[0].sets[1]] }, exercises[1]];
     expect(undoAfterChange(undo, exercises, editedSets)).toBeNull();
 
-    const renamed = [{ ...exercises[0], name: 'Bench press ' }, exercises[1]];
-    expect(undoAfterChange(undo, exercises, renamed)).toBe(undo);
-    const otherEdited = [exercises[0], { ...exercises[1], name: 'Front squat' }];
+    const repicked = [{ ...exercises[0], exercise: { ...BENCH } }, exercises[1]];
+    expect(undoAfterChange(undo, exercises, repicked)).toBe(undo);
+    const otherEdited = [exercises[0], { ...exercises[1], exercise: named('Front squat') }];
     expect(undoAfterChange(undo, exercises, otherEdited)).toBe(undo);
   });
-});
-
-test('the same limits as the backend: at most 50 exercises and 500 sets in one entry', () => {
-  const many = (count: number) => Array.from({ length: count }, (_, i) => exercise(`Exercise ${i + 1}`, ['5', '20']));
-  const manySets = Array.from({ length: 501 }, () => ['5', '20'] as [string, string]);
-
-  expect(readForm(many(50)).ok).toBe(true);
-  expect(readForm(many(51))).toEqual({ ok: false, error: 'Too many exercises: at most 50 in one entry.' });
-  expect(readForm([exercise('Row', ...manySets.slice(0, 500))]).ok).toBe(true);
-  expect(readForm([exercise('Row', ...manySets)])).toEqual({ ok: false, error: 'Too many sets: at most 500 in one entry.' });
 });

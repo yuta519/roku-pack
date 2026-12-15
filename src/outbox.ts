@@ -1,27 +1,36 @@
-import { isPermanentRejection, type ApiClient } from './api-client';
-import type { Entry } from './entry';
+import { isPermanentRejection, type ApiClient, type Exercise, type Workout } from './api-client';
 
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
 };
 
+// What waits to be sent: an exercise added on the phone, or a finished Workout (with its exercises' names
+// and categories, to show it while it waits).
+export type OutboxItem =
+  | { kind: 'exercise'; id: string; exercise: Exercise }
+  | { kind: 'workout'; id: string; workout: Workout; exercises: Record<string, { name: string; category: string }> };
+
 // One drain belongs to one account: its token snapshot, and whether it is still the signed-in account.
 export type SendSession = { idToken: string; isCurrent(): boolean };
 
 export type Outbox = {
-  add(entry: Entry): Promise<void>;
-  list(): Promise<Entry[]>;
+  add(item: OutboxItem): Promise<void>;
+  list(): Promise<OutboxItem[]>;
   send(session: SendSession): Promise<void>;
-  // Entries the script refused for good, shown on Log as "Couldn't save".
-  listFailed(): Promise<Entry[]>;
+  // Items the script refused for good, shown on Log as "Couldn't save".
+  listFailed(): Promise<OutboxItem[]>;
   removeFailed(id: string): Promise<void>;
+  // Exercise ids made on the phone → the script's canonical ids, where they differ.
+  aliases(): Promise<Record<string, string>>;
 };
 
-// Entries are stored on the phone first, then sent in order. The script skips an id it already has from
-// the same user and writes a form entry's sets before its workouts row, so a retry never doubles or loses data.
-export function createOutbox(storage: KeyValueStorage, storageKey: string, api: Pick<ApiClient, 'save'>): Outbox {
+// Items are stored on the phone first, then sent in order, so an exercise goes before the Workout that uses
+// it. The script skips a Workout id it already has from the same member and returns the existing exercise for
+// a known id or name, so a retry never doubles anything.
+export function createOutbox(storage: KeyValueStorage, storageKey: string, api: Pick<ApiClient, 'addExercise' | 'saveWorkout'>): Outbox {
   const failedKey = `${storageKey}.failed`;
+  const aliasesKey = `${storageKey}.exerciseIds`;
 
   // Runs storage changes one at a time so an add and a removal never overwrite each other.
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -31,50 +40,63 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
     return run;
   }
 
-  async function read(key = storageKey): Promise<Entry[]> {
+  async function read<T>(key: string, empty: T): Promise<T> {
     const raw = await storage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
+    return raw ? JSON.parse(raw) : empty;
   }
+  const readItems = (key = storageKey) => read<OutboxItem[]>(key, []);
+  const write = (key: string, value: unknown) => storage.setItem(key, JSON.stringify(value));
+  const remove = (id: string) => oneAtATime(async () => write(storageKey, (await readItems()).filter((i) => i.id !== id)));
 
-  const write = (entries: Entry[], key = storageKey) => storage.setItem(key, JSON.stringify(entries));
-  const remove = (id: string) => oneAtATime(async () => write((await read()).filter((e) => e.id !== id)));
+  async function sendOne(item: OutboxItem, idToken: string) {
+    if (item.kind === 'exercise') {
+      const canonical = await api.addExercise(item.exercise, idToken);
+      if (canonical.id !== item.id) {
+        await oneAtATime(async () => write(aliasesKey, { ...(await read(aliasesKey, {})), [item.id]: canonical.id }));
+      }
+      return;
+    }
+    const aliases = await oneAtATime(() => read<Record<string, string>>(aliasesKey, {}));
+    const sets = item.workout.sets.map((s) => ({ ...s, exercise_id: aliases[s.exercise_id] ?? s.exercise_id }));
+    await api.saveWorkout({ ...item.workout, sets }, idToken);
+  }
 
   async function sendAll(session: SendSession) {
     // The session is checked after every await: if another account signed in (or this one signed in again),
-    // the drain stops, and nothing more is sent or removed. The script skips an id it already has, so an
-    // entry sent but not yet removed is safe to send again later.
-    let entries = await oneAtATime(() => read());
-    // Loop again for entries added while sending. Stops at a failure that may pass later; the rest stay.
-    while (entries.length > 0) {
-      for (const entry of entries) {
+    // the drain stops, and nothing more is sent or removed. An item sent but not yet removed is safe to send again.
+    let items = await oneAtATime(() => readItems());
+    // Loop again for items added while sending. Stops at a failure that may pass later; the rest stay.
+    while (items.length > 0) {
+      for (const item of items) {
         if (!session.isCurrent()) return;
         try {
-          await api.save(entry, session.idToken);
+          await sendOne(item, session.idToken);
         } catch (error) {
           if (!isPermanentRejection(error)) throw error;
           if (!session.isCurrent()) return;
-          // Refused for good: out of the queue, so later entries are not blocked, and kept for the user.
-          await oneAtATime(async () => write([...(await read(failedKey)), entry], failedKey));
+          // Refused for good: out of the queue, so later items are not blocked, and kept for the user.
+          await oneAtATime(async () => write(failedKey, [...(await readItems(failedKey)), item]));
         }
         if (!session.isCurrent()) return;
-        await remove(entry.id);
+        await remove(item.id);
       }
-      entries = await oneAtATime(() => read());
+      items = await oneAtATime(() => readItems());
     }
   }
 
   let sending: Promise<void> | null = null;
 
   return {
-    add: (entry) => oneAtATime(async () => write([...(await read()), entry])),
-    list: () => oneAtATime(() => read()),
+    add: (item) => oneAtATime(async () => write(storageKey, [...(await readItems()).filter((i) => i.id !== item.id), item])),
+    list: () => oneAtATime(() => readItems()),
     send(session) {
       sending ??= sendAll(session).finally(() => {
         sending = null;
       });
       return sending;
     },
-    listFailed: () => oneAtATime(() => read(failedKey)),
-    removeFailed: (id) => oneAtATime(async () => write((await read(failedKey)).filter((e) => e.id !== id), failedKey)),
+    listFailed: () => oneAtATime(() => readItems(failedKey)),
+    removeFailed: (id) => oneAtATime(async () => write(failedKey, (await readItems(failedKey)).filter((i) => i.id !== id))),
+    aliases: () => oneAtATime(() => read(aliasesKey, {})),
   };
 }

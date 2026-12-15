@@ -1,88 +1,63 @@
-import type { Entry } from '../src/entry';
-import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, lastTimeKey } from '../src/last-time';
-import type { HistorySet } from '../src/api-client';
+import type { CardSet, WorkoutCard } from '../src/api-client';
+import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered } from '../src/last-time';
 
-const workout = (id: string, date: string, time: string): Entry => ({
-  id,
-  date,
-  raw_text: '',
-  created_at: `${date}T${time}-05:00`,
-});
-const row = (entry_id: string, exercise: string, set: number, reps: number, weight_kg: number): HistorySet => ({
-  entry_id,
-  exercise,
-  set,
+const s = (exercise_id: string, position: number, reps: number, weight_kg: number): CardSet => ({
+  exercise_id,
+  exercise: exercise_id,
+  category: 'chest',
+  position,
   reps,
   weight_kg,
 });
+const card = (id: string, date: string, sets: CardSet[]): WorkoutCard => ({
+  id,
+  date,
+  started_at: `${date}T18:00:00-05:00`,
+  finished_at: `${date}T19:00:00-05:00`,
+  sets,
+  voice_notes: [],
+});
 
-const sheetWorkouts = [workout('a', '2026-12-01', '18:00:00'), workout('b', '2026-12-08', '18:00:00')];
-const sheetSets = [
-  row('a', 'Bench press', 1, 10, 55),
-  row('b', 'Bench press', 1, 10, 60),
-  row('b', 'Bench press', 2, 8, 60),
-  row('b', 'Squat', 1, 5, 100),
+const cards = [
+  card('a', '2026-12-01', [s('bench', 1, 10, 55)]),
+  card('b', '2026-12-08', [s('bench', 1, 10, 60), s('squat', 2, 5, 100), s('bench', 3, 8, 60)]),
 ];
 
-test('finds the most recent entry with the same name, trimmed and in any case', () => {
-  const lastTime = findLastTime(sheetWorkouts, sheetSets, []);
+test('per exercise id: the most recent Workout with it; set numbers come from the order in the Workout', () => {
+  const lastTime = findLastTime(cards);
 
-  expect(lastTime.get(lastTimeKey('  bench PRESS '))).toEqual({
+  expect(lastTime.get('bench')).toEqual({
     date: '2026-12-08',
     sets: [
       { set: 1, reps: 10, weight_kg: 60 },
       { set: 2, reps: 8, weight_kg: 60 },
     ],
   });
-  expect(lastTime.get(lastTimeKey('Deadlift'))).toBeUndefined();
+  expect(lastTime.get('squat')).toEqual({ date: '2026-12-08', sets: [{ set: 1, reps: 5, weight_kg: 100 }] });
+  expect(lastTime.get('deadlift')).toBeUndefined();
 });
 
-test('an entry still waiting in the outbox counts, and is newer than the sheet', () => {
-  const waiting: Entry = {
-    ...workout('w', '2026-12-11', '07:00:00'),
-    sets: [{ exercise: 'bench press', set: 1, reps: 12, weight_kg: 50 }],
-  };
+test('sets are read by position, however they are sorted', () => {
+  const shuffled = [card('c', '2026-12-09', [s('bench', 2, 8, 70), s('bench', 1, 10, 70)])];
 
-  expect(findLastTime(sheetWorkouts, sheetSets, [waiting]).get(lastTimeKey('Bench press'))).toEqual({
-    date: '2026-12-11',
-    sets: [{ set: 1, reps: 12, weight_kg: 50 }],
-  });
+  expect(findLastTime(shuffled).get('bench')!.sets.map((x) => x.reps)).toEqual([10, 8]);
 });
 
-test('sets with no workouts row (not fully saved) are skipped', () => {
-  const lastTime = findLastTime([workout('a', '2026-12-01', '18:00:00')], [...sheetSets, row('half', 'Bench press', 1, 1, 1)], []);
+test('ids are swapped for canonical ones first, so a waiting Workout and the catalog agree', () => {
+  const waiting = [card('w', '2026-12-10', [s('local-row', 1, 12, 40)])];
 
-  expect(lastTime.get(lastTimeKey('Bench press'))?.date).toBe('2026-12-01');
+  expect(findLastTime(waiting, { 'local-row': 'row' }).get('row')).toEqual({ date: '2026-12-10', sets: [{ set: 1, reps: 12, weight_kg: 40 }] });
 });
 
-test('rows sorted in the sheet still map set 1 to 1, by the stored set number', () => {
-  const sets = [row('b', 'Bench press', 2, 8, 60), row('b', 'Bench press', 3, 6, 60), row('b', 'Bench press', 1, 10, 60)];
-
-  const last = findLastTime(sheetWorkouts, sets, []).get(lastTimeKey('bench press'))!;
-
-  expect(last.sets.map((s) => s.set)).toEqual([1, 2, 3]);
-  expect(lastSetNumbered(last, 1)).toEqual({ set: 1, reps: 10, weight_kg: 60 });
-  expect(lastSetNumbered(last, 3)).toEqual({ set: 3, reps: 6, weight_kg: 60 });
-  expect(lastSetNumbered(last, 4)).toBeUndefined();
+test('the newest by start time wins, wherever it is in the list', () => {
+  expect(findLastTime([...cards].reverse()).get('bench')!.date).toBe('2026-12-08');
 });
 
-test('two cards with the same name in one entry merge, by set number; equal numbers keep the order saved', () => {
-  const sets = [row('b', 'Squat', 1, 5, 100), row('b', 'Squat', 2, 5, 100), row('b', 'Squat', 1, 3, 110)];
+test('formatting', () => {
+  const last = findLastTime(cards).get('bench')!;
 
-  const last = findLastTime(sheetWorkouts, sets, []).get(lastTimeKey('squat'))!;
-
-  expect(last.sets).toEqual([
-    { set: 1, reps: 5, weight_kg: 100 },
-    { set: 1, reps: 3, weight_kg: 110 },
-    { set: 2, reps: 5, weight_kg: 100 },
-  ]);
-  // The Last column shows the first set saved with that number.
-  expect(lastSetNumbered(last, 1)).toEqual({ set: 1, reps: 5, weight_kg: 100 });
-});
-
-test('formats the date and the sets as on the card', () => {
   expect(formatShortDate('2026-12-08')).toBe('Dec 8');
-  // With the unit, so it cannot be confused with History's "10×60kg".
   expect(formatPastSet({ set: 1, reps: 10, weight_kg: 60 })).toBe('60 kg × 10');
-  expect(formatLastSets([{ set: 1, reps: 10, weight_kg: 60 }, { set: 2, reps: 8, weight_kg: 62.5 }])).toBe('60 kg × 10, 62.5 kg × 8');
+  expect(formatLastSets(last.sets)).toBe('60 kg × 10, 60 kg × 8');
+  expect(lastSetNumbered(last, 2)).toEqual({ set: 2, reps: 8, weight_kg: 60 });
 });

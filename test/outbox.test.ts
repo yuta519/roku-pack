@@ -1,6 +1,5 @@
-import { ApiError } from '../src/api-client';
-import { makeEntry, type Entry } from '../src/entry';
-import { createOutbox, type KeyValueStorage } from '../src/outbox';
+import { ApiError, type Exercise, type Workout } from '../src/api-client';
+import { createOutbox, type KeyValueStorage, type OutboxItem } from '../src/outbox';
 
 function memoryStorage(): KeyValueStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -13,25 +12,50 @@ function memoryStorage(): KeyValueStorage & { data: Map<string, string> } {
   };
 }
 
-const entry = (n: number) => makeEntry(`set ${n}`, new Date(`2026-12-10T1${n}:00:00Z`), `id-${n}`);
+const workout = (n: number, exerciseId = 'bench'): Workout => ({
+  id: `id-${n}`,
+  date: '2026-12-15',
+  started_at: '2026-12-15T13:00:00-05:00',
+  finished_at: '2026-12-15T14:00:00-05:00',
+  sets: [{ exercise_id: exerciseId, position: 1, reps: 10, weight_kg: 60 }],
+  voice_notes: [],
+});
+const entry = (n: number, exerciseId = 'bench'): OutboxItem => ({
+  kind: 'workout',
+  id: `id-${n}`,
+  workout: workout(n, exerciseId),
+  exercises: { [exerciseId]: { name: 'Bench press', category: 'chest' } },
+});
+const exerciseItem = (id: string, name = 'Row'): OutboxItem => ({ kind: 'exercise', id, exercise: { id, category: 'back', name } });
 
-// A fake script: records saves and the token each was sent with; can fail on demand.
+// A fake script: records what was sent and the token each was sent with; can fail on demand.
 function fakeApi() {
   const api = {
     saved: [] as string[],
     tokens: [] as string[],
+    sentWorkouts: [] as Workout[],
     failAfter: Infinity,
     error: () => new TypeError('Failed to fetch') as Error,
-    // Entries the script refuses for good (bad data or someone else's id).
+    // Items the script refuses for good (bad data or someone else's id).
     refuse: new Map<string, string>(),
+    // Exercises the script already has under another id (same name in the category).
+    canonical: new Map<string, Exercise>(),
     onSave: () => {},
-    async save(e: Entry, idToken: string) {
+    record(id: string, idToken: string) {
       if (api.saved.length >= api.failAfter) throw api.error();
-      const refusal = api.refuse.get(e.id);
+      const refusal = api.refuse.get(id);
       if (refusal) throw new ApiError(refusal);
-      api.saved.push(e.id);
+      api.saved.push(id);
       api.tokens.push(idToken);
       api.onSave();
+    },
+    async saveWorkout(w: Workout, idToken: string) {
+      api.record(w.id, idToken);
+      api.sentWorkouts.push(w);
+    },
+    async addExercise(e: Exercise, idToken: string) {
+      api.record(e.id, idToken);
+      return api.canonical.get(e.id) ?? e;
     },
   };
   return api;
@@ -47,7 +71,7 @@ function setup() {
   return { storage, api, outbox };
 }
 
-test('sends entries in order and empties the outbox', async () => {
+test('sends Workouts in order and empties the outbox', async () => {
   const { api, outbox } = setup();
   await outbox.add(entry(1));
   await outbox.add(entry(2));
@@ -169,4 +193,50 @@ test('each outbox keeps its entries under its own key', async () => {
 
   expect(await two.list()).toEqual([]);
   expect([...storage.data.keys()]).toEqual(['roku-pack.outbox.user-1']);
+});
+
+describe('new exercises', () => {
+  test('an exercise is sent before the Workout that uses it', async () => {
+    const { api, outbox } = setup();
+    await outbox.add(exerciseItem('local-row'));
+    await outbox.add(entry(1, 'local-row'));
+
+    await outbox.send(session());
+
+    expect(api.saved).toEqual(['local-row', 'id-1']);
+    expect(api.sentWorkouts[0].sets[0].exercise_id).toBe('local-row');
+    expect(await outbox.aliases()).toEqual({});
+  });
+
+  test('when the script answers with an existing exercise, the Workout is sent with its id, and the pair is kept', async () => {
+    const { api, outbox } = setup();
+    api.canonical.set('local-row', { id: 'row', category: 'back', name: 'Row' });
+    await outbox.add(exerciseItem('local-row'));
+    await outbox.add(entry(1, 'local-row'));
+
+    await outbox.send(session());
+
+    expect(api.sentWorkouts[0].sets[0].exercise_id).toBe('row');
+    expect(await outbox.aliases()).toEqual({ 'local-row': 'row' });
+  });
+
+  test('a Workout finished after its exercise was already sent still gets the canonical id', async () => {
+    const { api, outbox } = setup();
+    api.canonical.set('local-row', { id: 'row', category: 'back', name: 'Row' });
+    await outbox.add(exerciseItem('local-row'));
+    await outbox.send(session());
+
+    await outbox.add(entry(2, 'local-row'));
+    await outbox.send(session());
+
+    expect(api.sentWorkouts[0].sets[0].exercise_id).toBe('row');
+  });
+});
+
+test('adding an item with an id already waiting replaces it, so a repeated Finish queues it once', async () => {
+  const { outbox } = setup();
+  await outbox.add(entry(1));
+  await outbox.add(entry(1));
+
+  expect(await outbox.list()).toHaveLength(1);
 });

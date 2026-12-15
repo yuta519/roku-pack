@@ -4,12 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DEMO_MODE } from '../demo/demo-mode';
 import { useStyles } from '../styles';
+import { AccountMenu } from './AccountMenu';
 
-// The title row each screen draws: title left; switches and the demo label right.
-export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
+// The title row each screen draws: title left; switches, the demo label and (on the tabs) the account menu right.
+export function ScreenHeader({ title, right, account = false }: { title: string; right?: ReactNode; account?: boolean }) {
   const styles = useStyles();
   return (
-    <SafeAreaView edges={['top']}>
+    <SafeAreaView edges={['top']} style={styles.header}>
       <View style={styles.headerRow}>
         <Text accessibilityRole="header" style={styles.title}>
           {title}
@@ -17,6 +18,7 @@ export function ScreenHeader({ title, right }: { title: string; right?: ReactNod
         <View style={styles.headerRight}>
           {right}
           {DEMO_MODE && <Text style={styles.demoLabel}>Demo mode</Text>}
+          {account && <AccountMenu />}
         </View>
       </View>
     </SafeAreaView>

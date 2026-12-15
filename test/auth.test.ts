@@ -99,6 +99,17 @@ test('a credential from Google signs the user in: token for requests, and who th
   expect(signedIn).toHaveBeenCalledTimes(1);
 });
 
+test("the token's Google profile picture is kept for the account menu, only if it is an https address", async () => {
+  const auth = loadAuth({ clientId: 'client-id' });
+  await auth.loadGoogleIdentity();
+
+  google.config!.callback({ credential: idToken(userClaims('user-1', { picture: 'https://lh3.googleusercontent.com/a/photo' })) });
+  expect(auth.getSignedInUser()).toEqual({ sub: 'user-1', email: 'user-1@example.com', name: 'Member Ä', picture: 'https://lh3.googleusercontent.com/a/photo' });
+
+  google.config!.callback({ credential: idToken(userClaims('user-1', { picture: 'javascript:alert(1)' })) });
+  expect(auth.getSignedInUser()).toEqual({ sub: 'user-1', email: 'user-1@example.com', name: 'Member Ä' });
+});
+
 test('a credential that is not a readable ID token is ignored', async () => {
   const auth = loadAuth({ clientId: 'client-id' });
   await auth.loadGoogleIdentity();

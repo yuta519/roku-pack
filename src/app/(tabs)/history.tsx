@@ -2,34 +2,30 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 
+import type { WorkoutCard as Card } from '../../api-client';
 import { getSession, getSignedInUser } from '../../auth';
-import { buildHistoryDays, type HistoryDay } from '../../history';
 import { AccountChangedError, services, type SyncResult } from '../../services';
-import { useStyles, type Styles } from '../../styles';
+import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyncProblem } from '../../ui/SyncProblem';
 import { useSessionChange } from '../../ui/use-session';
+import { WorkoutCard } from '../../ui/WorkoutCard';
 
-// "2 exercises · 5 sets · 2,915 kg" with the numbers in bold.
-function DayStats({ stats, styles }: { stats: string; styles: Styles }) {
-  return (
-    <Text style={styles.statsText}>
-      {stats.split(' · ').map((part, index) => {
-        const [, number, words] = /^([\d,.]+) (.*)$/.exec(part) ?? [, '', part];
-        return (
-          <Text key={index}>
-            {index > 0 && ' · '}
-            <Text style={styles.statsNumber}>{number}</Text> {words}
-          </Text>
-        );
-      })}
-    </Text>
+type Row = { card: Card; waiting: boolean };
+
+const startedMs = (card: Card) => Date.parse(card.started_at) || 0;
+
+// The user's own Workouts, newest first; one still waiting to be sent shows once, as waiting.
+function historyRows(waiting: Card[], saved: Card[]): Row[] {
+  const waitingIds = new Set(waiting.map((c) => c.id));
+  return [...waiting.map((card) => ({ card, waiting: true })), ...saved.filter((c) => !waitingIds.has(c.id)).map((card) => ({ card, waiting: false }))].sort(
+    (a, b) => startedMs(b.card) - startedMs(a.card),
   );
 }
 
 export default function HistoryScreen() {
   const styles = useStyles();
-  const [days, setDays] = useState<HistoryDay[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
   const [result, setResult] = useState<SyncResult>('done');
 
   const load = useCallback(async () => {
@@ -43,9 +39,8 @@ export default function HistoryScreen() {
       const loaded = await services.loadHistory();
       if (getSession()?.generation !== generation) return;
       setResult(loaded.result);
-      const rows = loaded.rows ?? { workouts: [], sets: [] };
       // Not on the friends list: show only the message.
-      setDays(loaded.result === 'notMember' ? [] : buildHistoryDays(loaded.waiting, rows.workouts, rows.sets, new Date()));
+      setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     }
@@ -53,7 +48,7 @@ export default function HistoryScreen() {
 
   // Another account, a sign-out or a denial: clear at once, then load for the new session.
   useSessionChange(() => {
-    setDays([]);
+    setRows([]);
     setResult('done');
     load();
   });
@@ -64,38 +59,20 @@ export default function HistoryScreen() {
     }, [load]),
   );
 
+  const user = getSignedInUser();
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="History" />
+      <ScreenHeader title="History" account />
       <FlatList
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        data={days}
-        keyExtractor={(day) => day.date || 'no-date'}
+        data={rows}
+        keyExtractor={(row) => row.card.id}
         ListHeaderComponent={
-          <>
-            {result === 'failed' ? (
-              <Text style={styles.warning}>Could not load your workouts.</Text>
-            ) : (
-              <SyncProblem result={result} onSignedIn={load} />
-            )}
-          </>
+          result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />
         }
-        ListEmptyComponent={result === 'notMember' ? undefined : <Text style={styles.note}>No entries yet.</Text>}
-        renderItem={({ item: day }) => (
-          <View style={styles.card}>
-            <Text style={styles.dayTitle}>{day.title}</Text>
-            {day.stats && <DayStats stats={day.stats} styles={styles} />}
-            {day.items.map((item) => (
-              <View key={item.id} style={styles.entry}>
-                <Text style={styles.entryText}>
-                  {item.raw_text}
-                  {item.waiting && <Text style={styles.waitingText}> · waiting to sync</Text>}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
+        ListEmptyComponent={result === 'notMember' ? undefined : <Text style={styles.note}>No workouts yet.</Text>}
+        renderItem={({ item }) => <WorkoutCard card={item.card} name="You" avatarName={user?.name || user?.email} picture={user?.picture} waiting={item.waiting} />}
       />
     </View>
   );

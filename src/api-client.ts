@@ -1,20 +1,19 @@
-import type { Entry, SetRow } from './entry';
+import type { Category } from './categories';
 
 // Calls to the Roku Pack Apps Script web app (backend/Code.js).
 
-// One row of the `sets` tab.
-export type HistorySet = SetRow & { entry_id: string };
-export type History = { workouts: Entry[]; sets: HistorySet[] };
+export type Exercise = { id: string; category: Category; name: string };
+// A set as sent: position is its order in the whole Workout (1..N).
+export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
+export type VoiceNote = { text: string; created_at: string };
+// A finished Workout, as sent with saveWorkout.
+export type Workout = { id: string; date: string; started_at: string; finished_at: string; sets: WorkoutSet[]; voice_notes: VoiceNote[] };
 
-export type FeedItem = {
-  id: string;
-  author: string;
-  isYou: boolean;
-  date: string;
-  created_at: string;
-  raw_text: string;
-  sets: SetRow[];
-};
+// A Workout as History and Activity show it: each set with its exercise's name and category.
+export type CardSet = WorkoutSet & { exercise: string; category: string };
+export type WorkoutCard = Omit<Workout, 'sets'> & { sets: CardSet[] };
+export type History = { workouts: WorkoutCard[] };
+export type FeedItem = WorkoutCard & { author: string; isYou: boolean };
 export type FeedPage = { items: FeedItem[]; nextCursor: string | null };
 
 // The script refused the sign-in (missing, invalid or expired token).
@@ -30,12 +29,15 @@ export class ApiError extends Error {
 // Each call can take a token snapshot, so a request started for one account is sent with that account's token.
 export type ApiClient = {
   whoami(idToken?: string): Promise<{ displayName: string }>;
-  save(entry: Entry, idToken?: string): Promise<void>;
+  exercises(idToken?: string): Promise<Exercise[]>;
+  // The canonical exercise: the existing one with the same name in the category, or this one.
+  addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
+  saveWorkout(workout: Workout, idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
   feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
 };
 
-// The script refuses these for good: sending the same entry again will never work.
+// The script refuses these for good: sending the same item again will never work.
 export const isPermanentRejection = (error: unknown) =>
   error instanceof ApiError && (error.code === 'bad_request' || error.code === 'conflict');
 
@@ -78,12 +80,21 @@ export function createApiClient(options: {
       const data = await call('whoami', {}, idToken);
       return { displayName: String(data.displayName) };
     },
-    async save(entry, idToken) {
-      await call('save', { entry }, idToken);
+    async exercises(idToken) {
+      const data = await call('exercises', {}, idToken);
+      return data.exercises ?? [];
+    },
+    async addExercise(exercise, idToken) {
+      const data = await call('addExercise', { exercise }, idToken);
+      if (!data.exercise || typeof data.exercise.id !== 'string') throw new ApiError('bad_response');
+      return data.exercise;
+    },
+    async saveWorkout(workout, idToken) {
+      await call('saveWorkout', { workout }, idToken);
     },
     async history(idToken) {
       const data = await call('history', {}, idToken);
-      return { workouts: data.workouts ?? [], sets: data.sets ?? [] };
+      return { workouts: data.workouts ?? [] };
     },
     async feed(cursor, idToken) {
       const data = await call('feed', cursor ? { cursor } : {}, idToken);

@@ -4,7 +4,7 @@ import { createApiClient } from '../src/api-client';
 import { isOnline } from '../src/connectivity';
 import { createDemoBackend } from '../src/demo/demo-backend';
 import { makeDemoIdToken } from '../src/demo/demo-identity';
-import { makeEntry } from '../src/entry';
+import type { OutboxItem } from '../src/outbox';
 import { AccountChangedError, createServices } from '../src/services';
 
 // A fake session the tests can switch at any moment: who is signed in, their token, a generation.
@@ -39,14 +39,29 @@ jest.mock('../src/connectivity', () => ({ isOnline: jest.fn() }));
 // The app-wide instance is not used here; each test builds its own on the demo backend.
 jest.mock('../src/demo/demo-backend', () => ({ ...jest.requireActual('../src/demo/demo-backend'), getDemoBackend: () => ({ fetch: undefined }) }));
 
-const NOW = Date.parse('2026-12-12T20:00:00Z');
+const NOW = Date.parse('2026-12-15T20:00:00Z');
 // The demo backend knows one member: the demo user. "Account B" is someone else signed in on the phone.
 const TOKEN_A = makeDemoIdToken(NOW);
 const TOKEN_B = 'b'.repeat(40);
 const A = 'demo-you';
 const B = 'user-b';
 const ID = { n1: '00000000-0000-4000-8000-000000000001', n2: '00000000-0000-4000-8000-000000000002' };
-const note = (id: string) => makeEntry('squat 80 5x5', new Date(NOW), id);
+// The demo catalog's Squat.
+const SQUAT = { exercise_id: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0006', exercise: 'Squat', category: 'legs' };
+// A finished Workout waiting in the outbox.
+const note = (id: string, text = 'squat 80 5x5'): OutboxItem => ({
+  kind: 'workout',
+  id,
+  workout: {
+    id,
+    date: '2026-12-15',
+    started_at: '2026-12-15T13:00:00-05:00',
+    finished_at: '2026-12-15T14:00:00-05:00',
+    sets: [{ exercise_id: SQUAT.exercise_id, position: 1, reps: 5, weight_kg: 80 }],
+    voice_notes: [{ text, created_at: '2026-12-15T13:30:00-05:00' }],
+  },
+  exercises: { [SQUAT.exercise_id]: { name: 'Squat', category: 'legs' } },
+});
 
 // Services on the demo backend (the real script rules). `during.request` runs inside the next request,
 // `during.read` inside the next storage read: e.g. to switch accounts while it is in flight.
@@ -117,7 +132,7 @@ describe('syncOutbox', () => {
 
     expect(await services.syncOutbox()).toBe('done');
     expect(await services.outboxFor(A).list()).toEqual([]);
-    expect(requests.map((r) => [r.action, r.idToken])).toEqual([['save', TOKEN_A]]);
+    expect(requests.map((r) => [r.action, r.idToken])).toEqual([['saveWorkout', TOKEN_A]]);
   });
 
   test('waits when offline, and needs sign-in with no token or no account', async () => {
@@ -148,12 +163,12 @@ describe('syncOutbox', () => {
 
   test(`an entry the script refuses for good is listed under "Couldn't save", and can be removed`, async () => {
     const { services } = setup();
-    await services.outboxFor(A).add({ ...note(ID.n1), raw_text: 'x'.repeat(5001) });
+    await services.outboxFor(A).add(note(ID.n1, 'x'.repeat(2001)));
 
     expect(await services.syncOutbox()).toBe('done');
-    expect((await services.failedEntries()).map((e) => e.id)).toEqual([ID.n1]);
+    expect((await services.failedItems()).map((e) => e.id)).toEqual([ID.n1]);
     await services.removeFailed(ID.n1);
-    expect(await services.failedEntries()).toEqual([]);
+    expect(await services.failedItems()).toEqual([]);
   });
 });
 
@@ -291,7 +306,7 @@ describe('a denial is handled in one place', () => {
 });
 
 describe('reads', () => {
-  test('History and last time share the last good rows for the account; offline uses them', async () => {
+  test('History and last time share the last good Workouts for the account; offline uses them', async () => {
     const t = setup();
     await t.services.outboxFor(A).add(note(ID.n1));
     await t.services.syncOutbox();
@@ -301,6 +316,7 @@ describe('reads', () => {
     const offline = await t.services.loadHistory();
 
     expect(online.rows!.workouts.map((w) => w.id)).toEqual([ID.n1]);
+    expect(online.rows!.workouts[0].sets[0]).toMatchObject({ exercise: 'Squat', reps: 5 });
     expect(offline).toMatchObject({ result: 'offline', rows: online.rows });
   });
 
@@ -410,5 +426,160 @@ describe('final round: denial and recheck are serialised and tied to their sessi
     // ↻ Refresh by the user: one quiet recheck.
     await t.services.refreshFeed({ recheck: true });
     expect(whoamis(t)).toBe(1);
+  });
+});
+
+describe('the open Workout', () => {
+  test('Start, a voice note and a form Save, then Finish: one Workout is queued, sent, and in History', async () => {
+    const t = setup();
+    jest.mocked(isOnline).mockReturnValue(false);
+    await t.services.startWorkout();
+    expect((await t.services.addVoiceNote('felt strong')).ok).toBe(true);
+    expect((await t.services.addSets([{ ...SQUAT, reps: 5, weight_kg: 100 }])).ok).toBe(true);
+
+    expect(await t.services.finishWorkout()).toEqual({ ok: true });
+    expect(await t.services.openWorkout()).toBeNull();
+    expect((await t.services.loadHistory()).waiting.map((w) => w.sets[0].exercise)).toEqual(['Squat']);
+
+    jest.mocked(isOnline).mockReturnValue(true);
+    expect(await t.services.syncOutbox()).toBe('done');
+    const history = await t.services.loadHistory();
+    expect(history.waiting).toEqual([]);
+    expect(history.rows!.workouts).toHaveLength(1);
+    expect(history.rows!.workouts[0]).toMatchObject({ voice_notes: [{ text: 'felt strong' }], sets: [{ exercise: 'Squat', position: 1, reps: 5, weight_kg: 100 }] });
+  });
+
+  test('Finish needs something in the Workout, and nothing is posted before Finish', async () => {
+    const t = setup();
+    await t.services.startWorkout();
+
+    expect(await t.services.finishWorkout()).toEqual({ ok: false, error: 'Add a voice note or a set first.' });
+    await t.services.addVoiceNote('note');
+    await t.services.syncOutbox();
+    expect(t.requests).toEqual([]);
+  });
+
+  test('it is kept on the phone: a restart resumes it; Start again keeps the same one', async () => {
+    const t = setup();
+    const started = await t.services.startWorkout();
+    await t.services.addVoiceNote('note');
+
+    const resumed = await t.restart().openWorkout();
+    expect(resumed?.id).toBe(started!.id);
+    expect(resumed?.items).toHaveLength(1);
+    expect((await t.restart().startWorkout())!.id).toBe(started!.id);
+  });
+
+  test('items can be removed; Discard drops it all', async () => {
+    const t = setup();
+    await t.services.startWorkout();
+    const added = await t.services.addVoiceNote('note');
+    const itemId = added.ok ? added.workout.items[0].id : '';
+
+    expect((await t.services.removeWorkoutItem(itemId))!.items).toEqual([]);
+    await t.services.discardWorkout();
+    expect(await t.services.openWorkout()).toBeNull();
+    expect(await t.services.outboxFor(A).list()).toEqual([]);
+  });
+
+  test("each account has its own open Workout; another account never adds to or sees A's", async () => {
+    const t = setup();
+    await t.services.startWorkout();
+    await t.services.addVoiceNote("A's note");
+
+    session.signIn(B, TOKEN_B);
+    expect(await t.services.openWorkout()).toBeNull();
+    expect((await t.services.addVoiceNote("B's note")).ok).toBe(false);
+
+    session.signIn(A, TOKEN_A);
+    expect((await t.services.openWorkout())!.items.map((i) => (i.kind === 'voice' ? i.text : ''))).toEqual(["A's note"]);
+  });
+
+  test('a limit reached keeps the Workout as it was', async () => {
+    const t = setup();
+    await t.services.startWorkout();
+
+    expect(await t.services.addSets(Array.from({ length: 101 }, () => ({ ...SQUAT, reps: 1, weight_kg: 1 })))).toEqual({ ok: false, error: 'Too many sets: at most 100 in one workout.' });
+    expect((await t.services.openWorkout())!.items).toEqual([]);
+  });
+});
+
+describe('the exercise catalog', () => {
+  test('loads the group catalog, keeps a copy for offline, and shows exercises still waiting', async () => {
+    const t = setup();
+    const online = await t.services.loadExercises();
+    expect(online.result).toBe('done');
+    expect(online.exercises.some((e) => e.name === 'Squat')).toBe(true);
+
+    jest.mocked(isOnline).mockReturnValue(false);
+    const added = await t.services.addExercise('back', '  Cable   row ');
+    const offline = await t.services.loadExercises();
+
+    expect(added).toMatchObject({ ok: true, exercise: { category: 'back', name: 'Cable row' } });
+    expect(offline.result).toBe('offline');
+    expect(offline.exercises.length).toBe(online.exercises.length + 1);
+  });
+
+  test('a name already in the category (ignoring case and spaces) is reused, not queued', async () => {
+    const t = setup();
+    await t.services.loadExercises();
+
+    const added = await t.services.addExercise('legs', 'SQUAT ');
+
+    expect(added).toEqual({ ok: true, exercise: { id: SQUAT.exercise_id, category: 'legs', name: 'Squat' } });
+    expect(await t.services.outboxFor(A).list()).toEqual([]);
+  });
+
+  test('a name must be 1 to 60 characters', async () => {
+    const t = setup();
+
+    expect(await t.services.addExercise('back', '   ')).toEqual({ ok: false, error: 'Give the exercise a name.' });
+    expect(await t.services.addExercise('back', 'x'.repeat(61))).toEqual({ ok: false, error: 'Exercise names are at most 60 characters.' });
+  });
+
+  test('added offline and used in a Workout: sent first, then the Workout with it', async () => {
+    const t = setup();
+    jest.mocked(isOnline).mockReturnValue(false);
+    const added = await t.services.addExercise('back', 'Cable row');
+    if (!added.ok) throw new Error(added.error);
+    await t.services.startWorkout();
+    await t.services.addSets([{ exercise_id: added.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 }]);
+    await t.services.finishWorkout();
+
+    jest.mocked(isOnline).mockReturnValue(true);
+    expect(await t.services.syncOutbox()).toBe('done');
+
+    expect(t.requests.map((r) => r.action)).toEqual(['addExercise', 'saveWorkout']);
+    expect((await t.services.loadHistory()).rows!.workouts[0].sets[0]).toMatchObject({ exercise_id: added.exercise.id, exercise: 'Cable row' });
+  });
+
+  test('when someone else added the same name first, the Workout is sent with their id, and last time agrees', async () => {
+    const t = setup();
+    // A stale catalog on this phone, offline: the phone makes its own id for "Cable row".
+    jest.mocked(isOnline).mockReturnValue(false);
+    const mine = await t.services.addExercise('back', 'Cable row');
+    if (!mine.ok) throw new Error(mine.error);
+    // Meanwhile another member adds it.
+    jest.mocked(isOnline).mockReturnValue(true);
+    const theirs = await t.services.api.addExercise({ id: '00000000-0000-4000-8000-0000000000aa', category: 'back', name: 'cable  ROW' }, TOKEN_A);
+    await t.services.startWorkout();
+    await t.services.addSets([{ exercise_id: mine.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 }]);
+    await t.services.finishWorkout();
+
+    await t.services.syncOutbox();
+
+    const history = await t.services.loadHistory();
+    expect(history.rows!.workouts[0].sets[0].exercise_id).toBe(theirs.id);
+    expect((await t.services.loadExercises()).aliases).toEqual({ [mine.exercise.id]: theirs.id });
+  });
+
+  test('a denial deletes the saved catalog copy too', async () => {
+    const t = setup();
+    await t.services.loadExercises();
+    t.backend.setMember(false);
+    await t.services.loadHistory();
+
+    expect(await AsyncStorage.getItem(`roku-pack.exercises.${A}`)).toBeNull();
+    expect(await t.restart().loadExercises()).toMatchObject({ result: 'notMember', exercises: [] });
   });
 });

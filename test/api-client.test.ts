@@ -32,22 +32,46 @@ test('posts text/plain JSON with the ID token, so the browser sends no preflight
   expect(calls[0].body).toEqual({ action: 'whoami', idToken: 'id-token' });
 });
 
-test('save, history and feed send what each action needs', async () => {
-  const { fetchFn, calls } = fakeFetch((body) =>
-    body.action === 'feed' ? { json: { ok: true, items: [], nextCursor: null } } : body.action === 'history' ? { json: { ok: true, workouts: [], sets: [] } } : { json: { ok: true, saved: true } },
-  );
-  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
-  const entry = { id: 'e1', date: '2026-12-12', raw_text: 'x', created_at: '2026-12-12T10:00:00-05:00' };
+const WORKOUT = {
+  id: 'w1',
+  date: '2026-12-15',
+  started_at: '2026-12-15T13:00:00-05:00',
+  finished_at: '2026-12-15T14:00:00-05:00',
+  sets: [{ exercise_id: 'x1', position: 1, reps: 5, weight_kg: 100 }],
+  voice_notes: [],
+};
+const ROW = { id: 'x1', category: 'back' as const, name: 'Row' };
 
-  await api.save(entry);
-  expect(await api.history()).toEqual({ workouts: [], sets: [] });
-  expect(await api.feed('123|e1')).toEqual({ items: [], nextCursor: null });
+test('each action sends what it needs and reads its answer', async () => {
+  const replies: Record<string, unknown> = {
+    exercises: { ok: true, exercises: [ROW] },
+    addExercise: { ok: true, exercise: { ...ROW, id: 'canonical' } },
+    saveWorkout: { ok: true, saved: true },
+    history: { ok: true, workouts: [] },
+    feed: { ok: true, items: [], nextCursor: null },
+  };
+  const { fetchFn, calls } = fakeFetch((body) => ({ json: replies[body.action] }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.exercises()).toEqual([ROW]);
+  expect(await api.addExercise(ROW)).toEqual({ ...ROW, id: 'canonical' });
+  await api.saveWorkout(WORKOUT);
+  expect(await api.history()).toEqual({ workouts: [] });
+  expect(await api.feed('123|w1')).toEqual({ items: [], nextCursor: null });
 
   expect(calls.map((c) => c.body)).toEqual([
-    { action: 'save', idToken: 'id-token', entry },
+    { action: 'exercises', idToken: 'id-token' },
+    { action: 'addExercise', idToken: 'id-token', exercise: ROW },
+    { action: 'saveWorkout', idToken: 'id-token', workout: WORKOUT },
     { action: 'history', idToken: 'id-token' },
-    { action: 'feed', idToken: 'id-token', cursor: '123|e1' },
+    { action: 'feed', idToken: 'id-token', cursor: '123|w1' },
   ]);
+});
+
+test('an addExercise answer without an exercise is a bad response', async () => {
+  const api = createApiClient({ url: URL, getIdToken: () => 't', fetchFn: fakeFetch(() => ({ json: { ok: true } })).fetchFn });
+
+  await expect(api.addExercise(ROW)).rejects.toMatchObject({ code: 'bad_response' });
 });
 
 test('no token: AuthError without calling the script', async () => {
@@ -88,10 +112,10 @@ test('with no web app URL configured, it fails clearly without a request', async
 });
 
 test('a request can use a given token instead of the current one (a snapshot for one account)', async () => {
-  const { fetchFn, calls } = fakeFetch(() => ({ json: { ok: true, saved: true, workouts: [], sets: [], items: [], nextCursor: null } }));
+  const { fetchFn, calls } = fakeFetch(() => ({ json: { ok: true, saved: true, workouts: [], items: [], nextCursor: null } }));
   const api = createApiClient({ url: URL, getIdToken: () => 'current-token', fetchFn });
 
-  await api.save({ id: 'e1', date: '2026-12-12', raw_text: 'x', created_at: '2026-12-12T10:00:00-05:00' }, 'snapshot-token');
+  await api.saveWorkout(WORKOUT, 'snapshot-token');
   await api.history('snapshot-token');
   await api.feed(null, 'snapshot-token');
 

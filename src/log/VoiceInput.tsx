@@ -113,7 +113,7 @@ export function VoiceInput(props: { language: SpeechLanguage; visible: boolean; 
         disabled={filledLines === 0}
         onPress={save}
       >
-        <Text style={styles.buttonText}>Save ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
+        <Text style={styles.buttonText}>Add to workout ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
       </Pressable>
     </>
   );

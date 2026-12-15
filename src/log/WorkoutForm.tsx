@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, lastTimeKey, type LastTime } from '../last-time';
+import type { Exercise } from '../api-client';
+import { categoryName } from '../categories';
+import type { NewSet } from '../current-workout';
+import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, type LastTime } from '../last-time';
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
 import {
@@ -16,12 +19,19 @@ import {
   type FormSet,
   type Undo,
 } from '../workout-form';
-import type { SaveNote } from './save-note';
+import { ExercisePicker, type AddExercise } from './ExercisePicker';
 
-const MAX_EXERCISE_NAME_LENGTH = 100;
-
-export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: SaveNote; onEdit(): void }) {
-  const { lastTime, onSave, onEdit } = props;
+// The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
+// exercise id; aliases maps ids made on the phone to canonical ones.
+export function WorkoutForm(props: {
+  catalog: Exercise[];
+  aliases: Record<string, string>;
+  lastTime: Map<string, LastTime>;
+  onSave(sets: NewSet[]): Promise<boolean>;
+  onAddExercise: AddExercise;
+  onEdit(): void;
+}) {
+  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [exercises, setExercises] = useState<FormExercise[]>([emptyExercise()]);
@@ -79,7 +89,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
     }
     setSaving(true);
     try {
-      if (await onSave({ rawText: result.rawText, sets: result.sets })) {
+      if (await onSave(result.sets)) {
         setExercises((current) => (current === saved ? [emptyExercise()] : current));
         setUndo(null);
       }
@@ -91,19 +101,30 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
   return (
     <>
       {exercises.map((exercise, exerciseIndex) => {
-        const last = exercise.name.trim() ? lastTime.get(lastTimeKey(exercise.name)) : undefined;
+        const picked = exercise.exercise;
+        const last = picked ? lastTime.get(aliases[picked.id] ?? picked.id) : undefined;
         return (
           <View key={exercise.id} style={styles.card}>
             <View style={styles.exerciseRow}>
-              <TextInput
-                style={styles.exerciseName}
-                editable={!saving}
-                maxLength={MAX_EXERCISE_NAME_LENGTH}
-                placeholder="Exercise, e.g. Bench press"
-                placeholderTextColor={theme.placeholder}
-                value={exercise.name}
-                onChangeText={(name) => changeExercise(exerciseIndex, { ...exercise, name })}
-              />
+              {picked ? (
+                <View style={styles.lastTimeText}>
+                  <Text style={styles.categoryLabel}>{categoryName(picked.category).toUpperCase()}</Text>
+                  <Text style={styles.exerciseName}>{picked.name}</Text>
+                </View>
+              ) : (
+                <Text style={[styles.exerciseName, styles.lastTimeText]}>Exercise {exerciseIndex + 1}</Text>
+              )}
+              {picked && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change exercise"
+                  disabled={saving}
+                  style={styles.useButton}
+                  onPress={() => changeExercise(exerciseIndex, { ...exercise, exercise: null })}
+                >
+                  <Text style={styles.useLink}>Change</Text>
+                </Pressable>
+              )}
               {exercises.length > 1 && (
                 <Pressable
                   accessibilityLabel="Remove exercise"
@@ -115,6 +136,16 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
                 </Pressable>
               )}
             </View>
+            {!picked && (
+              <ExercisePicker
+                catalog={catalog}
+                category={exercise.category}
+                disabled={saving}
+                onCategory={(category) => changeExercise(exerciseIndex, { ...exercise, category })}
+                onPick={(chosen) => changeExercise(exerciseIndex, { ...exercise, category: chosen.category, exercise: chosen })}
+                onAdd={onAddExercise}
+              />
+            )}
             {last && (
               <View style={styles.lastTimeRow}>
                 <Text style={[styles.lastTime, styles.lastTimeText]}>
@@ -207,7 +238,7 @@ export function WorkoutForm(props: { lastTime: Map<string, LastTime>; onSave: Sa
         <Text style={styles.softButtonText}>+ Exercise</Text>
       </Pressable>
       <Pressable style={[styles.button, saving && styles.buttonDisabled]} disabled={saving} onPress={save}>
-        <Text style={styles.buttonText}>Save</Text>
+        <Text style={styles.buttonText}>Add to workout</Text>
       </Pressable>
       {error && <Text style={styles.warning}>{error}</Text>}
     </>

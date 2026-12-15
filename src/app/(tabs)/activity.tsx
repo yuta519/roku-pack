@@ -4,66 +4,16 @@ import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { FeedItem } from '../../api-client';
 import { getSession, getSignedInUser } from '../../auth';
-import { avatarColorIndex, avatarInitial, feedStats, formatFeedTime, setLines } from '../../feed';
 import { AccountChangedError, services, type SyncResult } from '../../services';
-import { useStyles, type Styles } from '../../styles';
-import { useTheme, type Theme } from '../../theme';
+import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { useSessionChange } from '../../ui/use-session';
 import { SyncProblem } from '../../ui/SyncProblem';
+import { WorkoutCard } from '../../ui/WorkoutCard';
 
-// One workout, style "A. Cards". Everything from other members is shown as plain text.
-function FeedCard({ item, styles, theme }: { item: FeedItem; styles: Styles; theme: Theme }) {
-  const name = item.isYou ? 'You' : item.author;
-  const stats = feedStats(item.sets);
-  return (
-    <View style={styles.card}>
-      <View style={styles.feedHeader}>
-        <View style={[styles.avatar, { backgroundColor: theme.avatars[avatarColorIndex(name, theme.avatars.length)] }]}>
-          <Text style={styles.avatarText}>{avatarInitial(name, item.isYou)}</Text>
-        </View>
-        <View>
-          <Text style={styles.author}>{name}</Text>
-          <Text style={styles.feedTime}>{formatFeedTime(item.created_at, new Date())}</Text>
-        </View>
-      </View>
-      {stats ? (
-        <>
-          <View style={styles.statsRow}>
-            <Stat value={String(stats.exercises)} label={stats.exercises === 1 ? 'exercise' : 'exercises'} styles={styles} />
-            <Stat value={String(stats.sets)} label={stats.sets === 1 ? 'set' : 'sets'} styles={styles} />
-            <Stat value={stats.kg} label="kg" styles={styles} />
-          </View>
-          {setLines(item.sets).map((line) => (
-            <Text key={line.exercise} style={styles.setLine}>
-              <Text style={styles.setLineExercise}>{line.exercise}</Text> {line.detail}
-            </Text>
-          ))}
-        </>
-      ) : (
-        <>
-          <View style={styles.voiceBox}>
-            <Text style={styles.voiceText}>{item.raw_text}</Text>
-          </View>
-          <Text style={styles.voiceLabel}>🎙 Voice note</Text>
-        </>
-      )}
-    </View>
-  );
-}
-
-function Stat({ value, label, styles }: { value: string; label: string; styles: Styles }) {
-  return (
-    <View>
-      <Text style={styles.statNumber}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
-
-export default function FriendsScreen() {
+// Everyone's Workouts, one card each (style "A. Cards").
+export default function ActivityScreen() {
   const styles = useStyles();
-  const theme = useTheme();
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [result, setResult] = useState<SyncResult>('done');
   const [loading, setLoading] = useState(false);
@@ -128,7 +78,8 @@ export default function FriendsScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="Friends"
+        title="Activity"
+        account
         right={
           <Pressable
             accessibilityRole="button"
@@ -156,7 +107,9 @@ export default function FriendsScreen() {
           // A non-member sees only the message.
           result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
         }
-        renderItem={({ item }) => <FeedCard item={item} styles={styles} theme={theme} />}
+        renderItem={({ item }) => (
+          <WorkoutCard card={item} name={item.isYou ? 'You' : item.author} avatarName={item.author} picture={item.isYou ? getSignedInUser()?.picture : undefined} />
+        )}
         ListFooterComponent={
           feed.nextCursor ? (
             <Pressable style={styles.softButton} disabled={loading} onPress={loadMore}>
