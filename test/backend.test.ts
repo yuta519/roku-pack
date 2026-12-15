@@ -227,11 +227,32 @@ describe('identity: sub → google_sub → user_id', () => {
 
   test('an existing user_id is kept', () => {
     const t = setup();
-    t.db.tabs.members[1][MEMBER.user_id] = 'kept-id';
+    t.db.tabs.members[1][MEMBER.user_id] = uuid(700);
 
     t.call({ action: 'whoami', idToken: TOKENS.a });
 
-    expect(t.db.tabs.members[1][MEMBER.user_id]).toBe('kept-id');
+    expect(t.db.tabs.members[1][MEMBER.user_id]).toBe(uuid(700));
+  });
+
+  test.each([
+    ['shared with another row', (t: ReturnType<typeof setup>) => (t.db.tabs.members[2][MEMBER.user_id] = uuid(700))],
+    ['not a canonical id', (t: ReturnType<typeof setup>) => (t.db.tabs.members[1][MEMBER.user_id] = 'Kept-ID')],
+  ])('a user_id %s never lets anyone in, and nothing is written', (_, spoil) => {
+    const t = setup();
+    t.db.tabs.members[1][MEMBER.user_id] = uuid(700);
+    spoil(t);
+
+    expect(t.call({ action: 'whoami', idToken: TOKENS.a })).toEqual({ ok: false, error: 'not_member' });
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) })).toEqual({ ok: false, error: 'not_member' });
+    expect(t.db.tabs.workouts).toHaveLength(1);
+  });
+
+  test("a row with a duplicate user_id is left out of the feed, so nobody's Workouts show under it", () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.db.tabs.members.push([t.userIdOf('member-a@example.com')!, 'copy@example.com', 'Copy', '', '2026-12-01']);
+
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items).toEqual([]);
   });
 
   test('afterwards, another Google account with the same email is refused', () => {
@@ -320,6 +341,17 @@ describe('exercises', () => {
     const t = setup();
 
     expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'other', name: 'Bench press' } }).exercise.id).toBe(ID.newEx);
+  });
+
+  test.each([
+    ['another category', { category: 'legs', name: 'Row' }],
+    ['another name', { category: 'back', name: 'Deadlift' }],
+  ])('a known id with %s is a conflict, and nothing changes', (_, other) => {
+    const t = setup();
+    t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } });
+
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.b, exercise: { id: ID.newEx, ...other } })).toEqual({ ok: false, error: 'conflict' });
+    expect(t.db.tabs.exercises).toHaveLength(4);
   });
 
   test('a retry of the same id gives back what was stored', () => {
@@ -654,14 +686,27 @@ describe('feed', () => {
 
 describe('the Apps Script entry points', () => {
   test('setup creates the missing tabs with their headers, and gives each member a user_id', () => {
-    const db = createFakeDb({ members: [backend.TABS.members, ['', 'friend@example.com', 'Friend', '', '2026-12-15'], ['kept', 'other@example.com', 'Other', '', '2026-12-15']] });
+    const db = createFakeDb({ members: [backend.TABS.members, ['', 'friend@example.com', 'Friend', '', '2026-12-15'], [uuid(800), 'other@example.com', 'Other', '', '2026-12-15']] });
     let n = 0;
 
-    backend.prepareDb(db, () => `new-id-${++n}`);
+    backend.prepareDb(db, () => uuid(900 + ++n));
 
     expect(Object.keys(db.tabs).sort()).toEqual(['exercises', 'members', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
-    expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual(['new-id-1', 'kept']);
+    expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
+  });
+
+  test('setup reports duplicate and non-canonical user_ids, by row', () => {
+    const db = createFakeDb({
+      members: [
+        backend.TABS.members,
+        [uuid(800), 'a@example.com', 'A', '', '2026-12-15'],
+        [uuid(800), 'b@example.com', 'B', '', '2026-12-15'],
+        ['not-an-id', 'c@example.com', 'C', '', '2026-12-15'],
+      ],
+    });
+
+    expect(() => backend.prepareDb(db, () => uuid(901))).toThrow(/rows 2, 3.*row 4/s);
   });
 
   test('the tabs are the approved ones', () => {
@@ -704,4 +749,26 @@ test('setup refuses tabs left from an earlier version, so no data lands in the w
 
   expect(() => backend.prepareDb(db, () => 'id')).toThrow(/members/);
   expect(db.tabs.members[1][0]).toBe('friend@example.com');
+});
+
+describe('the sheet grid', () => {
+  test('a tab whose grid is full grows before an append, under the lock', () => {
+    const t = setup();
+    t.call({ action: 'whoami', idToken: TOKENS.a });
+    for (const tab of ['sets', 'voice_notes', 'workouts', 'exercises']) t.db.maxRows[tab] = t.db.tabs[tab].length;
+    let grownWithLock = true;
+    const db = { ...t.db, addRows: (tab: string, count: number) => { grownWithLock &&= t.lock.held; t.db.addRows(tab, count); } };
+
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) }, { db })).toEqual({ ok: true, saved: true });
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } }, { db }).ok).toBe(true);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(grownWithLock).toBe(true);
+  });
+
+  test('the fake refuses rows past its grid, as Sheets does', () => {
+    const db = createFakeDb({ sets: [backend.TABS.sets] });
+    db.maxRows.sets = 1;
+
+    expect(() => db.appendRows('sets', [['x']])).toThrow(/grid/);
+  });
 });

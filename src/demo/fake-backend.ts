@@ -11,6 +11,13 @@ export function createFakeDb(tabs: Tabs = {}, onChange: (tabs: Tabs) => void = (
   const db = {
     tabs,
     formulas: [] as string[],
+    // Rows each tab's grid has, header included; Sheets refuses writes past it. New tabs get 1000, as in Sheets.
+    maxRows: {} as Record<string, number>,
+    lastRow: (tab: string) => (db.tabs[tab] ?? []).length,
+    maxRowsOf: (tab: string) => db.maxRows[tab] ?? 1000,
+    addRows(tab: string, count: number) {
+      db.maxRows[tab] = db.maxRowsOf(tab) + count;
+    },
     // The first row, or null if there is no such tab.
     readHeader(tab: string): FakeCell[] | null {
       return db.tabs[tab]?.[0] ?? null;
@@ -19,6 +26,7 @@ export function createFakeDb(tabs: Tabs = {}, onChange: (tabs: Tabs) => void = (
       return (db.tabs[tab] ?? []).slice(1).map((row) => [...row]);
     },
     appendRows(tab: string, rows: FakeCell[][]) {
+      if (db.lastRow(tab) + rows.length > db.maxRowsOf(tab)) throw new Error(`Range is out of the grid of ${tab}`);
       const stored = rows.map((row) =>
         row.map((cell) => {
           if (typeof cell !== 'string') return cell;

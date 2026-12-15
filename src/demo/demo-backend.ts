@@ -26,11 +26,11 @@ const EXERCISES: [string, string, string][] = [
 ];
 const [BENCH, , PULL_UP, ROW, , SQUAT] = EXERCISES.map(([exerciseId]) => exerciseId);
 const FRIENDS = [
-  { userId: 'demo-user-kai', email: 'kai.demo@example.com', name: 'Kai (demo)', sub: 'demo-sub-kai' },
-  { userId: 'demo-user-mio', email: 'mio.demo@example.com', name: 'Mio (demo)', sub: 'demo-sub-mio' },
+  { userId: id(9001), email: 'kai.demo@example.com', name: 'Kai (demo)', sub: 'demo-sub-kai' },
+  { userId: id(9002), email: 'mio.demo@example.com', name: 'Mio (demo)', sub: 'demo-sub-mio' },
 ];
 // The demo user's row, with a fixed user_id so "Add me back" keeps their Workouts.
-const demoYouRow = (): FakeCell[] => ['demo-user-you', DEMO_USER.email, DEMO_USER.name, '', '2026-12-01'];
+const demoYouRow = (): FakeCell[] => [id(9003), DEMO_USER.email, DEMO_USER.name, '', '2026-12-01'];
 
 type SyncStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Tabs = Record<string, FakeCell[][]>;
@@ -55,10 +55,10 @@ function seed(nowMs: number): Tabs {
     members: [
       backend.TABS.members,
       demoYouRow(),
-      ['demo-user-other', DEMO_OTHER_USER.email, DEMO_OTHER_USER.name, '', '2026-12-01'],
+      [id(9004), DEMO_OTHER_USER.email, DEMO_OTHER_USER.name, '', '2026-12-01'],
       ...FRIENDS.map((f) => [f.userId, f.email, f.name, f.sub, '2026-12-01']),
     ],
-    exercises: [backend.TABS.exercises, ...EXERCISES.map(([exerciseId, category, name]) => [exerciseId, category, name, 'demo-user-kai', '2026-12-01T00:00:00.000Z'])],
+    exercises: [backend.TABS.exercises, ...EXERCISES.map(([exerciseId, category, name]) => [exerciseId, category, name, id(9001), '2026-12-01T00:00:00.000Z'])],
     workouts: [backend.TABS.workouts, ...workouts],
     sets: [backend.TABS.sets, ...sets],
     voice_notes: [backend.TABS.voice_notes, ...notes],
@@ -69,7 +69,10 @@ function seed(nowMs: number): Tabs {
 function readStore(saved: string | null): Tabs | null {
   try {
     const tabs = saved ? JSON.parse(saved) : null;
-    const current = Object.entries(backend.TABS).every(([tab, header]) => JSON.stringify(tabs?.[tab]?.[0]) === JSON.stringify(header));
+    const current =
+      Object.entries(backend.TABS).every(([tab, header]) => JSON.stringify(tabs?.[tab]?.[0]) === JSON.stringify(header)) &&
+      // Demo user ids from before they had to be canonical.
+      tabs.members.slice(1).every((row: FakeCell[]) => /^[0-9a-f-]{36}$/.test(String(row[0])));
     return current ? tabs : null;
   } catch {
     return null;
