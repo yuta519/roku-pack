@@ -417,6 +417,7 @@ A card is `id`, `date`, `started_at`, `finished_at`, `sets` (`exercise_id`, `exe
 - **"This workout" items.** One item per Save: a voice note, or the sets of one form Save. Removing an item removes all of it. Positions are given at Finish, in the order the sets were added.
 - **A workout open more than 12 hours.** "Finish" there ends it at the time of its last item (so it stays within 12 h); "Discard" drops it.
 - **Feed order.** Newest Start first.
+- **Button wording.** Voice and Form say **Add to workout** (not Save), since nothing is posted until Finish.
 - **Avatars on cards.** The feed never carries pictures; cards show the initial avatar, except the user's own cards, which use their own Google picture.
 - **Switch account vs Sign out.** Both forget the signed-in account on this phone and stop Google signing it in again by itself, then open Sign in; Switch account says "Pick the account to use". Unsent Workouts and an open Workout stay on the phone for that account. (In demo mode, Switch account signs in the other demo account.)
 

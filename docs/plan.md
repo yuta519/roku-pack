@@ -288,12 +288,14 @@ Done. Backend: the spreadsheet is opened by the id `setup` saves (a web app cann
 
 Spec: "Version 3.0" in `docs/design.md`; architecture in `docs/architecture.md`. No migration: v2's tabs and phone data are replaced.
 
-- [ ] **Backend** (`backend/Code.js`): tabs `members` (with `user_id`), `exercises`, `workouts`, `sets`, `voice_notes`; `sub` → `google_sub` → `user_id` (made when missing, by `setup` or first sign-in); actions `whoami`, `exercises`, `addExercise` (dedupe by category and name ignoring case and spaces, canonical id back), `saveWorkout` (lock, orphans deleted, sets and voice notes before the workouts row, flushes, idempotent per member, `conflict`, limits), `history` and `feed` as Workout cards; `CATEGORIES` and `LIMITS` exported. Tests first, both directions.
-- [ ] **Shared lists**: `src/categories.ts` and `src/limits.ts`, with a test that they match the backend's.
-- [ ] **Open Workout** (`src/current-workout.ts`): Start, add a voice note or a form Save, remove an item, 12-hour check, Finish into a Workout with positions; stored per account.
-- [ ] **API client, outbox, services**: new actions; outbox items are new exercises and finished Workouts, sent in order with canonical exercise ids swapped in; catalog copy for offline; denial clears it too.
-- [ ] **Log**: Start workout, "Workout in progress · N min", Voice | Form adding to it, "This workout" with remove, Finish, Discard with confirm, resume, "Finish or discard?" after 12 h; the form picks category → exercise (search, + Add exercise); last time per exercise id.
-- [ ] **History and Activity** (Friends renamed): one card per Workout (`src/cards.ts`, `src/ui/WorkoutCard.tsx`).
-- [ ] **Account menu** (`src/ui/AccountMenu.tsx`): Google picture or initial, name and email, Switch account, Sign out.
-- [ ] **Demo mode**: fake members, exercises in a few categories, finished Workouts.
-- [ ] **Checks**: `tsc`, `npm test`, `npm run export:web`, headless demo in light and dark (Start → voice + form → Finish → Activity and History; add exercise offline; resume after reload; avatar menu), screenshots at `/tmp/roku-v3-*.png`.
+- [x] **Backend** (`backend/Code.js`): tabs `members` (with `user_id`), `exercises`, `workouts`, `sets`, `voice_notes`; `sub` → `google_sub` → `user_id` (made when missing, by `setup` or first sign-in); actions `whoami`, `exercises`, `addExercise` (dedupe by category and name ignoring case and spaces, canonical id back), `saveWorkout` (lock, orphans deleted, sets and voice notes before the workouts row, flushes, idempotent per member, `conflict`, limits), `history` and `feed` as Workout cards; `CATEGORIES` and `LIMITS` exported. Tests first, both directions.
+- [x] **Shared lists**: `src/categories.ts` and `src/limits.ts`, with a test that they match the backend's.
+- [x] **Open Workout** (`src/current-workout.ts`): Start, add a voice note or a form Save, remove an item, 12-hour check, Finish into a Workout with positions; stored per account.
+- [x] **API client, outbox, services**: new actions; outbox items are new exercises and finished Workouts, sent in order with canonical exercise ids swapped in; catalog copy for offline; denial clears it too.
+- [x] **Log**: Start workout, "Workout in progress · N min", Voice | Form adding to it, "This workout" with remove, Finish, Discard with confirm, resume, "Finish or discard?" after 12 h; the form picks category → exercise (search, + Add exercise); last time per exercise id.
+- [x] **History and Activity** (Friends renamed): one card per Workout (`src/cards.ts`, `src/ui/WorkoutCard.tsx`).
+- [x] **Account menu** (`src/ui/AccountMenu.tsx`): Google picture or initial, name and email, Switch account, Sign out.
+- [x] **Demo mode**: fake members, exercises in a few categories, finished Workouts.
+- [x] **Checks**: `tsc`, `npm test`, `npm run export:web`, headless demo in light and dark (Start → voice + form → Finish → Activity and History; add exercise offline; resume after reload; avatar menu), screenshots at `/tmp/roku-v3-*.png`.
+
+Done 2026-12-15. Checked: `tsc` clean, Jest 345/345 (backend rules both directions, shared category and limit lists), export passes; `npm run web:demo` on loopback in a separate headless browser, light and dark: Start → voice note + form sets → Finish → Activity and History; + Add exercise offline, sent before the Workout; resume after reload; "Finish or discard?" after 12 h; account menu and Sign out. Screenshots at `/tmp/roku-v3-*.png`. Not yet done by the owner: the new Apps Script deployment (README, "Backend setup").
