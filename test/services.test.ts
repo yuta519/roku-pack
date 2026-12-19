@@ -114,12 +114,17 @@ function setup(options: { url?: string } = {}) {
 }
 
 beforeEach(async () => {
+  // The backend clock is fixed at NOW; the phone clock must agree, or a Workout
+  // started "today" is finished in the backend's future and refused.
+  jest.useFakeTimers({ now: NOW, doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick'] });
   await AsyncStorage.clear();
   session.signIn(A, TOKEN_A);
   session.cleared = [];
   session.invalidations = 0;
   jest.mocked(isOnline).mockReturnValue(true);
 });
+
+afterEach(() => jest.useRealTimers());
 
 describe('syncOutbox', () => {
   test('is done, with nothing to send, when nothing is waiting', async () => {
