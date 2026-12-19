@@ -27,7 +27,7 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
     const submitted = draft.get();
     if (!submitted.trim()) return true;
     // Keep anything typed while saving.
-    const saved = await onSave({ rawText: submitted });
+    const saved = await onSave({ rawTexts: submitted.split('\n').map((line) => line.trim()).filter(Boolean) });
     if (saved) setText((current) => (current === submitted ? '' : current));
     return saved;
   }

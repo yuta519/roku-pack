@@ -87,9 +87,9 @@ export function VoiceInput(props: {
     // A phrase still arriving goes into a new line, not into this note.
     mic.current!.letGo();
     const submitted = draft.get();
-    const rawText = joinLines(submitted);
-    if (!rawText) return true;
-    const saved = await onSave({ rawText });
+    const rawTexts = submitted.map((line) => line.text.trim()).filter(Boolean);
+    if (rawTexts.length === 0) return true;
+    const saved = await onSave({ rawTexts });
     if (saved) setLines((current) => removeSubmittedLines(current, submitted));
     return saved;
   }

@@ -210,7 +210,7 @@ export default function LogScreen() {
     const started = await services.startWorkout();
     return started && { ok: true, workout: started };
   });
-  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNote(note.rawText), 'Added to this workout');
+  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), 'Added to this workout');
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), 'Added to this workout');
   const remove = (itemId: string) => change(async () => {
     const left = await services.removeWorkoutItem(itemId);

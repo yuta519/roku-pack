@@ -1,6 +1,7 @@
 import { WORKOUT_LIMITS } from '../limits';
 
-export type NoteToSave = { rawText: string };
+// One entry per line: each becomes its own item in the Workout, never merged.
+export type NoteToSave = { rawTexts: string[] };
 
 // Resolves true once the note is added to the open Workout on the phone.
 export type SaveNote = (note: NoteToSave) => Promise<boolean>;

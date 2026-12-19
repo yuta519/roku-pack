@@ -1,6 +1,7 @@
 import {
   addSets,
   addVoiceNote,
+  addVoiceNotes,
   finishWorkout,
   isStale,
   minutesSince,
@@ -116,4 +117,14 @@ test('the same limits as the backend: 100 sets, 20 voice notes of up to 2,000 ch
 test('a blank voice note or an empty form Save adds nothing', () => {
   expect(addVoiceNote(startWorkout(START), '  ', at(1)).ok).toBe(false);
   expect(addSets(startWorkout(START), [], at(1)).ok).toBe(false);
+});
+
+test('one line, one item: lines added together stay separate voice notes', () => {
+  const w = added(startWorkout(START), addVoiceNotes(startWorkout(START), [' bench 100lb 10 ', '', 'bench 100lb 10'], at(5)));
+  expect(w.items.map((i) => i.kind === 'voice' && i.text)).toEqual(['bench 100lb 10', 'bench 100lb 10']);
+  expect(new Set(w.items.map((i) => i.id)).size).toBe(2);
+  // All or none: a batch that would pass the 20-note limit adds nothing.
+  let v = startWorkout(START);
+  for (let i = 0; i < 19; i++) v = added(v, addVoiceNote(v, 'x', at(i)));
+  expect(addVoiceNotes(v, ['a', 'b'], at(20)).ok).toBe(false);
 });
