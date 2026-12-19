@@ -31,7 +31,7 @@ const files = (await readdir(DIST, { recursive: true, withFileTypes: true }))
 const hash = createHash('sha256');
 for (const file of files) hash.update(file).update(await readFile(path.join(DIST, file)));
 const cacheName = `roku-pack-${hash.digest('hex').slice(0, 12)}`;
-const urls = [`${base}/`, ...files.map((f) => `${base}/${f}`)];
+const urls = [`${base}/`, ...files.map((f) => `${base}/${f}`)]; // includes index.html
 
 const serviceWorker = `const CACHE = ${JSON.stringify(cacheName)};
 const URLS = ${JSON.stringify(urls)};
@@ -44,18 +44,28 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      // Cache Storage is shared by every site on <user>.github.io; delete only old Roku Pack caches.
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('roku-pack-') && key !== CACHE).map((key) => caches.delete(key))))
+      // Cache Storage is shared by every site on <user>.github.io; touch only Roku Pack caches.
+      // Keep the previous build's cache too: a page still open from before the update may
+      // request its old chunks, and deleting them strands it on a white screen.
+      .then((keys) => {
+        const ours = keys.filter((key) => key.startsWith('roku-pack-') && key !== CACHE);
+        return Promise.all(ours.slice(0, Math.max(0, ours.length - 1)).map((key) => caches.delete(key)));
+      })
       .then(() => self.clients.claim()),
   );
 });
 
-// App files come from the cache so the app opens with no signal. Google calls are not touched.
+// Navigations go to the network first so a new deploy is picked up at once, falling back
+// to the cached app with no signal. App files come from any Roku Pack cache (current or
+// previous build) so the app opens offline. Google calls are not touched.
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  const cached = caches.open(CACHE).then((cache) => cache.match(request.mode === 'navigate' ? INDEX : request));
-  event.respondWith(cached.then((response) => response || fetch(request)));
+  if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).catch(() => caches.match(INDEX).then((response) => response || caches.match('${base}/'))));
+    return;
+  }
+  event.respondWith(caches.match(request).then((response) => response || fetch(request)));
 });
 `;
 await writeFile(path.join(DIST, 'sw.js'), serviceWorker);
