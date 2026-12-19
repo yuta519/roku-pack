@@ -31,12 +31,13 @@ export function useDraftAutosave<T>(
   edited: { current: boolean },
 ) {
   const loaded = useRef(false);
-  const latest = useRef({ serialize, parse, apply });
-  latest.current = { serialize, parse, apply };
+  const latest = useRef({ serialize, parse, apply, value });
+  latest.current = { serialize, parse, apply, value };
   // Writes are chained so rapid typing cannot reorder them.
   const writes = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
+    loaded.current = false;
     if (!key) {
       loaded.current = true;
       return;
@@ -46,7 +47,14 @@ export function useDraftAutosave<T>(
       .then((raw) => {
         if (!live) return;
         loaded.current = true;
-        if (raw && !edited.current) {
+        if (edited.current) {
+          // Editing started before the saved draft loaded, so the save effect skipped
+          // those changes; write the current draft now or it would never be saved.
+          const current = latest.current.serialize(latest.current.value);
+          writes.current = writes.current
+            .then(() => (current === null ? AsyncStorage.removeItem(key) : AsyncStorage.setItem(key, current)))
+            .catch(() => {});
+        } else if (raw) {
           const restored = latest.current.parse(raw);
           if (restored) latest.current.apply(restored);
         }
@@ -57,9 +65,10 @@ export function useDraftAutosave<T>(
     return () => {
       live = false;
     };
-    // Once, for the key the editor mounted with; a new account/Workout remounts the editors.
+    // The key can arrive after mount (the session restores after the editors render),
+    // so load whenever it appears; a new account/Workout remounts the editors.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [key]);
 
   useEffect(() => {
     if (!key || !loaded.current) return;
