@@ -30,12 +30,23 @@ export const startWorkout = (now: Date, id: string = randomUUID()): OpenWorkout 
 const countSets = (w: OpenWorkout) => w.items.reduce((n, item) => n + (item.kind === 'sets' ? item.sets.length : 0), 0);
 
 export function addVoiceNote(w: OpenWorkout, text: string, now: Date): Added {
-  if (!text.trim()) return { ok: false, error: 'Nothing to save.' };
-  if (text.length > WORKOUT_LIMITS.voiceNoteChars) return { ok: false, error: 'Too long to save. Please shorten it.' };
-  if (w.items.filter((i) => i.kind === 'voice').length >= WORKOUT_LIMITS.voiceNotes) {
+  return addVoiceNotes(w, [text], now);
+}
+
+// One line, one item: each line becomes its own voice note, never merged into one note.
+// All lines are added together or none are.
+export function addVoiceNotes(w: OpenWorkout, texts: string[], now: Date): Added {
+  const lines = texts.map((text) => text.trim()).filter(Boolean);
+  if (lines.length === 0) return { ok: false, error: 'Nothing to save.' };
+  if (lines.some((text) => text.length > WORKOUT_LIMITS.voiceNoteChars)) {
+    return { ok: false, error: 'Too long to save. Please shorten it.' };
+  }
+  if (w.items.filter((i) => i.kind === 'voice').length + lines.length > WORKOUT_LIMITS.voiceNotes) {
     return { ok: false, error: `Too many voice notes: at most ${WORKOUT_LIMITS.voiceNotes} in one workout.` };
   }
-  return { ok: true, workout: { ...w, items: [...w.items, { id: randomUUID(), kind: 'voice', text, created_at: localTimestamp(now) }] } };
+  const created_at = localTimestamp(now);
+  const items = lines.map((text) => ({ id: randomUUID(), kind: 'voice' as const, text, created_at }));
+  return { ok: true, workout: { ...w, items: [...w.items, ...items] } };
 }
 
 export function addSets(w: OpenWorkout, sets: NewSet[], now: Date): Added {

@@ -23,6 +23,7 @@ import { withKeyPrefix, type RemovableStorage } from './demo/demo-storage';
 import {
   addSets,
   addVoiceNote,
+  addVoiceNotes,
   finishWorkout,
   removeItem,
   startWorkout,
@@ -352,6 +353,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     },
 
     addVoiceNote: (text: string) => addToWorkout((w) => addVoiceNote(w, text, new Date())),
+    addVoiceNotes: (texts: string[]) => addToWorkout((w) => addVoiceNotes(w, texts, new Date())),
     addSets: (sets: NewSet[]) => addToWorkout((w) => addSets(w, sets, new Date())),
 
     async removeWorkoutItem(itemId: string): Promise<OpenWorkout | null> {
