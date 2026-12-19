@@ -15,6 +15,7 @@ import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
 import { createDraftOwner } from '../../log/draft-owner';
+import { clearDrafts, draftStorageKey } from '../../log/draft-storage';
 import { canFinish, runFinish, type FinishChoice } from '../../log/finish-drafts';
 import { syncThenReadSheet } from '../../log/open-log';
 import type { DraftHandle, NoteToSave } from '../../log/save-note';
@@ -232,6 +233,7 @@ export default function LogScreen() {
         setMessage(finished.error);
         return;
       }
+      if (workout && getSession()) clearDrafts(getSession()!.sub, workout.id).catch(() => {});
       setWorkout(null);
       setMessage('Workout saved');
       setWaiting(await services.waitingItems());
@@ -265,6 +267,7 @@ export default function LogScreen() {
 
   async function discard() {
     const generation = getSession()?.generation;
+    if (workout && getSession()) clearDrafts(getSession()!.sub, workout.id).catch(() => {});
     await services.discardWorkout();
     if (getSession()?.generation !== generation) return;
     setWorkout(null);
@@ -336,6 +339,8 @@ export default function LogScreen() {
                 onEdit={clearMessage}
                 handle={voiceDraft}
                 onDraftChange={voiceDraftChanged}
+                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'voice') : undefined}
+                textDraftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'text') : undefined}
               />
             </View>
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
@@ -348,6 +353,7 @@ export default function LogScreen() {
                 onEdit={clearMessage}
                 handle={formDraft}
                 onDraftChange={formDraftChanged}
+                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'form') : undefined}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}

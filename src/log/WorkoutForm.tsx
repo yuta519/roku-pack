@@ -22,6 +22,7 @@ import {
 } from '../workout-form';
 import { ExercisePicker, type AddExercise } from './ExercisePicker';
 import { createDraftSnapshot } from './draft-snapshot';
+import { parseFormDraft, serializeFormDraft, useDraftAutosave } from './draft-storage';
 import type { DraftHandle } from './save-note';
 
 // The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
@@ -35,14 +36,20 @@ export function WorkoutForm(props: {
   onEdit(): void;
   handle?: MutableRefObject<DraftHandle | null>;
   onDraftChange?(hasDraft: boolean): void;
+  draftKey?: string;
 }) {
-  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange } = props;
+  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `exercises` is its copy for rendering.
   const draft = useRef(createDraftSnapshot<FormExercise[]>([emptyExercise()], formHasDraft)).current;
   const [exercises, setExercisesState] = useState<FormExercise[]>(draft.get);
-  const setExercises = (change: (current: FormExercise[]) => FormExercise[]) => setExercisesState(draft.update(change));
+  const edited = useRef(false);
+  const setExercises = (change: (current: FormExercise[]) => FormExercise[]) => {
+    edited.current = true;
+    setExercisesState(draft.update(change));
+  };
+  useDraftAutosave(draftKey, exercises, serializeFormDraft, parseFormDraft, (restored) => setExercisesState(draft.update(() => restored)), edited);
   const [error, setError] = useState<string | null>(null);
   // Inputs are frozen while saving, so the saved form is what gets cleared.
   const [saving, setSaving] = useState(false);

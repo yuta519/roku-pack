@@ -8,6 +8,7 @@ import { attachHoldPress } from './hold-press';
 import { createMicHold } from './mic-hold';
 import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 import { createDraftSnapshot } from './draft-snapshot';
+import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from './draft-storage';
 import { TextNoteInput } from './TextNoteInput';
 import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voice-lines';
 
@@ -18,14 +19,22 @@ export function VoiceInput(props: {
   onEdit(): void;
   handle?: MutableRefObject<DraftHandle | null>;
   onDraftChange?(hasDraft: boolean): void;
+  // Where the unsaved draft is kept on the phone, so closing the app does not lose it.
+  draftKey?: string;
+  textDraftKey?: string;
 }) {
-  const { language, visible, onSave, onEdit, handle, onDraftChange } = props;
+  const { language, visible, onSave, onEdit, handle, onDraftChange, draftKey, textDraftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `lines` is its copy for rendering.
   const draft = useRef(createDraftSnapshot<VoiceLine[]>([], (l) => !!joinLines(l))).current;
   const [lines, setLinesState] = useState<VoiceLine[]>(draft.get);
-  const setLines = (change: (current: VoiceLine[]) => VoiceLine[]) => setLinesState(draft.update(change));
+  const edited = useRef(false);
+  const setLines = (change: (current: VoiceLine[]) => VoiceLine[]) => {
+    edited.current = true;
+    setLinesState(draft.update(change));
+  };
+  useDraftAutosave(draftKey, lines, serializeVoiceDraft, parseVoiceDraft, (restored) => setLinesState(draft.update(() => restored)), edited);
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const micButton = useRef<ComponentRef<typeof View>>(null);
@@ -64,7 +73,7 @@ export function VoiceInput(props: {
     return (
       <>
         <Text style={styles.note}>Voice input isn't available here.</Text>
-        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} onDraftChange={onDraftChange} />
+        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} onDraftChange={onDraftChange} draftKey={textDraftKey} />
       </>
     );
   }
