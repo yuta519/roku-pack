@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '../../api-client';
 import { getSession, getSignedInUser } from '../../auth';
@@ -9,6 +9,7 @@ import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyncProblem } from '../../ui/SyncProblem';
 import { useSessionChange } from '../../ui/use-session';
+import { MonthCalendar } from '../../ui/MonthCalendar';
 import { WorkoutCard } from '../../ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
@@ -27,6 +28,10 @@ export default function HistoryScreen() {
   const styles = useStyles();
   const [rows, setRows] = useState<Row[]>([]);
   const [result, setResult] = useState<SyncResult>('done');
+  // The calendar is the default view; tapping a day filters the list below to that day.
+  const now = new Date();
+  const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
+  const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!getSignedInUser()) {
@@ -60,18 +65,39 @@ export default function HistoryScreen() {
   );
 
   const user = getSignedInUser();
+  const activeDates = new Set(rows.map((row) => row.card.date));
+  const shown = selected ? rows.filter((row) => row.card.date === selected) : rows;
   return (
     <View style={styles.screen}>
       <ScreenHeader title="History" account />
       <FlatList
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        data={rows}
+        data={shown}
         keyExtractor={(row) => row.card.id}
         ListHeaderComponent={
-          result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />
+          <>
+            {result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />}
+            {result !== 'notMember' && (
+              <MonthCalendar
+                year={calendar.year}
+                month={calendar.month}
+                activeDates={activeDates}
+                selected={selected}
+                onMonthChange={(year, month) => setCalendar({ year, month })}
+                onSelect={setSelected}
+              />
+            )}
+            {selected && (
+              <Pressable style={styles.textLinkButton} onPress={() => setSelected(null)}>
+                <Text style={styles.textLink}>{selected} — show all workouts</Text>
+              </Pressable>
+            )}
+          </>
         }
-        ListEmptyComponent={result === 'notMember' ? undefined : <Text style={styles.note}>No workouts yet.</Text>}
+        ListEmptyComponent={
+          result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
+        }
         renderItem={({ item }) => <WorkoutCard card={item.card} name="You" avatarName={user?.name || user?.email} picture={user?.picture} waiting={item.waiting} />}
       />
     </View>
