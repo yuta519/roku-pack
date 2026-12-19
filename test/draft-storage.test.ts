@@ -19,7 +19,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 test('voice draft round-trips; empty or malformed drafts restore nothing', () => {
   const lines = [newLine('bench 135 lb 10 reps'), newLine('squat 225 lb 10 reps')];
-  expect(parseVoiceDraft(serializeVoiceDraft(lines)!).map((l) => l.text)).toEqual(['bench 135 lb 10 reps', 'squat 225 lb 10 reps']);
+  expect(parseVoiceDraft(serializeVoiceDraft(lines)!)!.map((l) => l.text)).toEqual(['bench 135 lb 10 reps', 'squat 225 lb 10 reps']);
   expect(serializeVoiceDraft([newLine('  ')])).toBeNull();
   expect(parseVoiceDraft('not json')).toBeNull();
   expect(parseVoiceDraft(JSON.stringify([42]))).toBeNull();
