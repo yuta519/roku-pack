@@ -296,7 +296,7 @@ export default function LogScreen() {
 
   const clearMessage = () => setMessage(null);
   const stale = !!workout && isStale(workout, now);
-  const showLanguage = !!workout && !stale && preferences?.mode === 'voice' && isSpeechAvailable();
+  const showLanguage = !!workout && preferences?.mode === 'voice' && isSpeechAvailable();
 
   return (
     <View style={styles.screen}>
@@ -317,15 +317,15 @@ export default function LogScreen() {
             <View style={styles.card}>
               <Text style={styles.dayTitle}>Finish or discard?</Text>
               <Text style={styles.note}>
-                This workout started {formatMinutes(minutesSince(workout, now))} ago. Finish ends it at the last thing you added.
+                This workout started {formatMinutes(minutesSince(workout, now))} ago. You can still add anything you forgot below, then Finish.
+                Finish ends it at the last thing you added, within 12 hours of the start.
               </Text>
             </View>
-            <ThisWorkout workout={workout} busy={busyShown} canFinish={workout.items.length > 0} onRemove={remove} onFinish={finish} onDiscard={discard} />
           </>
         )}
-        {workout && !stale && preferences && (
+        {workout && preferences && (
           <>
-            <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>
+            {!stale && <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>}
             <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
@@ -377,7 +377,7 @@ export default function LogScreen() {
             />
           </>
         )}
-        {(!workout || stale) && message && <Text style={styles.status}>{message}</Text>}
+        {!workout && message && <Text style={styles.status}>{message}</Text>}
         {waitingText(waiting) && <Text style={styles.status}>{waitingText(waiting)}</Text>}
         <SyncProblem result={result} onSignedIn={sync} />
         {failed.length > 0 && (

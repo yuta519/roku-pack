@@ -65,7 +65,12 @@ export function finishWorkout(w: OpenWorkout, nowMs: number): Finished {
       exercises[s.exercise_id] = { name: s.exercise, category: s.category };
       return { exercise_id: s.exercise_id, position: index + 1, reps: s.reps, weight_kg: s.weight_kg };
     });
-  const voice_notes = w.items.flatMap((item) => (item.kind === 'voice' ? [{ text: item.text, created_at: item.created_at }] : []));
+  // A note added while recovering a stale Workout is stamped now; keep it inside the Workout it belongs to.
+  const voice_notes = w.items.flatMap((item) =>
+    item.kind === 'voice'
+      ? [{ text: item.text, created_at: localTimestamp(new Date(Math.min(Date.parse(item.created_at), endMs))) }]
+      : [],
+  );
   return {
     ok: true,
     workout: { id: w.id, date: w.date, started_at: w.started_at, finished_at: localTimestamp(new Date(endMs)), sets, voice_notes },
