@@ -83,6 +83,17 @@ test('after 12 hours it is stale; Finish then ends it at its last item', () => {
   expect(finished.ok && finished.workout.finished_at).toBe('2026-12-15T14:30:00-05:00');
 });
 
+test('recovering a stale Workout: items added now still finish within 12 hours, notes stamped inside it', () => {
+  let w = startWorkout(START, 'w-1');
+  w = added(w, addVoiceNote(w, 'forgot to add this yesterday', at(30 * 60)));
+
+  const finished = finishWorkout(w, at(30 * 60).getTime());
+  expect(finished.ok && finished.workout.finished_at).toBe('2026-12-16T01:00:00-05:00');
+  expect(finished.ok && finished.workout.voice_notes).toEqual([
+    { text: 'forgot to add this yesterday', created_at: '2026-12-16T01:00:00-05:00' },
+  ]);
+});
+
 test('minutes since Start, never below 0', () => {
   const w = startWorkout(START);
 
