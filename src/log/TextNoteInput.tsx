@@ -4,17 +4,23 @@ import { Pressable, Text, TextInput } from 'react-native';
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
 import { createDraftSnapshot } from './draft-snapshot';
+import { parseTextDraft, serializeTextDraft, useDraftAutosave } from './draft-storage';
 import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
-export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null>; onDraftChange?(hasDraft: boolean): void }) {
-  const { onSave, onEdit, handle, onDraftChange } = props;
+export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null>; onDraftChange?(hasDraft: boolean): void; draftKey?: string }) {
+  const { onSave, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `text` is its copy for rendering.
   const draft = useRef(createDraftSnapshot('', (t) => !!t.trim())).current;
   const [text, setTextState] = useState(draft.get);
-  const setText = (change: (current: string) => string) => setTextState(draft.update(change));
+  const edited = useRef(false);
+  const setText = (change: (current: string) => string) => {
+    edited.current = true;
+    setTextState(draft.update(change));
+  };
+  useDraftAutosave(draftKey, text, serializeTextDraft, parseTextDraft, (restored) => setTextState(draft.update(() => restored)), edited);
 
   async function save(): Promise<boolean> {
     // trim() only to skip a blank note; the note keeps exactly what was typed.
