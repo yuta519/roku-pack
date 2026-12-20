@@ -55,7 +55,8 @@ let user: SignedInUser | null = read<SignedInUser>(USER_KEY);
 let googleReady = false;
 let loading: Promise<void> | null = null;
 // A quiet renewal waiting for Google's answer.
-let renewal: { resolve(idToken: string): void; reject(error: Error): void } | null = null;
+let renewal: { resolve(idToken: string): void; reject(error: Error): void; promise: Promise<string> } | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 const signedInListeners = new Set<() => void>();
 const sessionListeners = new Set<() => void>();
 // Moves on with every sign-in, sign-out or invalidation, so a request can tell its session is gone
@@ -89,6 +90,11 @@ function acceptCredential(idToken: string | undefined) {
   localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   renewal?.resolve(idToken);
+  // Refresh quietly a few minutes before this token expires, so an open app never
+  // falls into "Sign in again" mid-session. Failure just leaves the button as fallback.
+  if (refreshTimer) clearTimeout(refreshTimer);
+  const refreshInMs = token.expiresAt - Date.now() - 5 * 60_000;
+  if (refreshInMs > 0) refreshTimer = setTimeout(() => void renewSignIn().catch(() => {}), refreshInMs);
   sessionChanged();
   for (const listener of signedInListeners) listener();
 }
@@ -190,19 +196,16 @@ export function forgetSignedInUser() {
 
 // Asks Google for a new token without a tap, if it allows (auto-select). Rejects otherwise, so the
 // screen can show "Sign in again".
-export function renewSignIn(): Promise<string> {
+export async function renewSignIn(): Promise<string> {
   if (DEMO_MODE) {
     if (takeDemoSignInRefusal()) return Promise.reject(new Error('Demo: sign-in refused'));
     demoSignIn();
     return Promise.resolve(token!.idToken);
   }
   if (!CLIENT_ID) return Promise.reject(notSetUp());
-  if (!googleReady) {
-    loadGoogleIdentity().catch(() => {});
-    return Promise.reject(new GoogleNotReadyError('Google sign-in is not loaded yet'));
-  }
-  renewal?.reject(new Error('Replaced by a newer renewal'));
-  return new Promise((resolve, reject) => {
+  if (!googleReady) await loadGoogleIdentity();
+  if (renewal) return renewal.promise;
+  const promise = new Promise<string>((resolve, reject) => {
     let settled = false;
     const finish = (settle: () => void) => {
       if (settled) return;
@@ -214,6 +217,7 @@ export function renewSignIn(): Promise<string> {
     const thisRenewal = {
       resolve: (idToken: string) => finish(() => resolve(idToken)),
       reject: (error: Error) => finish(() => reject(error)),
+      promise,
     };
     const timer = setTimeout(() => thisRenewal.reject(new Error('Google did not answer')), RENEW_TIMEOUT_MS);
     renewal = thisRenewal;
@@ -223,6 +227,7 @@ export function renewSignIn(): Promise<string> {
       }
     });
   });
+  return promise;
 }
 
 // Demo mode only: a fake member, no Google window. Renewal keeps the same fake account.
