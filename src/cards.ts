@@ -1,4 +1,6 @@
 import type { CardSet, WorkoutCard } from './api-client';
+import { exerciseDisplayName } from './exercises';
+import type { SpeechLanguage } from './speech';
 import { formatShortDate } from './last-time';
 import type { OutboxItem } from './outbox';
 import { localDate } from './time';
@@ -39,10 +41,10 @@ export function cardStats(sets: CardSet[]): { exercises: number; sets: number; k
 }
 
 // "Squat 80 kg × 8, × 8 · 85 kg × 6": one line per exercise, in workout order; a repeated weight is not written again.
-export function setLines(sets: CardSet[]): { exercise_id: string; exercise: string; detail: string }[] {
+export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US'): { exercise_id: string; exercise: string; detail: string }[] {
   const groups = new Map<string, { exercise: string; sets: CardSet[] }>();
   for (const s of [...sets].sort((a, b) => a.position - b.position)) {
-    const group = groups.get(s.exercise_id) ?? { exercise: s.exercise, sets: [] };
+    const group = groups.get(s.exercise_id) ?? { exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language), sets: [] };
     group.sets.push(s);
     groups.set(s.exercise_id, group);
   }
@@ -78,7 +80,12 @@ export function cardFromQueued(item: Extract<OutboxItem, { kind: 'workout' }>): 
   const { workout, exercises } = item;
   return {
     ...workout,
-    sets: workout.sets.map((s) => ({ ...s, exercise: exercises[s.exercise_id]?.name ?? 'Exercise', category: exercises[s.exercise_id]?.category ?? 'other' })),
+    sets: workout.sets.map((s) => ({
+      ...s,
+      exercise: exercises[s.exercise_id]?.name ?? 'Exercise',
+      exercise_ja: exercises[s.exercise_id]?.name_ja,
+      category: exercises[s.exercise_id]?.category ?? 'other',
+    })),
   };
 }
 

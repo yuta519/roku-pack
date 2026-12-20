@@ -5,7 +5,7 @@ import { WORKOUT_LIMITS } from './limits';
 import { localDate, localTimestamp } from './time';
 
 // A set added from the form; the exercise's name and category are kept for showing it.
-export type NewSet = { exercise_id: string; exercise: string; category: string; reps: number; weight_kg: number };
+export type NewSet = { exercise_id: string; exercise: string; exercise_ja?: string; category: string; reps: number; weight_kg: number };
 // One item per Save.
 export type WorkoutItem =
   | { id: string; kind: 'voice'; text: string; created_at: string }
@@ -15,7 +15,7 @@ export type OpenWorkout = { id: string; started_at: string; date: string; items:
 
 export type Added = { ok: true; workout: OpenWorkout } | { ok: false; error: string };
 export type Finished =
-  | { ok: true; workout: Workout; exercises: Record<string, { name: string; category: string }> }
+  | { ok: true; workout: Workout; exercises: Record<string, { name: string; name_ja?: string; category: string }> }
   | { ok: false; error: string };
 
 const MAX_MS = WORKOUT_LIMITS.hours * 60 * 60 * 1000;
@@ -69,11 +69,11 @@ export function finishWorkout(w: OpenWorkout, nowMs: number): Finished {
   const lastItemMs = Math.max(...w.items.map((i) => Date.parse(i.created_at)));
   const endMs = Math.min(Math.max(isStale(w, nowMs) ? lastItemMs : nowMs, startMs), startMs + MAX_MS);
 
-  const exercises: Record<string, { name: string; category: string }> = {};
+  const exercises: Record<string, { name: string; name_ja?: string; category: string }> = {};
   const sets = w.items
     .flatMap((item) => (item.kind === 'sets' ? item.sets : []))
     .map((s, index) => {
-      exercises[s.exercise_id] = { name: s.exercise, category: s.category };
+      exercises[s.exercise_id] = { name: s.exercise, name_ja: s.exercise_ja, category: s.category };
       return { exercise_id: s.exercise_id, position: index + 1, reps: s.reps, weight_kg: s.weight_kg };
     });
   // A note added while recovering a stale Workout is stamped now; keep it inside the Workout it belongs to.

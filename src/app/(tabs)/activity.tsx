@@ -4,7 +4,9 @@ import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { FeedItem } from '../../api-client';
 import { getSession, getSignedInUser } from '../../auth';
+import { loadLogPreferences } from '../../log-preferences';
 import { AccountChangedError, services, type SyncResult } from '../../services';
+import type { SpeechLanguage } from '../../speech';
 import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { useSessionChange } from '../../ui/use-session';
@@ -17,9 +19,12 @@ export default function ActivityScreen() {
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [result, setResult] = useState<SyncResult>('done');
   const [loading, setLoading] = useState(false);
+  // Exercise names follow the EN/日本語 switch on Log.
+  const [language, setLanguage] = useState<SpeechLanguage>('en-US');
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
+    loadLogPreferences().then((p) => setLanguage(p.language));
     if (!getSignedInUser()) {
       router.replace('/');
       return;
@@ -108,7 +113,7 @@ export default function ActivityScreen() {
           result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
         }
         renderItem={({ item }) => (
-          <WorkoutCard card={item} name={item.isYou ? 'You' : item.author} avatarName={item.author} picture={item.isYou ? getSignedInUser()?.picture : undefined} />
+          <WorkoutCard card={item} name={item.isYou ? 'You' : item.author} avatarName={item.author} picture={item.isYou ? getSignedInUser()?.picture : undefined} language={language} />
         )}
         ListFooterComponent={
           feed.nextCursor ? (

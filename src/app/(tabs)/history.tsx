@@ -4,7 +4,9 @@ import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '../../api-client';
 import { getSession, getSignedInUser } from '../../auth';
+import { loadLogPreferences } from '../../log-preferences';
 import { AccountChangedError, services, type SyncResult } from '../../services';
+import type { SpeechLanguage } from '../../speech';
 import { useStyles } from '../../styles';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyncProblem } from '../../ui/SyncProblem';
@@ -32,8 +34,11 @@ export default function HistoryScreen() {
   const now = new Date();
   const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState<string | null>(null);
+  // Exercise names follow the EN/日本語 switch on Log.
+  const [language, setLanguage] = useState<SpeechLanguage>('en-US');
 
   const load = useCallback(async () => {
+    loadLogPreferences().then((p) => setLanguage(p.language));
     if (!getSignedInUser()) {
       router.replace('/');
       return;
@@ -98,7 +103,7 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
         }
-        renderItem={({ item }) => <WorkoutCard card={item.card} name="You" avatarName={user?.name || user?.email} picture={user?.picture} waiting={item.waiting} />}
+        renderItem={({ item }) => <WorkoutCard card={item.card} name="You" avatarName={user?.name || user?.email} picture={user?.picture} waiting={item.waiting} language={language} />}
       />
     </View>
   );

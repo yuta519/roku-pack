@@ -1,5 +1,6 @@
 import type { Category } from './categories';
 import type { Exercise } from './api-client';
+import type { SpeechLanguage } from './speech';
 
 // As the backend stores names: trimmed, inner spaces collapsed.
 export const normaliseName = (name: string) => name.trim().replace(/\s+/g, ' ');
@@ -7,14 +8,21 @@ export const normaliseName = (name: string) => name.trim().replace(/\s+/g, ' ');
 // Names match ignoring case and spaces (as the backend dedupes).
 const nameKey = (name: string) => name.replace(/\s+/g, '').toLowerCase();
 
-export const findSameName = (catalog: Exercise[], category: Category, name: string) =>
-  catalog.find((e) => e.category === category && nameKey(e.name) === nameKey(name));
+// The name to show for the EN/日本語 switch: Japanese when set and the switch is on 日本語.
+export const exerciseDisplayName = (exercise: { name: string; name_ja?: string }, language: SpeechLanguage): string =>
+  language === 'ja-JP' && exercise.name_ja ? exercise.name_ja : exercise.name;
 
-// A category's exercises by name; the search matches any part of the name, in any case.
+// Both names an exercise answers to (search and same-name checks match either).
+export const exerciseNames = (exercise: Exercise): string[] => [exercise.name, ...(exercise.name_ja ? [exercise.name_ja] : [])];
+
+export const findSameName = (catalog: Exercise[], category: Category, name: string) =>
+  catalog.find((e) => e.category === category && exerciseNames(e).some((n) => nameKey(n) === nameKey(name)));
+
+// A category's exercises by name; the search matches any part of either name, in any case.
 export function exercisesIn(catalog: Exercise[], category: Category, search: string): Exercise[] {
   const query = search.trim().toLowerCase();
   return catalog
-    .filter((e) => e.category === category && e.name.toLowerCase().includes(query))
+    .filter((e) => e.category === category && exerciseNames(e).some((n) => n.toLowerCase().includes(query)))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -47,8 +55,7 @@ export function closeMatch(catalog: Exercise[], category: Category, typed: strin
   let best: { exercise: Exercise; distance: number } | undefined;
   for (const exercise of catalog) {
     if (exercise.category !== category) continue;
-    const other = nameKey(exercise.name);
-    const distance = other.startsWith(key) ? 0 : editDistance(key, other);
+    const distance = Math.min(...exerciseNames(exercise).map((n) => { const other = nameKey(n); return other.startsWith(key) ? 0 : editDistance(key, other); }));
     if (distance <= 2 && (!best || distance < best.distance)) best = { exercise, distance };
   }
   return best?.exercise;

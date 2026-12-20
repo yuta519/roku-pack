@@ -275,9 +275,9 @@ export default function LogScreen() {
   }
 
   // "+ Add exercise": shown at once (offline too), sent before the Workout that uses it.
-  async function addExercise(category: Category, name: string) {
+  async function addExercise(category: Category, name: string, nameJa?: string) {
     const generation = getSession()?.generation;
-    const added = await services.addExercise(category, name);
+    const added = await services.addExercise(category, name, nameJa);
     if (added.ok && getSession()?.generation === generation) {
       setCatalog((current) => ({ ...current, exercises: mergeCatalog(current.exercises, [added.exercise]) }));
       setWaiting(await services.waitingItems());
@@ -299,7 +299,7 @@ export default function LogScreen() {
 
   const clearMessage = () => setMessage(null);
   const stale = !!workout && isStale(workout, now);
-  const showLanguage = !!workout && preferences?.mode === 'voice' && isSpeechAvailable();
+  const showLanguage = !!workout && !!preferences && (preferences.mode === 'voice' ? isSpeechAvailable() : true);
 
   return (
     <View style={styles.screen}>
@@ -346,6 +346,7 @@ export default function LogScreen() {
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm
                 catalog={catalog.exercises}
+                language={preferences.language}
                 aliases={catalog.aliases}
                 lastTime={lastTime}
                 onSave={addSets}
@@ -375,6 +376,7 @@ export default function LogScreen() {
             )}
             <ThisWorkout
               workout={workout}
+              language={preferences.language}
               busy={busyShown}
               canFinish={canFinish(workout.items.length, drafts)}
               onRemove={remove}

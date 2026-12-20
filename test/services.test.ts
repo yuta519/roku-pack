@@ -531,7 +531,7 @@ describe('the exercise catalog', () => {
 
     const added = await t.services.addExercise('legs', 'SQUAT ');
 
-    expect(added).toEqual({ ok: true, exercise: { id: SQUAT.exercise_id, category: 'legs', name: 'Squat' } });
+    expect(added).toEqual({ ok: true, exercise: { id: SQUAT.exercise_id, category: 'legs', name: 'Squat', name_ja: 'スクワット' } });
     expect(await t.services.outboxFor(A).list()).toEqual([]);
   });
 
