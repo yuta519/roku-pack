@@ -12,7 +12,7 @@ var TABS = {
   // user_id: our own id for the member, made by the script. google_sub: the Google account id, recorded on
   // first sign-in; it only links the Google account to the member.
   members: ['user_id', 'email', 'display_name', 'google_sub', 'joined_at'],
-  exercises: ['id', 'category', 'name', 'created_by', 'created_at'],
+  exercises: ['id', 'category', 'name', 'created_by', 'created_at', 'name_ja'],
   // One gym visit, Start to Finish. Rows belong to user_id.
   workouts: ['id', 'user_id', 'started_at', 'finished_at', 'date'],
   // position: the set's order in the whole workout (1..N).
@@ -231,9 +231,7 @@ var ACTIONS = new Map([
     'exercises',
     function (body, caller, deps) {
       return ok({
-        exercises: readExercises(deps.db).map(function (e) {
-          return { id: e.id, category: e.category, name: e.name };
-        }),
+        exercises: readExercises(deps.db).map(exerciseJson),
       });
     },
   ],
@@ -250,20 +248,21 @@ var ACTIONS = new Map([
         })[0];
         if (sameId) {
           if (sameId.category !== exercise.category || normaliseName(sameId.name) !== exercise.name) return fail('conflict');
-          return ok({ exercise: { id: sameId.id, category: sameId.category, name: sameId.name } });
+          return ok({ exercise: exerciseJson(sameId) });
         }
-        // Another id with the same name in the category (ignoring case and spaces): the existing one.
+        // Another id with the same name (English or Japanese) in the category, ignoring case
+        // and spaces: the existing one, so ベンチプレス finds Bench press instead of duplicating it.
         var sameName = catalog.filter(function (e) {
-          return e.category === exercise.category && nameKey(e.name) === nameKey(exercise.name);
+          return e.category === exercise.category && exerciseNameKeys(e).some(function (key) { return exerciseNameKeys(exercise).indexOf(key) !== -1; });
         })[0];
-        if (sameName) return ok({ exercise: { id: sameName.id, category: sameName.category, name: sameName.name } });
+        if (sameName) return ok({ exercise: exerciseJson(sameName) });
         if (deps.db.readRows('exercises').length >= LIMITS.catalog) return fail('bad_request');
         deps.db.ensureTab('exercises', TABS.exercises);
         appendWithRoom(deps.db, 'exercises', [
-          [asText(exercise.id), asText(exercise.category), asText(exercise.name), asText(caller.me.userId), asText(new Date(deps.nowMs()).toISOString())],
+          [asText(exercise.id), asText(exercise.category), asText(exercise.name), asText(caller.me.userId), asText(new Date(deps.nowMs()).toISOString()), asText(exercise.name_ja)],
         ]);
         deps.flush();
-        return ok({ exercise: exercise });
+        return ok({ exercise: exerciseJson(exercise) });
       });
     },
   ],
@@ -421,7 +420,8 @@ function readExercises(db) {
   db.readRows('exercises').forEach(function (row) {
     var id = cellText(row[0]);
     var category = cellText(row[1]);
-    if (id && CATEGORIES.indexOf(category) !== -1) exercises.push({ id: id, category: category, name: cellText(row[2]) });
+    // name_ja is column 6, appended later: rows from before it read as ''.
+    if (id && CATEGORIES.indexOf(category) !== -1) exercises.push({ id: id, category: category, name: cellText(row[2]), name_ja: cellText(row[5]) });
   });
   return exercises;
 }
@@ -449,6 +449,7 @@ function workoutCards(db, workouts) {
     list.push({
       exercise_id: exerciseId,
       exercise: exercise ? exercise.name : 'Exercise',
+      exercise_ja: exercise ? exercise.name_ja : '',
       category: exercise ? exercise.category : 'other',
       position: numbers[0],
       reps: numbers[1],
@@ -496,6 +497,18 @@ function nameKey(name) {
   return String(name).replace(/\s+/g, '').toLowerCase();
 }
 
+// Both names an exercise answers to, for same-name dedupe.
+function exerciseNameKeys(exercise) {
+  return [exercise.name, exercise.name_ja].filter(Boolean).map(nameKey);
+}
+
+// name_ja is sent only when set, so old clients see the shape they always did.
+function exerciseJson(exercise) {
+  var json = { id: exercise.id, category: exercise.category, name: exercise.name };
+  if (exercise.name_ja) json.name_ja = exercise.name_ja;
+  return json;
+}
+
 function validateExercise(exercise) {
   if (!exercise || typeof exercise !== 'object') return null;
   if (typeof exercise.id !== 'string' || !UUID.test(exercise.id)) return null;
@@ -503,7 +516,11 @@ function validateExercise(exercise) {
   if (typeof exercise.name !== 'string') return null;
   var name = normaliseName(exercise.name);
   if (!name || name.length > LIMITS.exerciseNameChars) return null;
-  return { id: exercise.id, category: exercise.category, name: name };
+  // Optional Japanese name; old clients do not send it.
+  if (exercise.name_ja !== undefined && typeof exercise.name_ja !== 'string') return null;
+  var nameJa = normaliseName(exercise.name_ja || '');
+  if (nameJa.length > LIMITS.exerciseNameChars) return null;
+  return { id: exercise.id, category: exercise.category, name: name, name_ja: nameJa };
 }
 
 // A time string within the allowed range, as ms; or NaN.
@@ -568,8 +585,10 @@ function prepareDb(db, newId) {
   Object.keys(TABS).forEach(function (tab) {
     var header = db.readHeader(tab);
     if (!header) return;
-    var same = TABS[tab].every(function (name, i) {
-      return cellText(header[i]) === name;
+    // Columns are only ever appended (e.g. exercises.name_ja), so an older, shorter header
+    // that matches as a prefix is fine; ensureTab below rewrites it to the current one.
+    var same = header.every(function (name, i) {
+      return cellText(name) === TABS[tab][i];
     });
     if (!same) throw new Error('The ' + tab + ' tab is from an earlier version. Delete the old tabs, then run setup again.');
   });
@@ -710,8 +729,9 @@ function spreadsheetDb(spreadsheet) {
       spreadsheet.getSheetByName(tab).getRange(row + 2, column + 1).setValue(value);
     },
     ensureTab: function (tab, header) {
-      if (spreadsheet.getSheetByName(tab)) return;
-      spreadsheet.insertSheet(tab).getRange(1, 1, 1, header.length).setValues([header]);
+      var sheet = spreadsheet.getSheetByName(tab) || spreadsheet.insertSheet(tab);
+      // Always (re)write the header, so appended columns appear after setup runs again.
+      sheet.getRange(1, 1, 1, header.length).setValues([header]);
     },
   };
 }

@@ -1,5 +1,5 @@
 import type { Exercise } from '../src/api-client';
-import { addExerciseOffer, closeMatch, exercisesIn, findSameName, mergeCatalog, normaliseName } from '../src/exercises';
+import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, findSameName, mergeCatalog, normaliseName } from '../src/exercises';
 
 const ex = (id: string, category: Exercise['category'], name: string): Exercise => ({ id, category, name });
 const catalog = [ex('1', 'chest', 'Incline press'), ex('2', 'chest', 'Bench press'), ex('3', 'legs', 'Squat'), ex('4', 'chest', 'Dip')];
@@ -48,5 +48,23 @@ describe('when "+ Add exercise" shows', () => {
     expect(closeMatch(legs, 'legs', 'Squat jump')).toBeUndefined();
     expect(closeMatch(legs, 'back', 'Squ')).toBeUndefined();
     expect(closeMatch(legs, 'legs', 'S')).toBeUndefined();
+  });
+});
+
+describe('Japanese names', () => {
+  const bench: Exercise = { id: '2', category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' };
+  const dip: Exercise = { id: '4', category: 'chest', name: 'Dip' };
+
+  test('display follows the language switch, falling back to English', () => {
+    expect(exerciseDisplayName(bench, 'ja-JP')).toBe('ベンチプレス');
+    expect(exerciseDisplayName(bench, 'en-US')).toBe('Bench press');
+    expect(exerciseDisplayName(dip, 'ja-JP')).toBe('Dip');
+  });
+
+  test('search and same-name match either name', () => {
+    expect(exercisesIn([bench, dip], 'chest', 'ベンチ').map((e) => e.id)).toEqual(['2']);
+    expect(exercisesIn([bench, dip], 'chest', 'プレス').map((e) => e.id)).toEqual(['2']);
+    expect(findSameName([bench], 'chest', 'ベンチプレス')?.id).toBe('2');
+    expect(addExerciseOffer([bench], 'chest', 'ベンチプレス')).toBe('none');
   });
 });

@@ -20,6 +20,8 @@ import {
   type FormSet,
   type Undo,
 } from '../workout-form';
+import { exerciseDisplayName } from '../exercises';
+import type { SpeechLanguage } from '../speech';
 import { ExercisePicker, type AddExercise } from './ExercisePicker';
 import { createDraftSnapshot } from './draft-snapshot';
 import { parseFormDraft, serializeFormDraft, useDraftAutosave } from './draft-storage';
@@ -29,6 +31,7 @@ import type { DraftHandle } from './save-note';
 // exercise id; aliases maps ids made on the phone to canonical ones.
 export function WorkoutForm(props: {
   catalog: Exercise[];
+  language: SpeechLanguage;
   aliases: Record<string, string>;
   lastTime: Map<string, LastTime>;
   onSave(sets: NewSet[]): Promise<boolean>;
@@ -38,7 +41,7 @@ export function WorkoutForm(props: {
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
 }) {
-  const { catalog, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
+  const { catalog, language, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `exercises` is its copy for rendering.
@@ -97,7 +100,7 @@ export function WorkoutForm(props: {
 
   async function save(): Promise<boolean> {
     const saved = draft.get();
-    const result = readForm(saved);
+    const result = readForm(saved, language);
     if (!result.ok) {
       setError(result.error);
       return false;
@@ -133,7 +136,7 @@ export function WorkoutForm(props: {
               {picked ? (
                 <View style={styles.lastTimeText}>
                   <Text style={styles.categoryLabel}>{categoryName(picked.category).toUpperCase()}</Text>
-                  <Text style={styles.exerciseName}>{picked.name}</Text>
+                  <Text style={styles.exerciseName}>{exerciseDisplayName(picked, language)}</Text>
                 </View>
               ) : (
                 <Text style={[styles.exerciseName, styles.lastTimeText]}>Exercise {exerciseIndex + 1}</Text>
@@ -163,6 +166,7 @@ export function WorkoutForm(props: {
             {!picked && (
               <ExercisePicker
                 catalog={catalog}
+                language={language}
                 category={exercise.category}
                 disabled={saving}
                 onCategory={(category) => changeExercise(exerciseIndex, { ...exercise, category })}

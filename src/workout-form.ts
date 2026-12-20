@@ -1,4 +1,6 @@
 import type { Exercise } from './api-client';
+import { exerciseDisplayName } from './exercises';
+import type { SpeechLanguage } from './speech';
 import type { Category } from './categories';
 import type { NewSet } from './current-workout';
 import { WORKOUT_LIMITS } from './limits';
@@ -84,7 +86,7 @@ function parseKg(text: string): number | null {
 }
 
 // The sets of one form Save, in card order. Errors name the card and set as shown on screen.
-export function readForm(exercises: FormExercise[]): FormResult {
+export function readForm(exercises: FormExercise[], language: SpeechLanguage = 'en-US'): FormResult {
   const sets: NewSet[] = [];
 
   for (const [cardIndex, card] of exercises.entries()) {
@@ -96,14 +98,14 @@ export function readForm(exercises: FormExercise[]): FormResult {
     for (const [setIndex, set] of card.sets.entries()) {
       if (isBlankSet(set)) continue;
       const reps = parseReps(set.reps);
-      const place = `${exercise.name}, set ${setIndex + 1}`;
+      const place = `${exerciseDisplayName(exercise, language)}, set ${setIndex + 1}`;
       if (reps === null) return { ok: false, error: `${place}: reps must be a whole number from 1 to ${MAX_REPS}.` };
       const kg = parseKg(set.kg);
       if (kg === null) return { ok: false, error: `${place}: weight must be from 0 to ${MAX_KG} kg.` };
-      sets.push({ exercise_id: exercise.id, exercise: exercise.name, category: exercise.category, reps, weight_kg: kg });
+      sets.push({ exercise_id: exercise.id, exercise: exercise.name, exercise_ja: exercise.name_ja, category: exercise.category, reps, weight_kg: kg });
       count += 1;
     }
-    if (count === 0) return { ok: false, error: `${exercise.name}: add at least one set with reps.` };
+    if (count === 0) return { ok: false, error: `${exerciseDisplayName(exercise, language)}: add at least one set with reps.` };
   }
 
   if (sets.length === 0) return { ok: false, error: 'Pick an exercise and add at least one set with reps.' };

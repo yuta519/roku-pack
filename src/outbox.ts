@@ -9,7 +9,7 @@ export type KeyValueStorage = {
 // and categories, to show it while it waits).
 export type OutboxItem =
   | { kind: 'exercise'; id: string; exercise: Exercise }
-  | { kind: 'workout'; id: string; workout: Workout; exercises: Record<string, { name: string; category: string }> };
+  | { kind: 'workout'; id: string; workout: Workout; exercises: Record<string, { name: string; name_ja?: string; category: string }> };
 
 // In "Couldn't save"; reason says why when it is not the item's own data.
 export type FailedItem = OutboxItem & { reason?: string };

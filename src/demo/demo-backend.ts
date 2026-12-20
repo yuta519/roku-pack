@@ -12,17 +12,17 @@ const backend: { handleRequest(body: unknown, deps: unknown): Record<string, unk
 const STORAGE_KEY = 'demo.roku-pack.db';
 // Canonical UUIDs, as the backend requires.
 const id = (n: number) => `d3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d${String(n).padStart(4, '0')}`;
-const EXERCISES: [string, string, string][] = [
-  [id(1), 'chest', 'Bench press'],
-  [id(2), 'chest', 'Incline dumbbell press'],
-  [id(3), 'back', 'Pull-up'],
-  [id(4), 'back', 'Barbell row'],
-  [id(5), 'back', 'Lat pulldown'],
-  [id(6), 'legs', 'Squat'],
-  [id(7), 'legs', 'Romanian deadlift'],
-  [id(8), 'shoulders', 'Overhead press'],
-  [id(9), 'arms', 'Biceps curl'],
-  [id(10), 'core', 'Hanging leg raise'],
+const EXERCISES: [string, string, string, string][] = [
+  [id(1), 'chest', 'Bench press', 'ベンチプレス'],
+  [id(2), 'chest', 'Incline dumbbell press', 'インクラインダンベルプレス'],
+  [id(3), 'back', 'Pull-up', '懸垂'],
+  [id(4), 'back', 'Barbell row', 'バーベルロー'],
+  [id(5), 'back', 'Lat pulldown', 'ラットプルダウン'],
+  [id(6), 'legs', 'Squat', 'スクワット'],
+  [id(7), 'legs', 'Romanian deadlift', 'ルーマニアンデッドリフト'],
+  [id(8), 'shoulders', 'Overhead press', 'ショルダープレス'],
+  [id(9), 'arms', 'Biceps curl', 'アームカール'],
+  [id(10), 'core', 'Hanging leg raise', 'ハンギングレッグレイズ'],
 ];
 const [BENCH, , PULL_UP, ROW, , SQUAT] = EXERCISES.map(([exerciseId]) => exerciseId);
 const FRIENDS = [
@@ -58,7 +58,7 @@ function seed(nowMs: number): Tabs {
       [id(9004), DEMO_OTHER_USER.email, DEMO_OTHER_USER.name, '', '2026-12-01'],
       ...FRIENDS.map((f) => [f.userId, f.email, f.name, f.sub, '2026-12-01']),
     ],
-    exercises: [backend.TABS.exercises, ...EXERCISES.map(([exerciseId, category, name]) => [exerciseId, category, name, id(9001), '2026-12-01T00:00:00.000Z'])],
+    exercises: [backend.TABS.exercises, ...EXERCISES.map(([exerciseId, category, name, nameJa]) => [exerciseId, category, name, id(9001), '2026-12-01T00:00:00.000Z', nameJa])],
     workouts: [backend.TABS.workouts, ...workouts],
     sets: [backend.TABS.sets, ...sets],
     voice_notes: [backend.TABS.voice_notes, ...notes],

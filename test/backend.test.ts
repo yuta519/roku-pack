@@ -52,8 +52,8 @@ function setup() {
     ],
     exercises: [
       ['id', 'category', 'name', 'created_by', 'created_at'],
-      [ID.bench, 'chest', 'Bench press', 'seed', '2026-12-01T00:00:00.000Z'],
-      [ID.squat, 'legs', 'Squat', 'seed', '2026-12-01T00:00:00.000Z'],
+      [ID.bench, 'chest', 'Bench press', 'seed', '2026-12-01T00:00:00.000Z', 'ベンチプレス'],
+      [ID.squat, 'legs', 'Squat', 'seed', '2026-12-01T00:00:00.000Z', 'スクワット'],
     ],
     workouts: [['id', 'user_id', 'started_at', 'finished_at', 'date']],
     sets: [['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg']],
@@ -317,8 +317,8 @@ describe('exercises', () => {
     expect(setup().call({ action: 'exercises', idToken: TOKENS.a })).toEqual({
       ok: true,
       exercises: [
-        { id: ID.bench, category: 'chest', name: 'Bench press' },
-        { id: ID.squat, category: 'legs', name: 'Squat' },
+        { id: ID.bench, category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' },
+        { id: ID.squat, category: 'legs', name: 'Squat', name_ja: 'スクワット' },
       ],
     });
   });
@@ -336,7 +336,7 @@ describe('exercises', () => {
     const result = t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: '  Lat   pulldown ' } });
 
     expect(result).toEqual({ ok: true, exercise: { id: ID.newEx, category: 'back', name: 'Lat pulldown' } });
-    expect(t.db.tabs.exercises[3]).toEqual([ID.newEx, 'back', 'Lat pulldown', t.userIdOf('member-a@example.com'), new Date(NOW).toISOString()]);
+    expect(t.db.tabs.exercises[3]).toEqual([ID.newEx, 'back', 'Lat pulldown', t.userIdOf('member-a@example.com'), new Date(NOW).toISOString(), '']);
     expect(t.call({ action: 'exercises', idToken: TOKENS.b }).exercises.map((e: { id: string }) => e.id)).toContain(ID.newEx);
   });
 
@@ -345,7 +345,7 @@ describe('exercises', () => {
 
     const result = t.call({ action: 'addExercise', idToken: TOKENS.b, exercise: { id: ID.newEx, category: 'chest', name: 'benchpress' } });
 
-    expect(result).toEqual({ ok: true, exercise: { id: ID.bench, category: 'chest', name: 'Bench press' } });
+    expect(result).toEqual({ ok: true, exercise: { id: ID.bench, category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' } });
     expect(t.db.tabs.exercises).toHaveLength(3);
   });
 
@@ -416,6 +416,38 @@ describe('exercises', () => {
     for (let i = 0; i < backend.LIMITS.catalog; i++) t.db.tabs.exercises.push([uuid(20000 + i), 'other', `E${i}`, 'seed', '2026-12-01']);
 
     expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({ ok: false, error: 'bad_request' });
+  });
+
+  test('a Japanese name is stored, listed, and dedupes against either name', () => {
+    const t = setup();
+    const added = t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: ID.newEx, category: 'back', name: 'Deadlift', name_ja: ' デッドリフト ' } });
+    expect(added).toEqual({ ok: true, exercise: { id: ID.newEx, category: 'back', name: 'Deadlift', name_ja: 'デッドリフト' } });
+    expect(t.db.tabs.exercises[3][5]).toBe('デッドリフト');
+    // Adding by the Japanese name alone finds the existing exercise (ベンチプレス → Bench press).
+    const byJa = t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: uuid(20), category: 'chest', name: 'ベンチプレス' } });
+    expect(byJa.exercise.id).toBe(ID.bench);
+    const byJaField = t.call({ action: 'addExercise', idToken: TOKENS.a, exercise: { id: uuid(21), category: 'back', name: 'DL', name_ja: 'デッドリフト' } });
+    expect(byJaField.exercise.id).toBe(ID.newEx);
+    expect(t.db.tabs.exercises).toHaveLength(4);
+  });
+
+  test.each([
+    ['a Japanese name over 60 characters', { id: ID.newEx, category: 'back', name: 'Row', name_ja: 'x'.repeat(61) }],
+    ['a Japanese name that is not text', { id: ID.newEx, category: 'back', name: 'Row', name_ja: 5 }],
+  ])('%s is a bad request and writes nothing', (_, exercise) => {
+    const t = setup();
+    expect(t.call({ action: 'addExercise', idToken: TOKENS.a, exercise })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.db.tabs.exercises).toHaveLength(3);
+  });
+
+  test('setup upgrades an old exercises header by appending name_ja', () => {
+    const db = createFakeDb({
+      members: [backend.TABS.members, [uuid(800), 'a@example.com', 'A', '', '2026-12-15']],
+      exercises: [['id', 'category', 'name', 'created_by', 'created_at'], [ID.bench, 'chest', 'Bench press', 'seed', '2026-12-01']],
+    });
+    backend.prepareDb(db, () => uuid(901));
+    expect(db.tabs.exercises[0]).toEqual(backend.TABS.exercises);
+    expect(db.tabs.exercises[1]).toEqual([ID.bench, 'chest', 'Bench press', 'seed', '2026-12-01']);
   });
 
   test('works before the tab exists, and creates it', () => {
@@ -567,9 +599,9 @@ const card = (id: string, extra: Record<string, unknown> = {}) => ({
   started_at: '2026-12-15T13:00:00-05:00',
   finished_at: '2026-12-15T14:10:00-05:00',
   sets: [
-    { exercise_id: ID.bench, exercise: 'Bench press', category: 'chest', position: 1, reps: 10, weight_kg: 60 },
-    { exercise_id: ID.squat, exercise: 'Squat', category: 'legs', position: 2, reps: 5, weight_kg: 100 },
-    { exercise_id: ID.bench, exercise: 'Bench press', category: 'chest', position: 3, reps: 8, weight_kg: 60 },
+    { exercise_id: ID.bench, exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 1, reps: 10, weight_kg: 60 },
+    { exercise_id: ID.squat, exercise: 'Squat', exercise_ja: 'スクワット', category: 'legs', position: 2, reps: 5, weight_kg: 100 },
+    { exercise_id: ID.bench, exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 3, reps: 8, weight_kg: 60 },
   ],
   voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
   ...extra,
@@ -724,7 +756,7 @@ describe('the Apps Script entry points', () => {
   test('the tabs are the approved ones', () => {
     expect(backend.TABS).toEqual({
       members: ['user_id', 'email', 'display_name', 'google_sub', 'joined_at'],
-      exercises: ['id', 'category', 'name', 'created_by', 'created_at'],
+      exercises: ['id', 'category', 'name', 'created_by', 'created_at', 'name_ja'],
       workouts: ['id', 'user_id', 'started_at', 'finished_at', 'date'],
       sets: ['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg'],
       voice_notes: ['id', 'workout_id', 'text', 'created_at'],

@@ -116,10 +116,11 @@ export function parseFormDraft(raw: string): FormExercise[] | null {
       let exercise: FormExercise['exercise'] = null;
       if (card.exercise !== null) {
         if (!isRecord(card.exercise)) return null;
-        const { id, name, category: exerciseCategory } = card.exercise;
+        const { id, name, name_ja, category: exerciseCategory } = card.exercise;
         if (!shortString(id, 100) || !shortString(name, WORKOUT_LIMITS.exerciseNameChars)) return null;
+        if (name_ja !== undefined && !shortString(name_ja, WORKOUT_LIMITS.exerciseNameChars)) return null;
         if (!CATEGORIES.some((c) => c.id === exerciseCategory)) return null;
-        exercise = { id, name, category: exerciseCategory as Category };
+        exercise = { id, name, ...(name_ja ? { name_ja } : {}), category: exerciseCategory as Category };
       }
       const sets = [];
       for (const set of card.sets) {

@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { setLines } from '../cards';
+import type { SpeechLanguage } from '../speech';
 import type { OpenWorkout, WorkoutItem } from '../current-workout';
 import { useStyles } from '../styles';
 
 // What one Save added, in one line per exercise.
-function itemText(item: WorkoutItem): string {
+function itemText(item: WorkoutItem, language: SpeechLanguage): string {
   if (item.kind === 'voice') return `🎙 ${item.text}`;
   const sets = item.sets.map((s, i) => ({ ...s, position: i + 1 }));
-  return setLines(sets)
+  return setLines(sets, language)
     .map((line) => `${line.exercise} ${line.detail}`)
     .join('\n');
 }
@@ -18,13 +19,14 @@ function itemText(item: WorkoutItem): string {
 // canFinish: something added, or an unsaved draft Finish can offer to add (the services still refuse an empty one).
 export function ThisWorkout(props: {
   workout: OpenWorkout;
+  language: SpeechLanguage;
   busy: boolean;
   canFinish: boolean;
   onRemove(itemId: string): void;
   onFinish(): void;
   onDiscard(): void;
 }) {
-  const { workout, busy, canFinish, onRemove, onFinish, onDiscard } = props;
+  const { workout, language, busy, canFinish, onRemove, onFinish, onDiscard } = props;
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
@@ -35,7 +37,7 @@ export function ThisWorkout(props: {
       {empty && <Text style={styles.note}>Nothing added yet. Each Add to workout shows here.</Text>}
       {workout.items.map((item) => (
         <View key={item.id} style={styles.itemRow}>
-          <Text style={styles.itemText}>{itemText(item)}</Text>
+          <Text style={styles.itemText}>{itemText(item, language)}</Text>
           <Pressable accessibilityLabel="Remove from this workout" disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
             <Text style={styles.removeText}>✕</Text>
           </Pressable>

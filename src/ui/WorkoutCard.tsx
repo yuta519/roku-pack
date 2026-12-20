@@ -1,14 +1,15 @@
 import { Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '../api-client';
+import type { SpeechLanguage } from '../speech';
 import { cardStats, formatCardTime, setLines, workoutDuration } from '../cards';
 import { useStyles, type Styles } from '../styles';
 import { Avatar } from './Avatar';
 
 // One Workout, in History and Activity. Everything from other members is shown as plain text.
 // avatarName: the name the initial comes from, when it differs from the shown name ("You").
-export function WorkoutCard(props: { card: Card; name: string; avatarName?: string; picture?: string; waiting?: boolean }) {
-  const { card, name, avatarName, picture, waiting } = props;
+export function WorkoutCard(props: { card: Card; name: string; avatarName?: string; picture?: string; waiting?: boolean; language?: SpeechLanguage }) {
+  const { card, name, avatarName, picture, waiting, language } = props;
   const styles = useStyles();
   const stats = cardStats(card.sets);
   const duration = workoutDuration(card.started_at, card.finished_at);
@@ -32,7 +33,7 @@ export function WorkoutCard(props: { card: Card; name: string; avatarName?: stri
           <Stat value={stats.kg} label="kg" styles={styles} />
         </View>
       )}
-      {setLines(card.sets).map((line) => (
+      {setLines(card.sets, language).map((line) => (
         <Text key={line.exercise_id} style={styles.setLine}>
           <Text style={styles.setLineExercise}>{line.exercise}</Text> {line.detail}
         </Text>

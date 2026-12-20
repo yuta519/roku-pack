@@ -3,23 +3,25 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '../api-client';
 import { CATEGORIES, categoryName, type Category } from '../categories';
-import { addExerciseOffer, closeMatch, exercisesIn } from '../exercises';
+import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn } from '../exercises';
+import type { SpeechLanguage } from '../speech';
 import { WORKOUT_LIMITS } from '../limits';
 import { useStyles } from '../styles';
 import { useTheme } from '../theme';
 
-export type AddExercise = (category: Category, name: string) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
+export type AddExercise = (category: Category, name: string, nameJa?: string) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
 
 // Category first, then one of the group's exercises in it (searchable), or + Add exercise.
 export function ExercisePicker(props: {
   catalog: Exercise[];
+  language: SpeechLanguage;
   category: Category | null;
   disabled: boolean;
   onCategory(category: Category): void;
   onPick(exercise: Exercise): void;
   onAdd: AddExercise;
 }) {
-  const { catalog, category, disabled, onCategory, onPick, onAdd } = props;
+  const { catalog, language, category, disabled, onCategory, onPick, onAdd } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [search, setSearch] = useState('');
@@ -27,6 +29,8 @@ export function ExercisePicker(props: {
   const [adding, setAdding] = useState(false);
   // "Add 'X' to Legs for everyone?" is showing.
   const [confirming, setConfirming] = useState(false);
+  // Optional Japanese name for a new exercise.
+  const [nameJa, setNameJa] = useState('');
 
   const matches = category ? exercisesIn(catalog, category, search) : [];
   const offer = category ? addExerciseOffer(catalog, category, search) : 'none';
@@ -38,7 +42,7 @@ export function ExercisePicker(props: {
     setConfirming(false);
     setAdding(true);
     try {
-      const result = await onAdd(category, search);
+      const result = await onAdd(category, search, nameJa);
       if (result.ok) onPick(result.exercise);
       else setError(result.error);
     } finally {
@@ -82,7 +86,7 @@ export function ExercisePicker(props: {
           />
           {matches.map((exercise) => (
             <Pressable key={exercise.id} accessibilityRole="button" disabled={disabled} style={styles.pickRow} onPress={() => onPick(exercise)}>
-              <Text style={styles.pickText}>{exercise.name}</Text>
+              <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
             </Pressable>
           ))}
           {matches.length === 0 && !search.trim() && <Text style={styles.note}>No {categoryName(category).toLowerCase()} exercises yet. Type a name to add one.</Text>}
@@ -101,9 +105,18 @@ export function ExercisePicker(props: {
               <Text style={styles.entryText}>
                 Add “{typed}” to {categoryName(category)} for everyone?
               </Text>
+              <TextInput
+                style={styles.searchInput}
+                editable={!disabled && !adding}
+                maxLength={WORKOUT_LIMITS.exerciseNameChars}
+                placeholder="Japanese name (optional) 例：ベンチプレス"
+                placeholderTextColor={theme.placeholder}
+                value={nameJa}
+                onChangeText={setNameJa}
+              />
               {close && (
                 <Pressable accessibilityRole="button" style={styles.textLinkButton} onPress={() => onPick(close)}>
-                  <Text style={styles.textLink}>Did you mean {close.name}?</Text>
+                  <Text style={styles.textLink}>Did you mean {exerciseDisplayName(close, language)}?</Text>
                 </Pressable>
               )}
               <View style={styles.buttonRow}>

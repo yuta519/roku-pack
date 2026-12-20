@@ -61,8 +61,9 @@ export function createFakeDb(tabs: Tabs = {}, onChange: (tabs: Tabs) => void = (
       db.tabs = next;
     },
     ensureTab(tab: string, header: string[]) {
-      if (db.tabs[tab]) return;
-      const next = { ...db.tabs, [tab]: [header] };
+      // Like the real one: creates the tab, or rewrites its header (appended columns).
+      const rows = db.tabs[tab] ?? [];
+      const next = { ...db.tabs, [tab]: [header, ...rows.slice(1)] };
       onChange(next);
       db.tabs = next;
     },

@@ -2,7 +2,7 @@ import type { Category } from './categories';
 
 // Calls to the Roku Pack Apps Script web app (backend/Code.js).
 
-export type Exercise = { id: string; category: Category; name: string };
+export type Exercise = { id: string; category: Category; name: string; name_ja?: string };
 // A set as sent: position is its order in the whole Workout (1..N).
 export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
 export type VoiceNote = { text: string; created_at: string };
@@ -10,7 +10,7 @@ export type VoiceNote = { text: string; created_at: string };
 export type Workout = { id: string; date: string; started_at: string; finished_at: string; sets: WorkoutSet[]; voice_notes: VoiceNote[] };
 
 // A Workout as History and Activity show it: each set with its exercise's name and category.
-export type CardSet = WorkoutSet & { exercise: string; category: string };
+export type CardSet = WorkoutSet & { exercise: string; exercise_ja?: string; category: string };
 export type WorkoutCard = Omit<Workout, 'sets'> & { sets: CardSet[] };
 export type History = { workouts: WorkoutCard[] };
 export type FeedItem = WorkoutCard & { author: string; isYou: boolean };

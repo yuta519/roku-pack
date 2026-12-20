@@ -326,17 +326,20 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
     // "+ Add exercise": the existing one if the category has the name (ignoring case and spaces), otherwise a
     // new one queued for everyone. Works offline; the caller syncs.
-    async addExercise(category: Category, typed: string): Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }> {
+    async addExercise(category: Category, typed: string, typedJa = ''): Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }> {
       const name = normaliseName(typed);
+      const name_ja = normaliseName(typedJa);
       if (!name) return { ok: false, error: 'Give the exercise a name.' };
-      if (name.length > WORKOUT_LIMITS.exerciseNameChars) return { ok: false, error: `Exercise names are at most ${WORKOUT_LIMITS.exerciseNameChars} characters.` };
+      if (name.length > WORKOUT_LIMITS.exerciseNameChars || name_ja.length > WORKOUT_LIMITS.exerciseNameChars) {
+        return { ok: false, error: `Exercise names are at most ${WORKOUT_LIMITS.exerciseNameChars} characters.` };
+      }
       const ctx = capture();
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       const outbox = outboxFor(ctx.sub);
       const known = mergeCatalog(await savedExercisesFor(ctx.sub), waitingExercises(await outbox.list()));
-      const same = findSameName(known, category, name);
+      const same = findSameName(known, category, name) ?? (name_ja ? findSameName(known, category, name_ja) : undefined);
       if (same) return { ok: true, exercise: same };
-      const exercise: Exercise = { id: randomUUID(), category, name };
+      const exercise: Exercise = { id: randomUUID(), category, name, ...(name_ja ? { name_ja } : {}) };
       await outbox.add({ kind: 'exercise', id: exercise.id, exercise });
       return { ok: true, exercise };
     },
