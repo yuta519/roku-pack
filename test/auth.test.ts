@@ -198,13 +198,18 @@ test('"Use another Google account" forgets the user and token, and stops Google 
   expect(loadAuth({ clientId: 'client-id' }).getSignedInUser()).toBeNull();
 });
 
-test('before Google has loaded, renewing says to try again', async () => {
+test('renewing before Google has loaded loads it first, then prompts quietly', async () => {
   const auth = loadAuth({ clientId: 'client-id' });
 
-  const error = await auth.renewSignIn().catch((e) => e);
+  const renewal = auth.renewSignIn().catch((e) => e);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(scriptsAdded).toBe(1);
+  expect(google.prompts).toHaveLength(1);
+  google.prompts[0]({ isSkippedMoment: () => true });
 
-  expect(error).toBeInstanceOf(auth.GoogleNotReadyError);
-  expect(auth.signInErrorMessage(error)).toBe('Try again in a moment.');
+  const error = await renewal;
+  expect(error.message).toBe('Google did not sign in quietly');
 });
 
 test('a missing client ID gives a clear error, and loads no Google script', async () => {

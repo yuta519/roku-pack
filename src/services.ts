@@ -13,7 +13,7 @@ import {
   type Workout,
   type WorkoutCard,
 } from './api-client';
-import { clearIdTokenIf, getIdToken, getSession, invalidateSession } from './auth';
+import { clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from './auth';
 import { cardFromQueued } from './cards';
 import type { Category } from './categories';
 import { isOnline } from './connectivity';
@@ -51,6 +51,14 @@ type RequestContext = {
   // Throws AccountChangedError if not.
   check(): void;
 };
+
+// An expired token is renewed quietly first (Google auto-select); only a refused
+// renewal falls through to "Sign in again".
+async function captureFresh(): Promise<RequestContext | null> {
+  const session = getSession();
+  if (session && !session.token && isOnline()) await renewSignIn().catch(() => {});
+  return capture();
+}
 
 function capture(): RequestContext | null {
   const session = getSession();
@@ -131,7 +139,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
   // The open Workout of the account signed in now. Changes to it run one at a time for that account.
   async function changeWorkout<T extends { workout: OpenWorkout | null }>(change: (current: OpenWorkout | null) => T): Promise<T | null> {
-    const ctx = capture();
+    const ctx = await captureFresh();
     if (!ctx) return null;
     return oneAtATimeFor(ctx.sub, async () => {
       const result = change(await readOpen(ctx.sub));
@@ -212,7 +220,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   // Marked "not a member", with a valid token: ask again quietly, for the session captured now.
   // True only if they are a member now and the session is still the same.
   async function recheckMembership(): Promise<boolean> {
-    const ctx = capture();
+    const ctx = await captureFresh();
     if (!ctx?.token) return false;
     const marked = await isMarked(ctx.sub);
     if (!ctx.current() || !marked) return false;
@@ -231,22 +239,22 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     },
 
     async waitingItems(): Promise<OutboxItem[]> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       return ctx ? outboxFor(ctx.sub).list() : [];
     },
 
     async failedItems(): Promise<FailedItem[]> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       return ctx ? outboxFor(ctx.sub).listFailed() : [];
     },
 
     async removeFailed(id: string) {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (ctx) await outboxFor(ctx.sub).removeFailed(id);
     },
 
     async syncOutbox(): Promise<SyncResult> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return 'needsSignIn';
       const outbox = outboxFor(ctx.sub);
       try {
@@ -271,7 +279,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     // The account's own Workouts (History, and last time on Log), with the finished ones still waiting.
     // Throws AccountChangedError if the session changed. rows is the last good copy when the read fails.
     async loadHistory(): Promise<{ result: SyncResult; rows: History | null; waiting: WorkoutCard[] }> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return { result: 'needsSignIn', rows: null, waiting: [] };
       const items = await outboxFor(ctx.sub).list();
       ctx.check();
@@ -296,7 +304,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     // The group's catalog with the exercises still waiting, and the ids swapped since. The last copy is used
     // offline. Throws AccountChangedError if the session changed.
     async loadExercises(): Promise<{ result: SyncResult; exercises: Exercise[]; aliases: Record<string, string> }> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return { result: 'needsSignIn', exercises: [], aliases: {} };
       const outbox = outboxFor(ctx.sub);
       const [items, aliases, marked] = [await outbox.list(), await outbox.aliases(), await isMarked(ctx.sub)];
@@ -333,7 +341,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       if (name.length > WORKOUT_LIMITS.exerciseNameChars || name_ja.length > WORKOUT_LIMITS.exerciseNameChars) {
         return { ok: false, error: `Exercise names are at most ${WORKOUT_LIMITS.exerciseNameChars} characters.` };
       }
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       const outbox = outboxFor(ctx.sub);
       const known = mergeCatalog(await savedExercisesFor(ctx.sub), waitingExercises(await outbox.list()));
@@ -345,7 +353,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     },
 
     async openWorkout(): Promise<OpenWorkout | null> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       return ctx ? oneAtATimeFor(ctx.sub, () => readOpen(ctx.sub)) : null;
     },
 
@@ -370,7 +378,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
     // Queues the whole Workout and closes it. The caller syncs.
     async finishWorkout(): Promise<{ ok: true } | { ok: false; error: string }> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       let outcome: { ok: true } | { ok: false; error: string } = { ok: false, error: 'Start a workout first.' };
       await oneAtATimeFor(ctx.sub, async () => {
@@ -394,7 +402,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
     // The feed's first page (or the saved copy offline). Throws AccountChangedError if the session changed.
     async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx) return { result: 'needsSignIn', items: [], nextCursor: null };
       const marked = await isMarked(ctx.sub);
       ctx.check();
@@ -423,7 +431,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
     // The next page. Throws AccountChangedError if the session changed.
     async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
-      const ctx = capture();
+      const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', items: [], nextCursor: cursor };
       try {
         const page = await api.feed(cursor, ctx.token);

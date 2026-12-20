@@ -16,6 +16,7 @@ const session = {
     session.current = { sub, email: `${sub}@example.com`, token, generation: session.generation };
   },
   cleared: [] as string[],
+  renew: null as null | (() => Promise<string>),
   invalidations: 0,
 };
 jest.mock('../src/auth', () => ({
@@ -26,6 +27,7 @@ jest.mock('../src/auth', () => ({
     session.cleared.push(token);
     if (session.current?.token === token) session.current.token = null;
   },
+  renewSignIn: () => (session.renew ? session.renew() : Promise.reject(new Error('refused'))),
   invalidateSession: () => {
     session.invalidations += 1;
     session.generation += 1;
@@ -651,4 +653,16 @@ describe('Finish survives a crash between its writes', () => {
 
     expect(await t.restart().openWorkout()).toBeNull();
   });
+});
+
+test('an expired token is renewed quietly before loading history', async () => {
+  const { services } = setup();
+  session.current!.token = null;
+  session.renew = async () => {
+    session.signIn(A, TOKEN_A);
+    return TOKEN_A;
+  };
+  const loaded = await services.loadHistory();
+  expect(loaded.result).toBe('done');
+  session.renew = null;
 });
