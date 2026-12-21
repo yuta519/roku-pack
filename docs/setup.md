@@ -63,9 +63,24 @@ The backend is `backend/Code.js` (Apps Script). It refuses every request without
 9. **Members.** Only now, add rows to `members`: leave `user_id` empty, then `email`, `display_name` (shown in Activity), leave `google_sub` empty, and `joined_at` (e.g. `2026-12-15`). The script fills in `user_id` on the member's first sign-in (or when you run `setup` again). Use the **exact address shown in the friend's Google account** (Google Account > Personal info > Email). Add yourself first. On each member's first sign-in, the script records their Google account id in `google_sub`; after that only that Google account can use the row, so a recycled email address cannot take over. To move a friend to another Google account, change their `email` to the new account's address and clear `google_sub`: their next sign-in with the new account records it, and their Workouts stay with them (they belong to `user_id`). Never copy a `user_id` to another row: a `user_id` must be on one row only, and rows sharing one (or with a `user_id` the script did not make) cannot sign in; `setup` lists them. Tell friends that the owner of the spreadsheet can read everyone's workouts.
 10. **Smoke check after deploy.** Signed in as yourself: Start a workout, save the voice (or typed) note `=1+1`, add the exercise `=2+2` under Other and save a set of it with **62.5 kg**, then Finish. In the spreadsheet, `voice_notes` shows `=1+1` and `exercises` shows `=2+2` as text (not numbers), and `sets` shows 62.5 as a number. History and Activity show one card with both.
 11. **Pausing or removing a friend.** To pause someone, clear their `email`: their next request is refused, their Workouts leave Activity, and the row keeps their `user_id`, so putting the address back restores everything. Deleting the row also refuses them, but loses the link to their Workouts; if you add them again later, put their old `user_id` back in the new row. Their rows stay in the sheet until you delete them.
-12. **Updating the script later.** Paste the new `Code.js`, then **Deploy > Manage deployments > Edit > Version: New version**. This keeps the same URL. If a new version adds columns, run `setup` again (it keeps the data and rewrites the headers). If a new version changes `oauthScopes` in `appsscript.json`, running `setup` asks for permission again; allow it as in step 5.
+12. **Updating the script later.** Paste the new `Code.js`, then **Deploy > Manage deployments > Edit > Version: New version**. This keeps the same URL. If a new version adds columns, run `setup` again (it keeps the data and rewrites the headers; it also creates the `SESSION_SECRET` script property used for backend sessions). If a new version changes `oauthScopes` in `appsscript.json`, running `setup` asks for permission again; allow it as in step 5. Or automate it with clasp (below) so pushes to `main` deploy the backend.
 
-On iPhone, Google may ask to sign in again about once an hour (the sign-in lasts about an hour, and quiet renewal is not always allowed there).
+Signing in with Google once exchanges for a 30-day backend session token (sliding renewal), so the Google button should rarely appear after that. Deleting the `SESSION_SECRET` script property and running `setup` again revokes every session.
+
+## Automated backend deploy (clasp)
+
+`.github/workflows/deploy-backend.yml` pushes `backend/` to Apps Script with [clasp](https://github.com/google/clasp) and updates the existing web-app deployment in place (same `/exec` URL) whenever `backend/**` changes on `main`. One-time setup, as the script owner:
+
+1. Enable the Apps Script API: <https://script.google.com/home/usersettings> → **Google Apps Script API: On**.
+2. Locally: `npm install -g @google/clasp@3`, then `clasp login` (opens a browser; sign in as the script owner). This writes `~/.clasprc.json`.
+3. Get the ids: in the Apps Script editor, **Project Settings** shows the **Script ID**; `clasp deployments` (in a folder with `backend/.clasp.json`, see `backend/.clasp.json.example`) lists deployment ids — take the web app's (the one whose URL is the app's `ROKU_API_URL`).
+4. In GitHub (**Settings > Secrets and variables > Actions > Secrets**) add:
+   - `CLASPRC_JSON` — the whole contents of `~/.clasprc.json`. **This is a live OAuth credential for your Google account: never commit it.** Rotate by running `clasp login` again and updating the secret.
+   - `CLASP_JSON` — `{"scriptId":"<Script ID>","rootDir":"."}`.
+   - `CLASP_DEPLOYMENT_ID` — the web-app deployment id from step 3.
+5. Push a `backend/` change (or run the workflow manually) and check the Actions run. If a secret is missing, the job fails with a message naming it — only on backend changes, so other pushes are unaffected.
+
+Note: clasp pushes `backend/Code.js` as `Code.gs` and `backend/appsscript.json` as the manifest; both are clasp-ready as-is. New columns or script properties still need one `setup` run in the editor after the deploy that introduces them.
 
 ## App configuration
 
