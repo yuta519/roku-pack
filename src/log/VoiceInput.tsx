@@ -121,7 +121,15 @@ export function VoiceInput(props: {
         </Text>
       </View>
       {message && <Text style={styles.warning}>{message}</Text>}
-      {lines.map((line) => (
+      <Pressable style={styles.textLinkButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
+        <Text style={styles.textLink}>+ Type a line</Text>
+      </Pressable>
+      {filledLines > 0 && (
+        <Pressable style={styles.button} onPress={save}>
+          <Text style={styles.buttonText}>Add to workout ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
+        </Pressable>
+      )}
+      {[...lines].reverse().map((line) => (
         <View key={line.id} style={styles.lineCard}>
           <LineInput
             text={line.text}
@@ -136,16 +144,6 @@ export function VoiceInput(props: {
           </Pressable>
         </View>
       ))}
-      <Pressable style={styles.textLinkButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
-        <Text style={styles.textLink}>+ Type a line</Text>
-      </Pressable>
-      <Pressable
-        style={[styles.button, filledLines === 0 && styles.buttonDisabled]}
-        disabled={filledLines === 0}
-        onPress={save}
-      >
-        <Text style={styles.buttonText}>Add to workout ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
-      </Pressable>
     </>
   );
 }
