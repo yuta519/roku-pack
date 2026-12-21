@@ -101,6 +101,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   }
 
   const feedKey = (sub: string) => `roku-pack.feed.${sub}`;
+  const historyKey = (sub: string) => `roku-pack.history.${sub}`;
   const notMemberKey = (sub: string) => `roku-pack.notMember.${sub}`;
   const exercisesKey = (sub: string) => `roku-pack.exercises.${sub}`;
   const workoutKey = (sub: string) => `roku-pack.workout.${sub}`;
@@ -121,6 +122,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     return raw ? JSON.parse(raw) : empty;
   }
   const savedFeedFor = (sub: string) => readJson<FeedItem[]>(feedKey(sub), []);
+  const savedHistoryFor = (sub: string) => readJson<History | null>(historyKey(sub), null);
   const savedExercisesFor = (sub: string) => readJson<Exercise[]>(exercisesKey(sub), []);
 
   // The open Workout of an account; run inside oneAtATimeFor(sub). Finish first marks it "finishing" with what
@@ -168,6 +170,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
     if (wasCurrent) invalidateSession();
     await oneAtATimeFor(ctx.sub, async () => {
       await storage.removeItem(feedKey(ctx.sub));
+      await storage.removeItem(historyKey(ctx.sub));
       await storage.removeItem(exercisesKey(ctx.sub));
       await storage.setItem(notMemberKey(ctx.sub), 'true');
     });
@@ -287,17 +290,23 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
       const marked = await isMarked(ctx.sub);
       ctx.check();
       if (marked) return { result: 'notMember', rows: null, waiting };
-      const kept = () => historyBySub.get(ctx.sub) ?? null;
-      if (!isOnline()) return { result: 'offline', rows: kept(), waiting };
-      if (!ctx.token) return { result: 'needsSignIn', rows: kept(), waiting };
+      // The last good copy is kept on the phone, so History still shows workouts
+      // when the token has expired and Google will not renew it quietly.
+      const kept = async () => historyBySub.get(ctx.sub) ?? (await savedHistoryFor(ctx.sub));
+      if (!isOnline()) return { result: 'offline', rows: await kept(), waiting };
+      if (!ctx.token) return { result: 'needsSignIn', rows: await kept(), waiting };
       try {
         const rows = await api.history(ctx.token);
         ctx.check();
         historyBySub.set(ctx.sub, rows);
+        await oneAtATimeFor(ctx.sub, async () => {
+          if (!deniedSubs.has(ctx.sub)) await storage.setItem(historyKey(ctx.sub), JSON.stringify(rows));
+        });
+        ctx.check();
         return { result: 'done', rows, waiting };
       } catch (error) {
         const result = await handleError(error, ctx);
-        return { result, rows: result === 'notMember' ? null : kept(), waiting };
+        return { result, rows: result === 'notMember' ? null : await kept(), waiting };
       }
     },
 

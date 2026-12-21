@@ -666,3 +666,14 @@ test('an expired token is renewed quietly before loading history', async () => {
   expect(loaded.result).toBe('done');
   session.renew = null;
 });
+
+test('history is kept on the phone, so an expired token still shows workouts', async () => {
+  const first = setup();
+  expect((await first.services.loadHistory()).result).toBe('done');
+  // A fresh app run (new services) with an expired token Google will not renew.
+  const second = first.restart();
+  session.current!.token = null;
+  const loaded = await second.loadHistory();
+  expect(loaded.result).toBe('needsSignIn');
+  expect(loaded.rows).not.toBeNull();
+});
