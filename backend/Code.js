@@ -47,6 +47,8 @@ var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 var GOOGLE_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 // A good token check is reused for at most this long (and never past the token's expiry).
 var TOKEN_CACHE_SECONDS = 300;
+var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+var SESSION_PREFIX = 'rp1.';
 
 function ok(extra) {
   var result = { ok: true };
@@ -76,6 +78,66 @@ function asText(value) {
 }
 
 // ---- Who is calling ----
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function issueSessionToken(caller, deps) {
+  var nowSeconds = Math.floor(deps.nowMs() / 1000);
+  var exp = nowSeconds + SESSION_TTL_SECONDS;
+  var payload = JSON.stringify({ v: 1, sub: caller.sub, email: caller.email, iat: nowSeconds, exp: exp });
+  var body = SESSION_PREFIX + deps.encodeBase64Url(payload);
+  var sig = deps.hmacSha256Base64Url(body, deps.sessionSecret);
+  return { token: body + '.' + sig, expiresAt: exp * 1000 };
+}
+
+function verifySessionToken(token, deps) {
+  if (
+    !deps.sessionSecret ||
+    !deps.hmacSha256Base64Url ||
+    typeof token !== 'string' ||
+    token.indexOf(SESSION_PREFIX) !== 0 ||
+    token.length > 4096
+  ) {
+    return null;
+  }
+  var parts = token.split('.');
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
+  var body = parts[0] + '.' + parts[1];
+  var expectedSig = deps.hmacSha256Base64Url(body, deps.sessionSecret);
+  if (!constantTimeEqual(parts[2], expectedSig)) return null;
+  var payload;
+  try {
+    payload = JSON.parse(deps.decodeBase64Url(parts[1]));
+  } catch (e) {
+    return null;
+  }
+  var nowSeconds = Math.floor(deps.nowMs() / 1000);
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    payload.v !== 1 ||
+    typeof payload.sub !== 'string' ||
+    !payload.sub ||
+    typeof payload.email !== 'string' ||
+    payload.email.indexOf('@') <= 0 ||
+    !(Number(payload.exp) > nowSeconds)
+  ) {
+    return null;
+  }
+  return { email: normaliseEmail(payload.email), sub: payload.sub };
+}
+
+function verifyCallerToken(token, deps) {
+  if (typeof token === 'string' && token.indexOf(SESSION_PREFIX) === 0) {
+    return verifySessionToken(token, deps);
+  }
+  return verifyIdToken(token, deps);
+}
 
 // The verified { email, sub }, or null. Fails closed on any doubt.
 function verifyIdToken(idToken, deps) {
@@ -205,7 +267,7 @@ function handleRequest(body, deps) {
     if (!deps.clientId || !deps.db) return fail('not_configured');
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad_request');
 
-    var caller = verifyIdToken(body.idToken, deps);
+    var caller = verifyCallerToken(body.idToken, deps);
     if (!caller) return fail('unauthenticated');
 
     var account = checkMemberAccount(caller, deps);
@@ -213,7 +275,7 @@ function handleRequest(body, deps) {
 
     var action = typeof body.action === 'string' ? ACTIONS.get(body.action) : undefined;
     if (!action) return fail('unknown_action');
-    return action(body, { me: account.me, members: account.members }, deps);
+    return action(body, { me: account.me, members: account.members, sub: caller.sub, email: caller.email }, deps);
   } catch (e) {
     // Never return or log details: they could include data or the token.
     return fail('server_error');
@@ -223,8 +285,14 @@ function handleRequest(body, deps) {
 var ACTIONS = new Map([
   [
     'whoami',
-    function (body, caller) {
-      return ok({ displayName: caller.me.name });
+    function (body, caller, deps) {
+      var res = { displayName: caller.me.name };
+      if (deps.sessionSecret && deps.hmacSha256Base64Url && deps.encodeBase64Url) {
+        var session = issueSessionToken({ sub: caller.sub, email: caller.email }, deps);
+        res.sessionToken = session.token;
+        res.sessionExpiresAt = session.expiresAt;
+      }
+      return ok(res);
     },
   ],
   [
@@ -635,15 +703,25 @@ function setup() {
   prepareDb(spreadsheetDb(spreadsheet), function () {
     return Utilities.getUuid();
   });
-  PropertiesService.getScriptProperties().setProperty('DB_SPREADSHEET_ID', spreadsheet.getId());
+  var properties = PropertiesService.getScriptProperties();
+  properties.setProperty('DB_SPREADSHEET_ID', spreadsheet.getId());
+  if (!properties.getProperty('SESSION_SECRET')) {
+    properties.setProperty('SESSION_SECRET', Utilities.getUuid() + '-' + Utilities.getUuid());
+  }
 }
 
 function realDeps() {
   var properties = PropertiesService.getScriptProperties();
   // Only the id saved by setup; never one from the request.
   var spreadsheetId = properties.getProperty('DB_SPREADSHEET_ID');
+  var sessionSecret = properties.getProperty('SESSION_SECRET');
+  if (!sessionSecret) {
+    sessionSecret = Utilities.getUuid() + '-' + Utilities.getUuid();
+    properties.setProperty('SESSION_SECRET', sessionSecret);
+  }
   return {
     clientId: properties.getProperty('GOOGLE_CLIENT_ID') || '',
+    sessionSecret: sessionSecret,
     nowMs: function () {
       return Date.now();
     },
@@ -668,6 +746,12 @@ function realDeps() {
       var padded = text;
       while (padded.length % 4) padded += '=';
       return Utilities.newBlob(Utilities.base64DecodeWebSafe(padded)).getDataAsString('UTF-8');
+    },
+    encodeBase64Url: function (text) {
+      return Utilities.base64EncodeWebSafe(Utilities.newBlob(text).getBytes()).replace(/=+$/, '');
+    },
+    hmacSha256Base64Url: function (text, secret) {
+      return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(text, secret, Utilities.Charset.UTF_8)).replace(/=+$/, '');
     },
     flush: function () {
       SpreadsheetApp.flush();

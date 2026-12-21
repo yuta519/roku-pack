@@ -26,9 +26,11 @@ export class ApiError extends Error {
   }
 }
 
+export type WhoAmI = { displayName: string; sessionToken?: string; sessionExpiresAt?: number };
+
 // Each call can take a token snapshot, so a request started for one account is sent with that account's token.
 export type ApiClient = {
-  whoami(idToken?: string): Promise<{ displayName: string }>;
+  whoami(idToken?: string): Promise<WhoAmI>;
   exercises(idToken?: string): Promise<Exercise[]>;
   // The canonical exercise: the existing one with the same name in the category, or this one.
   addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
@@ -78,7 +80,12 @@ export function createApiClient(options: {
   return {
     async whoami(idToken) {
       const data = await call('whoami', {}, idToken);
-      return { displayName: String(data.displayName) };
+      const res: WhoAmI = { displayName: String(data.displayName) };
+      if (typeof data.sessionToken === 'string' && typeof data.sessionExpiresAt === 'number') {
+        res.sessionToken = data.sessionToken;
+        res.sessionExpiresAt = data.sessionExpiresAt;
+      }
+      return res;
     },
     async exercises(idToken) {
       const data = await call('exercises', {}, idToken);

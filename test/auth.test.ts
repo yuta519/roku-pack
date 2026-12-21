@@ -308,4 +308,19 @@ describe('the session: who is signed in, their token, and a generation', () => {
     auth.clearIdTokenIf(tokenB);
     expect(auth.getIdToken()).toBeNull();
   });
+
+  test("acceptSessionToken updates the active token for matching sub without changing generation", async () => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
+    google.config!.callback({ credential: idToken(userClaims('user-a')) });
+    const gen = auth.getSession()!.generation;
+    const future = Date.now() + 30 * 24 * 60 * 60 * 1000;
+
+    auth.acceptSessionToken('rp1.abc.sig', future, 'user-b');
+    expect(auth.getIdToken()).not.toBe('rp1.abc.sig');
+
+    auth.acceptSessionToken('rp1.abc.sig', future, 'user-a');
+    expect(auth.getIdToken()).toBe('rp1.abc.sig');
+    expect(auth.getSession()!.generation).toBe(gen);
+  });
 });
