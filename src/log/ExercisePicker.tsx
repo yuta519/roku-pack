@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '../api-client';
 import { CATEGORIES, categoryName, type Category } from '../categories';
@@ -24,6 +24,7 @@ export function ExercisePicker(props: {
   const { catalog, language, category, disabled, onCategory, onPick, onAdd } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -61,6 +62,8 @@ export function ExercisePicker(props: {
             disabled={disabled}
             style={[styles.chip, c.id === category && styles.chipSelected]}
             onPress={() => {
+              setSearch('');
+              setConfirming(false);
               setError(null);
               onCategory(c.id);
             }}
@@ -71,65 +74,102 @@ export function ExercisePicker(props: {
       </View>
       {category ? (
         <>
-          <TextInput
-            style={styles.searchInput}
-            editable={!disabled}
-            maxLength={WORKOUT_LIMITS.exerciseNameChars}
-            placeholder={`Search or add a ${categoryName(category).toLowerCase()} exercise`}
-            placeholderTextColor={theme.placeholder}
-            value={search}
-            onChangeText={(text) => {
-              setSearch(text);
-              setError(null);
-              setConfirming(false);
-            }}
-          />
-          {matches.map((exercise) => (
-            <Pressable key={exercise.id} accessibilityRole="button" disabled={disabled} style={styles.pickRow} onPress={() => onPick(exercise)}>
-              <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
-            </Pressable>
-          ))}
-          {matches.length === 0 && !search.trim() && <Text style={styles.note}>No {categoryName(category).toLowerCase()} exercises yet. Type a name to add one.</Text>}
-          {offer === 'button' && !confirming && (
-            <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.softButton} onPress={() => setConfirming(true)}>
-              <Text style={styles.softButtonText}>+ Add exercise “{typed}”</Text>
-            </Pressable>
-          )}
-          {offer === 'link' && !confirming && (
-            <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.textLinkButton} onPress={() => setConfirming(true)}>
-              <Text style={styles.textLink}>Not listed? Add “{typed}”</Text>
-            </Pressable>
-          )}
-          {offer !== 'none' && confirming && (
-            <View style={styles.modeContent}>
-              <Text style={styles.entryText}>
-                Add “{typed}” to {categoryName(category)} for everyone?
-              </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            disabled={disabled}
+            style={styles.dropdownTrigger}
+            onPress={() => setOpen((prev) => !prev)}
+          >
+            <Text style={styles.dropdownTriggerText}>Select a {categoryName(category).toLowerCase()} exercise</Text>
+            <Text style={styles.dropdownChevron}>{open ? '▲' : '▼'}</Text>
+          </Pressable>
+          {open && (
+            <View style={styles.dropdownMenu}>
               <TextInput
+                autoFocus
                 style={styles.searchInput}
-                editable={!disabled && !adding}
+                editable={!disabled}
                 maxLength={WORKOUT_LIMITS.exerciseNameChars}
-                placeholder="Japanese name (optional) 例：ベンチプレス"
+                placeholder={`Search or add a ${categoryName(category).toLowerCase()} exercise`}
                 placeholderTextColor={theme.placeholder}
-                value={nameJa}
-                onChangeText={setNameJa}
+                value={search}
+                onChangeText={(text) => {
+                  setSearch(text);
+                  setError(null);
+                  setConfirming(false);
+                }}
               />
-              {close && (
-                <Pressable accessibilityRole="button" style={styles.textLinkButton} onPress={() => onPick(close)}>
-                  <Text style={styles.textLink}>Did you mean {exerciseDisplayName(close, language)}?</Text>
+              {matches.length > 0 && (
+                <ScrollView style={styles.dropdownList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                  {matches.map((exercise) => (
+                    <Pressable
+                      key={exercise.id}
+                      accessibilityRole="button"
+                      disabled={disabled}
+                      style={styles.pickRow}
+                      onPress={() => {
+                        setOpen(false);
+                        onPick(exercise);
+                      }}
+                    >
+                      <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
+              {matches.length === 0 && !search.trim() && (
+                <Text style={styles.note}>No {categoryName(category).toLowerCase()} exercises yet. Type a name to add one.</Text>
+              )}
+              {offer === 'button' && !confirming && (
+                <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.softButton} onPress={() => setConfirming(true)}>
+                  <Text style={styles.softButtonText}>+ Add exercise “{typed}”</Text>
                 </Pressable>
               )}
-              <View style={styles.buttonRow}>
-                <Pressable accessibilityRole="button" disabled={disabled || adding} style={[styles.softButton, styles.buttonInRow]} onPress={add}>
-                  <Text style={styles.softButtonText}>Add</Text>
+              {offer === 'link' && !confirming && (
+                <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.textLinkButton} onPress={() => setConfirming(true)}>
+                  <Text style={styles.textLink}>Not listed? Add “{typed}”</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
-                  <Text style={styles.softButtonText}>Cancel</Text>
-                </Pressable>
-              </View>
+              )}
+              {offer !== 'none' && confirming && (
+                <View style={styles.modeContent}>
+                  <Text style={styles.entryText}>
+                    Add “{typed}” to {categoryName(category)} for everyone?
+                  </Text>
+                  <TextInput
+                    style={styles.searchInput}
+                    editable={!disabled && !adding}
+                    maxLength={WORKOUT_LIMITS.exerciseNameChars}
+                    placeholder="Japanese name (optional) 例：ベンチプレス"
+                    placeholderTextColor={theme.placeholder}
+                    value={nameJa}
+                    onChangeText={setNameJa}
+                  />
+                  {close && (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.textLinkButton}
+                      onPress={() => {
+                        setOpen(false);
+                        onPick(close);
+                      }}
+                    >
+                      <Text style={styles.textLink}>Did you mean {exerciseDisplayName(close, language)}?</Text>
+                    </Pressable>
+                  )}
+                  <View style={styles.buttonRow}>
+                    <Pressable accessibilityRole="button" disabled={disabled || adding} style={[styles.softButton, styles.buttonInRow]} onPress={add}>
+                      <Text style={styles.softButtonText}>Add</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
+                      <Text style={styles.softButtonText}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+              {error && <Text style={styles.warning}>{error}</Text>}
             </View>
           )}
-          {error && <Text style={styles.warning}>{error}</Text>}
         </>
       ) : (
         <Text style={styles.note}>Pick a category.</Text>
