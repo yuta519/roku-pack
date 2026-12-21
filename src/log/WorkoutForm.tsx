@@ -120,6 +120,7 @@ export function WorkoutForm(props: {
 
   if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save };
   const hasDraft = formHasDraft(exercises);
+  const canAdd = readForm(exercises, language).ok;
   useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
   useEffect(() => () => {
     if (handle) handle.current = null;
@@ -265,9 +266,11 @@ export function WorkoutForm(props: {
       <Pressable style={styles.softButton} disabled={saving} onPress={() => change([...exercises, emptyExercise()])}>
         <Text style={styles.softButtonText}>+ Exercise</Text>
       </Pressable>
-      <Pressable style={[styles.button, saving && styles.buttonDisabled]} disabled={saving} onPress={save}>
-        <Text style={styles.buttonText}>Add to workout</Text>
-      </Pressable>
+      {canAdd && (
+        <Pressable style={[styles.button, saving && styles.buttonDisabled]} disabled={saving} onPress={save}>
+          <Text style={styles.buttonText}>Add to workout</Text>
+        </Pressable>
+      )}
       {error && <Text style={styles.warning}>{error}</Text>}
     </>
   );
