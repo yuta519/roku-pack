@@ -43,5 +43,8 @@ yarn-error.*
 # Local OAuth client ID
 .env
 
+# Google Apps Script CLI project config (contains scriptId)
+.clasp.json
+
 # direnv cache for the Nix dev shell
 .direnv/
