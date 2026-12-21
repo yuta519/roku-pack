@@ -339,6 +339,12 @@ var ACTIONS = new Map([
     function (body, caller, deps) {
       var workout = validateWorkout(body.workout, deps.nowMs());
       if (!workout) return fail('bad_request');
+      // Parse voice notes into structured sets before taking the lock so network I/O never blocks other writers.
+      var aiParsed = [];
+      if (workout.voice_notes.length > 0 && deps.geminiApiKey && deps.fetchGemini) {
+        var initialCatalog = readExercises(deps.db);
+        aiParsed = parseVoiceNotesWithGemini(workout.voice_notes, initialCatalog, deps);
+      }
       return deps.lock.withLock(function () {
         var existing = deps.db.readRows('workouts').filter(function (row) {
           return cellText(row[WORKOUT.id]) === workout.id;
@@ -347,8 +353,9 @@ var ACTIONS = new Map([
           // A retry of the caller's own save writes nothing; another member's id is refused.
           return cellText(existing[WORKOUT.userId]) === caller.me.userId ? ok({ saved: false }) : fail('conflict');
         }
+        var catalog = readExercises(deps.db);
         var known = new Set(
-          readExercises(deps.db).map(function (e) {
+          catalog.map(function (e) {
             return e.id;
           }),
         );
@@ -358,6 +365,11 @@ var ACTIONS = new Map([
           })
         ) {
           return fail('bad_request');
+        }
+        var allSets = workout.sets.slice();
+        if (aiParsed.length > 0 && allSets.length < LIMITS.sets) {
+          var resolved = resolveParsedSets(aiParsed, catalog, caller.me.userId, allSets.length, deps);
+          allSets = allSets.concat(resolved);
         }
         ['workouts', 'sets', 'voice_notes'].forEach(function (tab) {
           deps.db.ensureTab(tab, TABS[tab]);
@@ -369,11 +381,11 @@ var ACTIONS = new Map([
         deps.db.deleteRows('sets', ofThisWorkout);
         deps.db.deleteRows('voice_notes', ofThisWorkout);
         // Sets and voice notes first, the workouts row last: a workouts row means "fully saved".
-        if (workout.sets.length > 0) {
+        if (allSets.length > 0) {
           appendWithRoom(
             deps.db,
             'sets',
-            workout.sets.map(function (s) {
+            allSets.map(function (s) {
               return [asText(deps.newId()), asText(workout.id), asText(s.exercise_id), s.position, s.reps, s.weight_kg];
             }),
           );
@@ -635,6 +647,82 @@ function isWhole(value, min, max) {
   return typeof value === 'number' && Math.floor(value) === value && value >= min && value <= max;
 }
 
+function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
+  try {
+    var prompt =
+      'Convert these gym workout voice notes into a JSON array of sets. ' +
+      'Convert pounds (lb, lbs, パウンド) to kg rounded to 1 decimal place (1 lb = 0.453592 kg). ' +
+      'Use an existing exercise_id from the catalog when it matches (English or Japanese). ' +
+      'Otherwise set exercise_id to null and provide exercise_name and category (one of: ' +
+      CATEGORIES.join(', ') +
+      '). ' +
+      'Each item must have: {"exercise_id": string|null, "exercise_name": string, "category": string, "reps": integer 1..1000, "weight_kg": number 0..1000}.\n\n' +
+      'Catalog: ' +
+      JSON.stringify(catalog.map(function (e) { return { id: e.id, category: e.category, name: e.name, name_ja: e.name_ja }; })) +
+      '\n\nVoice notes:\n' +
+      voiceNotes.map(function (n) { return n.text; }).join('\n');
+
+    var response = deps.fetchGemini(prompt, deps.geminiApiKey);
+    if (!response || response.status !== 200) return [];
+    var parsed = JSON.parse(response.body);
+    var text = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0] && parsed.candidates[0].content.parts[0].text;
+    if (typeof text !== 'string') return [];
+    var items = JSON.parse(text);
+    if (!Array.isArray(items)) return [];
+    return items.filter(function (item) {
+      return (
+        item &&
+        typeof item === 'object' &&
+        isWhole(item.reps, 1, LIMITS.reps) &&
+        typeof item.weight_kg === 'number' &&
+        isFinite(item.weight_kg) &&
+        item.weight_kg >= 0 &&
+        item.weight_kg <= LIMITS.kg
+      );
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
+function resolveParsedSets(parsed, catalog, userId, startPosition, deps) {
+  var byId = new Map(catalog.map(function (e) { return [e.id, e]; }));
+  var added = [];
+  var position = startPosition;
+  parsed.forEach(function (item) {
+    if (position >= LIMITS.sets) return;
+    var ex = typeof item.exercise_id === 'string' ? byId.get(item.exercise_id) : undefined;
+    if (!ex && typeof item.exercise_name === 'string') {
+      var cat = typeof item.category === 'string' && CATEGORIES.indexOf(item.category) !== -1 ? item.category : 'other';
+      var norm = normaliseName(item.exercise_name);
+      if (norm && norm.length <= LIMITS.exerciseNameChars) {
+        var key = nameKey(norm);
+        ex = catalog.filter(function (e) {
+          return e.category === cat && exerciseNameKeys(e).indexOf(key) !== -1;
+        })[0];
+        if (!ex && catalog.length < LIMITS.catalog) {
+          ex = { id: deps.newId(), category: cat, name: norm, name_ja: '' };
+          deps.db.ensureTab('exercises', TABS.exercises);
+          appendWithRoom(deps.db, 'exercises', [
+            [asText(ex.id), asText(ex.category), asText(ex.name), asText(userId), asText(new Date(deps.nowMs()).toISOString()), asText('')],
+          ]);
+          catalog.push(ex);
+          byId.set(ex.id, ex);
+        }
+      }
+    }
+    if (!ex) return;
+    position += 1;
+    added.push({
+      exercise_id: ex.id,
+      position: position,
+      reps: item.reps,
+      weight_kg: Math.round(item.weight_kg * 10) / 10,
+    });
+  });
+  return added;
+}
+
 // ---- Apps Script entry points (not run in tests) ----
 
 function parseBody(e) {
@@ -722,6 +810,7 @@ function realDeps() {
   return {
     clientId: properties.getProperty('GOOGLE_CLIENT_ID') || '',
     sessionSecret: sessionSecret,
+    geminiApiKey: properties.getProperty('GEMINI_API_KEY') || '',
     nowMs: function () {
       return Date.now();
     },
@@ -732,6 +821,19 @@ function realDeps() {
       var response = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), {
         method: 'get',
         muteHttpExceptions: true,
+      });
+      return { status: response.getResponseCode(), body: response.getContentText() };
+    },
+    fetchGemini: function (prompt, apiKey) {
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+      var response = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+        }),
       });
       return { status: response.getResponseCode(), body: response.getContentText() };
     },

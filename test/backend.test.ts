@@ -863,3 +863,73 @@ describe('session tokens', () => {
     expect(t.call({ action: 'history', idToken: who.sessionToken }, s)).toEqual({ ok: false, error: 'unauthenticated' });
   });
 });
+
+describe('Gemini voice-to-sets parsing', () => {
+  test('converts voice notes to sets using catalog and creates missing exercises', () => {
+    const t = setup();
+    const geminiDeps = {
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => ({
+        status: 200,
+        body: JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify([
+                      { exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 61.2 },
+                      { exercise_id: null, exercise_name: 'Pull-up', category: 'back', reps: 12, weight_kg: 0 },
+                    ]),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      }),
+    };
+
+    const res = t.call(
+      {
+        action: 'saveWorkout',
+        idToken: TOKENS.a,
+        workout: {
+          id: ID.w1,
+          date: '2026-12-15',
+          started_at: '2026-12-15T19:00:00-05:00',
+          finished_at: '2026-12-15T19:30:00-05:00',
+          sets: [],
+          voice_notes: [{ text: 'Bench press 135 lb 10 reps, Pull-up 12 reps', created_at: '2026-12-15T19:10:00-05:00' }],
+        },
+      },
+      geminiDeps,
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    expect(t.db.tabs.sets).toHaveLength(3);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up' && r[1] === 'back')).toBe(true);
+  });
+
+  test('saves voice notes normally when Gemini fails or returns invalid JSON', () => {
+    const t = setup();
+    const res = t.call(
+      {
+        action: 'saveWorkout',
+        idToken: TOKENS.a,
+        workout: {
+          id: ID.w1,
+          date: '2026-12-15',
+          started_at: '2026-12-15T19:00:00-05:00',
+          finished_at: '2026-12-15T19:30:00-05:00',
+          sets: [],
+          voice_notes: [{ text: 'Bench press 60kg 10 reps', created_at: '2026-12-15T19:10:00-05:00' }],
+        },
+      },
+      { geminiApiKey: 'test-gemini-key', fetchGemini: () => ({ status: 500, body: 'error' }) },
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    expect(t.db.tabs.sets).toHaveLength(1);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+});
