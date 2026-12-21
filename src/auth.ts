@@ -140,6 +140,19 @@ export function renderGoogleButton(element: unknown, scheme: 'light' | 'dark') {
   });
 }
 
+// Stores a backend-issued long-lived session token for the currently signed-in account,
+// without changing the session generation so in-flight requests for that same sign-in stay valid.
+export function acceptSessionToken(sessionToken: string, expiresAt: number, expectedSub: string) {
+  if (!user || user.sub !== expectedSub) return;
+  if (typeof sessionToken !== 'string' || !sessionToken || !Number.isFinite(expiresAt) || expiresAt <= Date.now() + EXPIRY_MARGIN_MS) return;
+  token = { idToken: sessionToken, expiresAt };
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+}
+
 // Called after each new sign-in. Returns a function that stops listening.
 export function onSignedIn(listener: () => void): () => void {
   signedInListeners.add(listener);

@@ -13,7 +13,7 @@ import {
   type Workout,
   type WorkoutCard,
 } from './api-client';
-import { clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from './auth';
+import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from './auth';
 import { cardFromQueued } from './cards';
 import type { Category } from './categories';
 import { isOnline } from './connectivity';
@@ -203,8 +203,11 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
   async function checkMembership(ctx: RequestContext | null = capture()): Promise<SyncResult> {
     if (!ctx?.token) return 'needsSignIn';
     try {
-      await api.whoami(ctx.token);
+      const who = await api.whoami(ctx.token);
       ctx.check();
+      if (who.sessionToken && who.sessionExpiresAt) {
+        acceptSessionToken(who.sessionToken, who.sessionExpiresAt, ctx.sub);
+      }
       await oneAtATimeFor(ctx.sub, async () => {
         if (!ctx.current()) return;
         deniedSubs.delete(ctx.sub);

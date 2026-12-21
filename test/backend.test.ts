@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+
 import { CATEGORIES } from '../src/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from '../src/demo/fake-backend';
 
@@ -814,5 +816,50 @@ describe('the sheet grid', () => {
     db.maxRows.sets = 1;
 
     expect(() => db.appendRows('sets', [['x']])).toThrow(/grid/);
+  });
+});
+
+describe('session tokens', () => {
+  const sessionDeps = (now: () => number) => ({
+    sessionSecret: 'test-session-secret',
+    encodeBase64Url: (text: string) => Buffer.from(text, 'utf8').toString('base64url'),
+    hmacSha256Base64Url: (text: string, secret: string) => createHmac('sha256', secret).update(text).digest('base64url'),
+    nowMs: now,
+  });
+
+  test('whoami issues a 30-day session token that works after the Google token expires without calling tokeninfo', () => {
+    let now = NOW;
+    const t = setup();
+    const s = sessionDeps(() => now);
+
+    const who = t.call({ action: 'whoami', idToken: TOKENS.a }, s);
+    expect(who.ok).toBe(true);
+    expect(who.sessionToken).toMatch(/^rp1\./);
+    expect(who.sessionExpiresAt).toBe(NOW + 30 * 24 * 60 * 60 * 1000);
+    expect(t.tokens.calls).toBe(1);
+
+    // 29 days later: Google's 1-hour ID token is long expired, but the session token still works.
+    now = NOW + 29 * 24 * 60 * 60 * 1000;
+    const hist = t.call({ action: 'history', idToken: who.sessionToken }, s);
+    expect(hist.ok).toBe(true);
+    expect(t.tokens.calls).toBe(1);
+  });
+
+  test('tampered, expired, or removed-member session tokens are refused', () => {
+    let now = NOW;
+    const t = setup();
+    const s = sessionDeps(() => now);
+
+    const who = t.call({ action: 'whoami', idToken: TOKENS.a }, s);
+    const tampered = `${who.sessionToken}x`;
+    expect(t.call({ action: 'history', idToken: tampered }, s)).toEqual({ ok: false, error: 'unauthenticated' });
+
+    // Removed member is still refused immediately even with a valid session token.
+    t.db.deleteRows('members', (row) => String(row[1]).toLowerCase() === 'member-a@example.com');
+    expect(t.call({ action: 'history', idToken: who.sessionToken }, s)).toEqual({ ok: false, error: 'not_member' });
+
+    // Expired after 30 days.
+    now = NOW + 30 * 24 * 60 * 60 * 1000 + 1000;
+    expect(t.call({ action: 'history', idToken: who.sessionToken }, s)).toEqual({ ok: false, error: 'unauthenticated' });
   });
 });
