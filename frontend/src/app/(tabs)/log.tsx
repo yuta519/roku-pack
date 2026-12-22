@@ -1,0 +1,536 @@
+import { router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
+
+import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
+import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
+import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/domain/cards';
+import { categoryName, type Category } from '@/domain/categories';
+import { copyText } from '@/infra/clipboard';
+import { isOnline, onOnline } from '@/infra/connectivity';
+import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
+import { mergeCatalog } from '@/domain/exercises';
+import { findLastTime } from '@/domain/last-time';
+import {
+  DEFAULT_IDLE_MINUTES,
+  IDLE_TIMEOUT_OPTIONS,
+  evaluateIdleWorkout,
+} from '@/domain/idle-workout';
+import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
+import { createDraftOwner } from '@/features/log/draft-owner';
+import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
+import { canFinish, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
+import { syncThenReadSheet } from '@/features/log/open-log';
+import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
+import { Segmented } from '@/ui/Segmented';
+import { ThisWorkout } from '@/features/log/ThisWorkout';
+import { VoiceInput } from '@/features/log/VoiceInput';
+import { WorkoutForm } from '@/features/log/WorkoutForm';
+import type { FailedItem, OutboxItem } from '@/infra/outbox';
+import { AccountChangedError, services, type SyncResult } from '@/infra/services';
+import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
+import { useStyles } from '@/ui/styles';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { SyncProblem } from '@/ui/SyncProblem';
+import { useSessionChange } from '@/ui/use-session';
+
+const MODES: { value: LogMode; label: string }[] = [
+  { value: 'voice', label: '🎙️ Voice' },
+  { value: 'form', label: 'Form' },
+];
+const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
+  { value: 'en-US', label: 'EN' },
+  { value: 'ja-JP', label: '日本語' },
+];
+
+// "Couldn't save": a refused Workout as its text, a refused exercise by name.
+const failedText = (item: OutboxItem) =>
+  item.kind === 'workout' ? workoutText(cardFromQueued(item)) : `Exercise: ${item.exercise.name} (${categoryName(item.exercise.category)})`;
+
+export default function LogScreen() {
+  const styles = useStyles();
+  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  // The open Workout; undefined while it is being read.
+  const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
+  const [now, setNow] = useState(() => Date.now());
+  const [lastEditMs, setLastEditMs] = useState<number | null>(null);
+  const [promptedAtMs, setPromptedAtMs] = useState<number | null>(null);
+  const autoFinishing = useRef(false);
+  const [waiting, setWaiting] = useState<OutboxItem[]>([]);
+  // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
+  const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
+  const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
+  const [result, setResult] = useState<SyncResult>('done');
+  // Items the script refused for good ("Couldn't save"), with Copy and Remove.
+  const [failed, setFailed] = useState<FailedItem[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
+  // A ref, not state, so a second tap in the same moment is already blocked.
+  const busy = useRef(false);
+  const [busyShown, setBusyShown] = useState(false);
+  // Unsaved drafts belong to one account: the editors start empty for another account, after sign-out,
+  // or after a denial, so A's text can never be added for B. A token renewal keeps them.
+  const draftOwner = useRef(createDraftOwner(getSession()?.sub ?? null));
+  const [draftKey, setDraftKey] = useState(() => draftOwner.current.key());
+  // The Voice and Form editors, so Finish can ask about anything typed but not added.
+  const voiceDraft = useRef<DraftHandle | null>(null);
+  const formDraft = useRef<DraftHandle | null>(null);
+  const [askDrafts, setAskDrafts] = useState(false);
+  // Which editors hold unsaved input, as they report it; enables Finish on an empty Workout.
+  const [drafts, setDrafts] = useState({ voice: false, form: false });
+  const voiceDraftChanged = useCallback((voice: boolean) => setDrafts((d) => (d.voice === voice ? d : { ...d, voice })), []);
+  const formDraftChanged = useCallback((form: boolean) => setDrafts((d) => (d.form === form ? d : { ...d, form })), []);
+  const draftsDenied = useCallback(() => {
+    draftOwner.current.denied();
+    setDraftKey(draftOwner.current.key());
+  }, []);
+
+  // Runs an answer only if the session is still the one it was asked for.
+  const forThisSession = useCallback(async <T,>(work: () => Promise<T>, apply: (value: T) => void) => {
+    const generation = getSession()?.generation;
+    try {
+      const value = await work();
+      if (getSession()?.generation === generation) apply(value);
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) throw error;
+    }
+  }, []);
+
+  // Workouts for last time. A failed read keeps the last good rows; a denial shows the message.
+  const refreshHistory = useCallback(
+    () =>
+      forThisSession(services.loadHistory, (loaded) => {
+        setHistory({ rows: loaded.rows, waiting: loaded.waiting });
+        if (loaded.result === 'notMember') {
+          setResult('notMember');
+          draftsDenied();
+        }
+      }),
+    [forThisSession, draftsDenied],
+  );
+
+  const refreshCatalog = useCallback(
+    () => forThisSession(services.loadExercises, (loaded) => setCatalog({ exercises: loaded.exercises, aliases: loaded.aliases })),
+    [forThisSession],
+  );
+
+  // Returns the result, so opening Log can still read when the sync did not succeed.
+  const sync = useCallback(async (): Promise<SyncResult> => {
+    const generation = getSession()?.generation;
+    const synced = await services.syncOutbox();
+    // A sync for a session that has changed is ignored.
+    if (synced === 'stale' || getSession()?.generation !== generation) return 'stale';
+    setResult(synced);
+    const [nowWaiting, nowFailed] = [await services.waitingItems(), await services.failedItems()];
+    if (getSession()?.generation !== generation) return 'stale';
+    setWaiting(nowWaiting);
+    setFailed(nowFailed);
+    if (synced === 'notMember') {
+      setHistory({ rows: null, waiting: [] });
+      setCatalog({ exercises: [], aliases: {} });
+      draftsDenied();
+    }
+    // Fresh Workouts and catalog (with any canonical ids) after each successful sync.
+    if (synced === 'done') await Promise.all([refreshHistory(), refreshCatalog()]);
+    return synced;
+  }, [refreshHistory, refreshCatalog, draftsDenied]);
+
+  const lastTime = useMemo(
+    () => findLastTime([...(history.rows?.workouts ?? []), ...history.waiting], catalog.aliases),
+    [history, catalog.aliases],
+  );
+
+  // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
+  const open = useCallback(async () => {
+    if (!getSignedInUser() || (await services.isMarkedNotMember())) {
+      router.replace('/');
+      return;
+    }
+    await forThisSession(services.openWorkout, setWorkout);
+    await syncThenReadSheet(sync, async () => {
+      await Promise.all([refreshHistory(), refreshCatalog()]);
+    });
+  }, [forThisSession, sync, refreshHistory, refreshCatalog]);
+
+  useEffect(() => {
+    loadLogPreferences().then(setPreferences);
+    open();
+    const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
+    const stopOnline = onOnline(sync);
+    return () => {
+      appState.remove();
+      stopOnline();
+    };
+  }, [open, sync]);
+
+  // The minutes shown while a Workout is open.
+  useEffect(() => {
+    if (!workout) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [workout]);
+
+  // Another account, a sign-out or a denial: clear this account's views at once, then open again.
+  useSessionChange(() => {
+    draftOwner.current.sessionChanged(getSession()?.sub ?? null);
+    setDraftKey(draftOwner.current.key());
+    setWorkout(undefined);
+    setHistory({ rows: null, waiting: [] });
+    setCatalog({ exercises: [], aliases: {} });
+    setWaiting([]);
+    setFailed([]);
+    setResult('done');
+    setMessage(null);
+    setAskDrafts(false);
+    setDrafts({ voice: false, form: false });
+    open();
+  });
+
+  // One change at a time, only for the session it started in. Resolves true once done on the phone.
+  async function change(work: () => Promise<{ ok: true; workout: OpenWorkout } | { ok: false; error: string } | null>, done?: string): Promise<boolean> {
+    if (busy.current) return false;
+    busy.current = true;
+    setBusyShown(true);
+    const generation = getSession()?.generation;
+    try {
+      const outcome = await work();
+      if (getSession()?.generation !== generation || !outcome) return false;
+      if (!outcome.ok) {
+        setMessage(outcome.error);
+        return false;
+      }
+      setWorkout(outcome.workout);
+      setMessage(done ?? null);
+      return true;
+    } catch {
+      setMessage('Could not save on this phone. Please try again.');
+      return false;
+    } finally {
+      busy.current = false;
+      setBusyShown(false);
+    }
+  }
+
+  const start = () => change(async () => {
+    const started = await services.startWorkout();
+    return started && { ok: true, workout: started };
+  });
+  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), 'Added to this workout');
+  const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), 'Added to this workout');
+  const remove = (itemId: string) => change(async () => {
+    const left = await services.removeWorkoutItem(itemId);
+    return left && { ok: true, workout: left };
+  });
+
+  // Called straight from the Finish tap: queued on the phone, then sent.
+  async function finish() {
+    if (busy.current) return;
+    busy.current = true;
+    setBusyShown(true);
+    const generation = getSession()?.generation;
+    // An expired sign-in is renewed quietly if Google allows; otherwise the sync shows "Sign in again".
+    // Offline, the Workout just waits.
+    const tokenReady = getIdToken() || !isOnline() ? Promise.resolve() : renewSignIn().catch(() => {});
+    try {
+      const finished = await services.finishWorkout();
+      if (getSession()?.generation !== generation) return;
+      if (!finished.ok) {
+        setMessage(finished.error);
+        return;
+      }
+      if (workout && getSession()) clearDrafts(getSession()!.sub, workout.id).catch(() => {});
+      setWorkout(null);
+      setMessage('Workout saved');
+      setWaiting(await services.waitingItems());
+      tokenReady.then(sync);
+    } catch {
+      setMessage('Could not save on this phone. Please try again.');
+    } finally {
+      busy.current = false;
+      setBusyShown(false);
+    }
+  }
+
+  // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
+  // While speech is still being finalised, it waits ("Still listening — one moment").
+  // The editors' handles read their live drafts, not the last render.
+  const requestFinish = (choice?: FinishChoice) =>
+    runFinish(
+      {
+        drafts: () => ({
+          voice: !!voiceDraft.current?.hasDraft(),
+          form: !!formDraft.current?.hasDraft(),
+          listening: !!voiceDraft.current?.listening?.(),
+        }),
+        submit: async (kind) => !!(await (kind === 'voice' ? voiceDraft : formDraft).current?.submit()),
+        finish,
+        ask: setAskDrafts,
+        say: setMessage,
+      },
+      choice,
+    );
+
+  async function discard() {
+    const generation = getSession()?.generation;
+    if (workout && getSession()) clearDrafts(getSession()!.sub, workout.id).catch(() => {});
+    await services.discardWorkout();
+    if (getSession()?.generation !== generation) return;
+    setWorkout(null);
+    setMessage('Workout discarded');
+  }
+
+  // "+ Add exercise": shown at once (offline too), sent before the Workout that uses it.
+  async function addExercise(category: Category, name: string, nameJa?: string) {
+    const generation = getSession()?.generation;
+    const added = await services.addExercise(category, name, nameJa);
+    if (added.ok && getSession()?.generation === generation) {
+      setCatalog((current) => ({ ...current, exercises: mergeCatalog(current.exercises, [added.exercise]) }));
+      setWaiting(await services.waitingItems());
+      if (getIdToken() && isOnline()) sync();
+    }
+    return added;
+  }
+
+  function changeMode(mode: LogMode) {
+    setPreferences((current) => current && { ...current, mode });
+    setMessage(null);
+    saveLogMode(mode);
+  }
+
+  function changeLanguage(language: SpeechLanguage) {
+    setPreferences((current) => current && { ...current, language });
+    saveSpeechLanguage(language);
+  }
+
+  function changeIdleMinutes(idleMinutes: number) {
+    setPreferences((current) => current && { ...current, idleMinutes });
+    saveIdleMinutes(idleMinutes);
+  }
+
+  const noteActivity = useCallback(() => {
+    setMessage(null);
+    setLastEditMs(Date.now());
+    setPromptedAtMs(null);
+    if (workout) AsyncStorage.removeItem(`roku-pack.idlePrompt.${workout.id}`).catch(() => {});
+  }, [workout]);
+
+  const clearMessage = noteActivity;
+  const idleStatus = evaluateIdleWorkout({
+    workout: workout ?? null,
+    lastEditMs,
+    promptedAtMs,
+    idleMinutes: preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES,
+    nowMs: now,
+  });
+
+  useEffect(() => {
+    if (!workout) {
+      setPromptedAtMs(null);
+      setLastEditMs(null);
+      autoFinishing.current = false;
+      return;
+    }
+    AsyncStorage.getItem(`roku-pack.idlePrompt.${workout.id}`)
+      .then((raw) => {
+        const parsed = raw ? Number(raw) : NaN;
+        if (Number.isFinite(parsed)) setPromptedAtMs(parsed);
+      })
+      .catch(() => {});
+  }, [workout?.id]);
+
+  useEffect(() => {
+    if (!workout || !preferences) return;
+    if (idleStatus.state === 'ask' && promptedAtMs === null) {
+      setPromptedAtMs(now);
+      AsyncStorage.setItem(`roku-pack.idlePrompt.${workout.id}`, String(now)).catch(() => {});
+    } else if (idleStatus.state === 'autoFinish' && !autoFinishing.current) {
+      autoFinishing.current = true;
+      AsyncStorage.removeItem(`roku-pack.idlePrompt.${workout.id}`).catch(() => {});
+      if (workout.items.length > 0) {
+        void finish().then(() => {
+          setMessage('Workout auto-finished after inactivity.');
+          autoFinishing.current = false;
+        });
+      } else {
+        void discard().then(() => {
+          setMessage('Empty workout discarded after inactivity.');
+          autoFinishing.current = false;
+        });
+      }
+    }
+  }, [idleStatus.state, workout, preferences, promptedAtMs, now]);
+
+  const stale = !!workout && isStale(workout, now);
+  const showLanguage = !!workout && !!preferences && (preferences.mode === 'voice' ? isSpeechAvailable() : true);
+
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader
+        title="Log"
+        account
+        right={showLanguage && <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />}
+      />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        {workout === null && (
+          <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
+            <Text style={styles.startButtonText}>Start workout</Text>
+            <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
+          </Pressable>
+        )}
+        {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
+          <View style={styles.card}>
+            <Text style={styles.dayTitle}>Still working out?</Text>
+            <Text style={styles.note}>
+              No activity for {preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES} min. Auto-finishes in{' '}
+              {idleStatus.state === 'waiting' ? idleStatus.remainingMinutes : 30} min if you don't reply.
+            </Text>
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyShown}
+                style={[styles.softButton, styles.buttonInRow]}
+                onPress={() => (workout.items.length > 0 ? requestFinish() : discard())}
+              >
+                <Text style={styles.softButtonText}>Finish workout</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyShown}
+                style={[styles.softButton, styles.buttonInRow]}
+                onPress={noteActivity}
+              >
+                <Text style={styles.softButtonText}>Keep going</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+        {workout && stale && (
+          <>
+            <View style={styles.card}>
+              <Text style={styles.dayTitle}>Finish or discard?</Text>
+              <Text style={styles.note}>
+                This workout started {formatMinutes(minutesSince(workout, now))} ago. You can still add anything you forgot below, then Finish.
+                Finish ends it at the last thing you added, within 12 hours of the start.
+              </Text>
+            </View>
+          </>
+        )}
+        {workout && preferences && (
+          <>
+            {!stale && <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>}
+            <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
+            {/* Both stay mounted so switching modes keeps each unsaved draft. */}
+            <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
+              <VoiceInput
+                language={preferences.language}
+                visible={preferences.mode === 'voice'}
+                onSave={addVoice}
+                onEdit={clearMessage}
+                handle={voiceDraft}
+                onDraftChange={voiceDraftChanged}
+                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'voice') : undefined}
+                textDraftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'text') : undefined}
+              />
+            </View>
+            <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
+              <WorkoutForm
+                catalog={catalog.exercises}
+                language={preferences.language}
+                aliases={catalog.aliases}
+                lastTime={lastTime}
+                onSave={addSets}
+                onAddExercise={addExercise}
+                onEdit={clearMessage}
+                handle={formDraft}
+                onDraftChange={formDraftChanged}
+                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'form') : undefined}
+              />
+            </View>
+            {message && <Text style={styles.status}>{message}</Text>}
+            {askDrafts && (
+              <View style={styles.card}>
+                <Text style={styles.entryText}>Add the unsaved items to this workout first?</Text>
+                <Pressable accessibilityRole="button" style={styles.button} onPress={() => requestFinish('add')}>
+                  <Text style={styles.buttonText}>Add and finish</Text>
+                </Pressable>
+                <View style={styles.buttonRow}>
+                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('without')}>
+                    <Text style={styles.softButtonText}>Finish without them</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('cancel')}>
+                    <Text style={styles.softButtonText}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+            <ThisWorkout
+              workout={workout}
+              language={preferences.language}
+              busy={busyShown}
+              canFinish={canFinish(workout.items.length, drafts)}
+              onRemove={remove}
+              onFinish={() => requestFinish()}
+              onDiscard={discard}
+            />
+          </>
+        )}
+        {!workout && message && <Text style={styles.status}>{message}</Text>}
+        {waitingText(waiting) && <Text style={styles.status}>{waitingText(waiting)}</Text>}
+        <SyncProblem result={result} onSignedIn={sync} />
+        {failed.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.dayTitle}>Couldn't save</Text>
+            <Text style={styles.note}>These were refused and will not be sent. Copy the text to keep it.</Text>
+            {failed.map((item) => (
+              <View key={item.id} style={styles.entry}>
+                <Text style={styles.entryText}>{failedText(item)}</Text>
+                {item.reason && <Text style={styles.warning}>{item.reason}</Text>}
+                <View style={styles.actionButtons}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.useButton}
+                    onPress={async () => setCopied((await copyText(failedText(item))) ? item.id : null)}
+                  >
+                    <Text style={styles.useLink}>{copied === item.id ? 'Copied' : 'Copy'}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.useButton}
+                    onPress={async () => {
+                      await services.removeFailed(item.id);
+                      setFailed(await services.failedItems());
+                    }}
+                  >
+                    <Text style={styles.useLink}>Remove</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+        {preferences && (
+          <View style={styles.card}>
+            <Text style={styles.categoryLabel}>AUTO-FINISH IDLE WORKOUT</Text>
+            <View style={styles.chips} accessibilityRole="radiogroup">
+              {IDLE_TIMEOUT_OPTIONS.map((mins) => (
+                <Pressable
+                  key={mins}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: preferences.idleMinutes === mins }}
+                  style={[styles.chip, preferences.idleMinutes === mins && styles.chipSelected]}
+                  onPress={() => changeIdleMinutes(mins)}
+                >
+                  <Text style={[styles.chipText, preferences.idleMinutes === mins && styles.chipTextSelected]}>
+                    {mins === 0 ? 'Off' : `${mins}m`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}

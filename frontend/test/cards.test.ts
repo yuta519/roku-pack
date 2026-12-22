@@ -1,0 +1,72 @@
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
+import { avatarColorIndex, avatarInitial, cardStats, formatCardTime, formatMinutes, setLines, waitingText, workoutDuration, workoutText } from '@/domain/cards';
+
+const s = (exercise_id: string, exercise: string, position: number, reps: number, weight_kg: number): CardSet => ({
+  exercise_id,
+  exercise,
+  category: 'chest',
+  position,
+  reps,
+  weight_kg,
+});
+const SETS = [s('sq', 'Squat', 2, 8, 80), s('b', 'Bench press', 1, 10, 62.5), s('sq', 'Squat', 4, 6, 85), s('sq', 'Squat', 3, 8, 80), s('b', 'Bench press', 5, 8, 62.5)];
+
+test('stats: distinct exercises, sets, and total kg (reps × kg); none for a voice-only Workout', () => {
+  expect(cardStats(SETS)).toEqual({ exercises: 2, sets: 5, kg: '2,915' });
+  expect(cardStats([])).toBeNull();
+});
+
+test('set lines: grouped by exercise in workout order, sets in position order, a repeated weight not written again', () => {
+  expect(setLines(SETS)).toEqual([
+    { exercise_id: 'b', exercise: 'Bench press', detail: '62.5 kg × 10, × 8' },
+    { exercise_id: 'sq', exercise: 'Squat', detail: '80 kg × 8, × 8 · 85 kg × 6' },
+  ]);
+});
+
+test('the start time: today, yesterday, or the weekday and date, in the phone time', () => {
+  // The test script sets TZ=America/Toronto.
+  const now = new Date('2026-12-15T23:00:00Z');
+
+  expect(formatCardTime('2026-12-15T19:42:00-05:00', now)).toBe('Today · 7:42 PM');
+  expect(formatCardTime('2026-12-14T08:05:00-05:00', now)).toBe('Yesterday · 8:05 AM');
+  expect(formatCardTime('2026-12-08T12:30:00-05:00', now)).toBe('Tue Dec 8 · 12:30 PM');
+  expect(formatCardTime('soon', now)).toBe('');
+});
+
+test('durations: minutes, then hours and minutes', () => {
+  expect(workoutDuration('2026-12-15T13:00:00-05:00', '2026-12-15T13:42:30-05:00')).toBe('42 min');
+  expect(workoutDuration('2026-12-15T13:00:00-05:00', '2026-12-15T14:05:00-05:00')).toBe('1 h 5 min');
+  expect(workoutDuration('2026-12-15T13:00:00-05:00', '2026-12-15T15:00:00-05:00')).toBe('2 h');
+  expect(workoutDuration('x', 'y')).toBe('');
+  expect(formatMinutes(0)).toBe('0 min');
+});
+
+test('a Workout as plain text, for Copy', () => {
+  const card: WorkoutCard = {
+    id: 'w',
+    date: '2026-12-15',
+    started_at: '2026-12-15T13:00:00-05:00',
+    finished_at: '2026-12-15T14:00:00-05:00',
+    sets: SETS,
+    voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
+  };
+
+  expect(workoutText(card)).toBe('Bench press: 62.5 kg × 10, × 8\nSquat: 80 kg × 8, × 8 · 85 kg × 6\n🎙 felt strong');
+});
+
+test('avatars: the first letter, and a stable colour per name', () => {
+  expect(avatarInitial('mio (demo)')).toBe('M');
+  expect(avatarInitial('  ')).toBe('?');
+  expect(avatarColorIndex('Kai (demo)', 6)).toBe(avatarColorIndex('Kai (demo)', 6));
+});
+
+test('what is waiting to sync, by kind', () => {
+  const workout = { kind: 'workout' } as const;
+  const exercise = { kind: 'exercise' } as const;
+
+  expect(waitingText([])).toBeNull();
+  expect(waitingText([workout])).toBe('1 workout waiting to sync');
+  expect(waitingText([workout, workout])).toBe('2 workouts waiting to sync');
+  expect(waitingText([exercise])).toBe('1 exercise waiting to sync');
+  expect(waitingText([workout, exercise, exercise])).toBe('1 workout and 2 exercises waiting to sync');
+});

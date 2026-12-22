@@ -1,0 +1,24 @@
+{
+  "name": "roku-pack-backend",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "@google/clasp": "^3.4.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "^26.6.12",
+    "jest": "~30.5.2",
+    "ts-jest": "^29.4.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "test": "TZ=America/Toronto jest"
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node"
+  },
+  "packageManager": "npm@11.11.0",
+  "engines": {
+    "node": ">=22.13"
+  }
+}
