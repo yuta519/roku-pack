@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto';
 
-import { CATEGORIES } from '../src/domain/categories';
+import { CATEGORIES } from '../../frontend/src/domain/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from './helpers/fake-backend';
 
 // The Apps Script code, run under Node.
-const backend = require('../backend/Code.js');
+const backend = require('../Code.js');
 
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const NOW = Date.parse('2026-12-15T20:00:00Z');
@@ -778,7 +778,7 @@ test('the app and the backend have the same categories, in the same order', () =
 });
 
 test('the app checks the same limits as the backend', () => {
-  const { WORKOUT_LIMITS } = require('../src/domain/limits');
+  const { WORKOUT_LIMITS } = require('../../frontend/src/domain/limits');
   expect(WORKOUT_LIMITS).toEqual({
     hours: backend.LIMITS.workoutHours,
     sets: backend.LIMITS.sets,
