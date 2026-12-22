@@ -5,9 +5,9 @@ import { createApiClient } from '@/infra/api-client';
 import { isOnline } from '@/infra/connectivity';
 import type { OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, createServices } from '@/infra/services';
-import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex, type FakeCell } from './helpers/fake-backend';
+import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex, type FakeCell } from '../../backend/test/helpers/fake-backend';
 
-const backendCode: { handleRequest(body: unknown, deps: unknown): Record<string, unknown>; TABS: Record<string, string[]> } = require('../backend/Code.js');
+const backendCode: { handleRequest(body: unknown, deps: unknown): Record<string, unknown>; TABS: Record<string, string[]> } = require('../../backend/Code.js');
 
 // A fake session the tests can switch at any moment: who is signed in, their token, a generation.
 const session = {
