@@ -141,7 +141,8 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
 
   // The open Workout of the account signed in now. Changes to it run one at a time for that account.
   async function changeWorkout<T extends { workout: OpenWorkout | null }>(change: (current: OpenWorkout | null) => T): Promise<T | null> {
-    const ctx = await captureFresh();
+    // Local-only: never wait on Google renewal to read/write the open workout.
+    const ctx = capture();
     if (!ctx) return null;
     return oneAtATimeFor(ctx.sub, async () => {
       const result = change(await readOpen(ctx.sub));
@@ -245,17 +246,17 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     async waitingItems(): Promise<OutboxItem[]> {
-      const ctx = await captureFresh();
+      const ctx = capture();
       return ctx ? outboxFor(ctx.sub).list() : [];
     },
 
     async failedItems(): Promise<FailedItem[]> {
-      const ctx = await captureFresh();
+      const ctx = capture();
       return ctx ? outboxFor(ctx.sub).listFailed() : [];
     },
 
     async removeFailed(id: string) {
-      const ctx = await captureFresh();
+      const ctx = capture();
       if (ctx) await outboxFor(ctx.sub).removeFailed(id);
     },
 
@@ -353,7 +354,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       if (name.length > WORKOUT_LIMITS.exerciseNameChars || name_ja.length > WORKOUT_LIMITS.exerciseNameChars) {
         return { ok: false, error: `Exercise names are at most ${WORKOUT_LIMITS.exerciseNameChars} characters.` };
       }
-      const ctx = await captureFresh();
+      const ctx = capture();
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       const outbox = outboxFor(ctx.sub);
       const known = mergeCatalog(await savedExercisesFor(ctx.sub), waitingExercises(await outbox.list()));
@@ -365,7 +366,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     async openWorkout(): Promise<OpenWorkout | null> {
-      const ctx = await captureFresh();
+      const ctx = capture();
       return ctx ? oneAtATimeFor(ctx.sub, () => readOpen(ctx.sub)) : null;
     },
 
@@ -390,7 +391,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
 
     // Queues the whole Workout and closes it. The caller syncs.
     async finishWorkout(): Promise<{ ok: true } | { ok: false; error: string }> {
-      const ctx = await captureFresh();
+      const ctx = capture();
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       let outcome: { ok: true } | { ok: false; error: string } = { ok: false, error: 'Start a workout first.' };
       await oneAtATimeFor(ctx.sub, async () => {

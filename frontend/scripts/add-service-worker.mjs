@@ -56,16 +56,37 @@ self.addEventListener('activate', (event) => {
 });
 
 // Navigations go to the network first so a new deploy is picked up at once, falling back
-// to the cached app with no signal. App files come from any Roku Pack cache (current or
-// previous build) so the app opens offline. Google calls are not touched.
+// to the cached app with no signal. App files come from the current build's cache first,
+// then the previous Roku Pack build, so the app opens offline. Google calls are not touched.
+// Current build first, then older Roku Pack caches only (Cache Storage is shared
+// across <user>.github.io, so never search other sites' caches), then network.
+async function matchOurs(request) {
+  const current = await caches.open(CACHE);
+  const hit = await current.match(request);
+  if (hit) return hit;
+  const keys = await caches.keys();
+  for (const key of keys) {
+    if (!key.startsWith('roku-pack-') || key === CACHE) continue;
+    const older = await caches.open(key);
+    const response = await older.match(request);
+    if (response) return response;
+  }
+  return undefined;
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match(INDEX).then((response) => response || caches.match('${base}/'))));
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const current = await caches.open(CACHE);
+        return (await current.match(INDEX)) || (await current.match('${base}/'));
+      }),
+    );
     return;
   }
-  event.respondWith(caches.match(request).then((response) => response || fetch(request)));
+  event.respondWith(matchOurs(request).then((response) => response || fetch(request)));
 });
 `;
 await writeFile(path.join(DIST, 'sw.js'), serviceWorker);
