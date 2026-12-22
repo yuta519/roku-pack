@@ -1,4 +1,4 @@
-import { isPermanentRejection, type ApiClient, type Exercise, type Workout } from './api-client';
+import { isPermanentRejection, type ApiClient, type Exercise, type Workout } from '@/infra/api-client';
 
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;

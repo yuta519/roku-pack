@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
 
-import { useTheme } from '../../theme';
+import { useTheme } from '@/ui/theme';
 
 // Bottom tabs: Log | History | Activity. Sign in is outside this group, so it has no tabs.
 export default function TabsLayout() {

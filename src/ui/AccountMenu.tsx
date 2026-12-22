@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { forgetSignedInUser, getSignedInUser } from '../auth';
-import { useStyles } from '../styles';
-import { Avatar } from './Avatar';
-import { useSessionChange } from './use-session';
+import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
+import { useStyles } from '@/ui/styles';
+import { Avatar } from '@/ui/Avatar';
+import { useSessionChange } from '@/ui/use-session';
 
 // Top right on the tabs: the user's Google picture (or initial); a tap opens name, email, Switch account and
 // Sign out.

@@ -9,7 +9,7 @@ import {
   startWorkout,
   type NewSet,
   type OpenWorkout,
-} from '../src/current-workout';
+} from '@/domain/current-workout';
 
 // The test script sets TZ=America/Toronto (UTC-5 in December).
 const START = new Date('2026-12-15T18:00:00Z');

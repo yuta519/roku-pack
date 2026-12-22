@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { useTheme, type Theme } from './theme';
+import { useTheme, type Theme } from '@/ui/theme';
 
 function makeStyles(t: Theme) {
   return StyleSheet.create({

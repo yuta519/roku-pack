@@ -1,6 +1,6 @@
-import { createDraftSnapshot } from '../src/log/draft-snapshot';
-import { finishPlan, runFinish, type Drafts } from '../src/log/finish-drafts';
-import { createMicHold } from '../src/log/mic-hold';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { finishPlan, runFinish, type Drafts } from '@/features/log/finish-drafts';
+import { createMicHold } from '@/features/log/mic-hold';
 
 test('a change is readable at once, before any render', () => {
   const draft = createDraftSnapshot<string[]>([], (lines) => lines.length > 0);

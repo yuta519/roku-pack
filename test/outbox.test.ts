@@ -1,5 +1,5 @@
-import { ApiError, type Exercise, type Workout } from '../src/api-client';
-import { createOutbox, type KeyValueStorage, type OutboxItem } from '../src/outbox';
+import { ApiError, type Exercise, type Workout } from '@/infra/api-client';
+import { createOutbox, type KeyValueStorage, type OutboxItem } from '@/infra/outbox';
 
 function memoryStorage(): KeyValueStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();

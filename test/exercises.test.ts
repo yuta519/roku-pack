@@ -1,5 +1,5 @@
-import type { Exercise } from '../src/api-client';
-import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, findSameName, mergeCatalog, normaliseName } from '../src/exercises';
+import type { Exercise } from '@/infra/api-client';
+import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
 
 const ex = (id: string, category: Exercise['category'], name: string): Exercise => ({ id, category, name });
 const catalog = [ex('1', 'chest', 'Incline press'), ex('2', 'chest', 'Bench press'), ex('3', 'legs', 'Squat'), ex('4', 'chest', 'Dip')];

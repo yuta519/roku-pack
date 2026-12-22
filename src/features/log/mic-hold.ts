@@ -1,5 +1,5 @@
-import type { HoldSession, SpeechError } from '../speech';
-import { speechErrorMessage } from './speech-messages';
+import type { HoldSession, SpeechError } from '@/infra/speech';
+import { speechErrorMessage } from '@/features/log/speech-messages';
 
 // A press shorter than this does not record; the screen shows "Hold to talk".
 export const QUICK_TAP_MS = 300;

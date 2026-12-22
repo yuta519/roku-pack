@@ -1,4 +1,4 @@
-import { ApiError, AuthError, createApiClient, NotMemberError } from '../src/api-client';
+import { ApiError, AuthError, createApiClient, NotMemberError } from '@/infra/api-client';
 
 function fakeFetch(reply: (body: any) => { status?: number; json?: unknown; text?: string } | Error) {
   const calls: { url: string; init: any; body: any }[] = [];

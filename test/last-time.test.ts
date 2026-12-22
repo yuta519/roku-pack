@@ -1,5 +1,5 @@
-import type { CardSet, WorkoutCard } from '../src/api-client';
-import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered } from '../src/last-time';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
+import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered } from '@/domain/last-time';
 
 const s = (exercise_id: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,

@@ -1,9 +1,9 @@
-import type { CardSet, WorkoutCard } from './api-client';
-import { exerciseDisplayName } from './exercises';
-import type { SpeechLanguage } from './speech';
-import { formatShortDate } from './last-time';
-import type { OutboxItem } from './outbox';
-import { localDate } from './time';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
+import { exerciseDisplayName } from '@/domain/exercises';
+import type { SpeechLanguage } from '@/infra/speech';
+import { formatShortDate } from '@/domain/last-time';
+import type { OutboxItem } from '@/infra/outbox';
+import { localDate } from '@/domain/time';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n: number) => String(n).padStart(2, '0');

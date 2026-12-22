@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Text, useColorScheme, View } from 'react-native';
 
-import { loadGoogleIdentity, onSignedIn, renderGoogleButton, signInErrorMessage } from '../auth';
-import { useStyles } from '../styles';
+import { loadGoogleIdentity, onSignedIn, renderGoogleButton, signInErrorMessage } from '@/infra/auth';
+import { useStyles } from '@/ui/styles';
 
 // Google's own "Sign in with Google" button (an ID token needs Google's button or prompt).
 export function GoogleSignInButton({ onSignedIn: signedIn }: { onSignedIn(): void }) {

@@ -1,4 +1,4 @@
-import { canFinish, finishPlan, LISTENING_MESSAGE } from '../src/log/finish-drafts';
+import { canFinish, finishPlan, LISTENING_MESSAGE } from '@/features/log/finish-drafts';
 
 test('with nothing unsaved, Finish finishes at once', () => {
   expect(finishPlan({ voice: false, form: false })).toEqual({ ask: false, add: [], finish: true });

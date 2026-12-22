@@ -1,4 +1,4 @@
-import { attachHoldPress } from '../src/log/hold-press';
+import { attachHoldPress } from '@/features/log/hold-press';
 
 // A fake event target that records listeners.
 function fakeTarget<T extends object>(extra: T) {

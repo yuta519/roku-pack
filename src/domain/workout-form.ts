@@ -1,9 +1,9 @@
-import type { Exercise } from './api-client';
-import { exerciseDisplayName } from './exercises';
-import type { SpeechLanguage } from './speech';
-import type { Category } from './categories';
-import type { NewSet } from './current-workout';
-import { WORKOUT_LIMITS } from './limits';
+import type { Exercise } from '@/infra/api-client';
+import { exerciseDisplayName } from '@/domain/exercises';
+import type { SpeechLanguage } from '@/infra/speech';
+import type { Category } from '@/domain/categories';
+import type { NewSet } from '@/domain/current-workout';
+import { WORKOUT_LIMITS } from '@/domain/limits';
 
 // What the boxes hold, as typed.
 export type FormSet = { reps: string; kg: string };
