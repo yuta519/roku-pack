@@ -306,7 +306,11 @@ export default function LogScreen() {
         account
         right={showLanguage && <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />}
       />
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, workout === null && styles.scrollContentIdle]}
+        keyboardShouldPersistTaps="handled"
+      >
         {workout === null && (
           <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
             <Text style={styles.startButtonText}>Start workout</Text>
