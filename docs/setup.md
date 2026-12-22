@@ -9,14 +9,14 @@ With [Nix](https://nixos.org/download/) (flakes on) and [direnv](https://direnv.
 ```bash
 git clone <repo-url> roku-pack && cd roku-pack
 direnv allow      # loads the shell from flake.nix (.envrc: use flake); or run `nix develop`
-npm ci
-npm test
+cd frontend && npm ci && npm test
 npm run web:demo  # the app with a fake backend, no Google setup needed
 ```
 
 - The shell is defined for Apple silicon Macs and 64-bit Linux (x86_64, aarch64). nixpkgs-unstable no longer supports Intel Macs; use nvm there.
 - Without Nix, nvm still works: `nvm use` reads `.nvmrc` (24). Expo needs Node 22.13 or later.
-- `.env` is not in the repo: copy `.env.example` and fill in the OAuth client ID and the web app URL (see "Backend setup" and "App configuration"). Demo mode needs neither.
+- `frontend/.env` is not in the repo: copy `frontend/.env.example` to `frontend/.env` and fill in the OAuth client ID and the web app URL (see "Backend setup" and "App configuration"). Demo mode needs neither.
+- For backend tests and `clasp`, install dependencies in `backend/`: `cd backend && npm ci && npm test`.
 - The dev server serves the app at the root; the `/roku-pack` base path is used only by the web export.
 
 ## Demo mode
@@ -71,7 +71,7 @@ On iPhone, Google may ask to sign in again about once an hour (the sign-in lasts
 
 The app reads two public values at build time:
 
-| Value | Local (`.env`) | Deploy (GitHub repository variable) |
+| Value | Local (`frontend/.env`) | Deploy (GitHub repository variable) |
 |---|---|---|
 | OAuth client ID | `EXPO_PUBLIC_GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_ID` |
 | Web app URL | `EXPO_PUBLIC_ROKU_API_URL` | `ROKU_API_URL` |
@@ -80,15 +80,16 @@ Neither is a secret; the script's checks are what keep data private.
 
 ## Deploy
 
-The repository must be named `roku-pack`: the Pages URL and the app's base path (`experiments.baseUrl` in `app.json`, and `public/manifest.json`) both use `/roku-pack`.
+The repository must be named `roku-pack`: the Pages URL and the app's base path (`experiments.baseUrl` in `frontend/app.json`, and `frontend/public/manifest.json`) both use `/roku-pack`.
 
-`.github/workflows/deploy.yml` tests, builds the web export with the service worker (`npm run export:web`), and deploys `dist/` to GitHub Pages at `https://<github-user>.github.io/roku-pack/` on every push to `main`.
+`.github/workflows/deploy.yml` tests, builds the web export with the service worker (`npm run export:web` in `frontend/`), and deploys `frontend/dist/` to GitHub Pages at `https://<github-user>.github.io/roku-pack/` on every push to `main`.
 
 One-time setup: **Settings > Pages > Source: GitHub Actions**, and set the `GOOGLE_CLIENT_ID` and `ROKU_API_URL` repository variables (**Settings > Secrets and variables > Actions > Variables**).
 
-To try the same output locally, export it and serve `dist/` under `/roku-pack/`:
+To try the same output locally, export it and serve `frontend/dist/` under `/roku-pack/`:
 
 ```bash
+cd frontend
 npm run export:web
 site=$(mktemp -d) && cp -R dist "$site/roku-pack"
 python3 -m http.server 8080 --bind 127.0.0.1 --directory "$site"   # open http://localhost:8080/roku-pack/
