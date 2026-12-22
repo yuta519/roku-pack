@@ -1,5 +1,5 @@
-import { createMicHold, QUICK_TAP_MS, whatLettingGoMeans } from '../src/log/mic-hold';
-import type { SpeechError } from '../src/speech';
+import { createMicHold, QUICK_TAP_MS, whatLettingGoMeans } from '@/features/log/mic-hold';
+import type { SpeechError } from '@/infra/speech';
 
 test('a press shorter than about 300 ms is a quick tap; longer is a release', () => {
   expect(QUICK_TAP_MS).toBe(300);

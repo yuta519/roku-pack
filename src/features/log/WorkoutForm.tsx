@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import type { Exercise } from '../api-client';
-import { categoryName } from '../categories';
-import type { NewSet } from '../current-workout';
-import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, type LastTime } from '../last-time';
-import { useStyles } from '../styles';
-import { useTheme } from '../theme';
+import type { Exercise } from '@/infra/api-client';
+import { categoryName } from '@/domain/categories';
+import type { NewSet } from '@/domain/current-workout';
+import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, type LastTime } from '@/domain/last-time';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 import {
   addSet,
   applyLastTime,
@@ -19,13 +19,13 @@ import {
   type FormExercise,
   type FormSet,
   type Undo,
-} from '../workout-form';
-import { exerciseDisplayName } from '../exercises';
-import type { SpeechLanguage } from '../speech';
-import { ExercisePicker, type AddExercise } from './ExercisePicker';
-import { createDraftSnapshot } from './draft-snapshot';
-import { parseFormDraft, serializeFormDraft, useDraftAutosave } from './draft-storage';
-import type { DraftHandle } from './save-note';
+} from '@/domain/workout-form';
+import { exerciseDisplayName } from '@/domain/exercises';
+import type { SpeechLanguage } from '@/infra/speech';
+import { ExercisePicker, type AddExercise } from '@/features/log/ExercisePicker';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import type { DraftHandle } from '@/features/log/save-note';
 
 // The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
 // exercise id; aliases maps ids made on the phone to canonical ones.

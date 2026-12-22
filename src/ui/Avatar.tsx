@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Image, Text, View } from 'react-native';
 
-import { avatarColorIndex, avatarInitial } from '../cards';
-import { useStyles } from '../styles';
-import { useTheme } from '../theme';
+import { avatarColorIndex, avatarInitial } from '@/domain/cards';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 
 // A Google profile picture, or the name's initial on a colour of its own.
 export function Avatar({ name, picture, size = 40 }: { name: string; picture?: string; size?: number }) {

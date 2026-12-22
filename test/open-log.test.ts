@@ -1,5 +1,5 @@
-import { syncThenReadSheet } from '../src/log/open-log';
-import type { SyncResult } from '../src/services';
+import { syncThenReadSheet } from '@/features/log/open-log';
+import type { SyncResult } from '@/infra/services';
 
 test.each<[SyncResult, number]>([
   ['done', 0],

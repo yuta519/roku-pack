@@ -2,17 +2,17 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
-import type { WorkoutCard as Card } from '../../api-client';
-import { getSession, getSignedInUser } from '../../auth';
-import { loadLogPreferences } from '../../log-preferences';
-import { AccountChangedError, services, type SyncResult } from '../../services';
-import type { SpeechLanguage } from '../../speech';
-import { useStyles } from '../../styles';
-import { ScreenHeader } from '../../ui/ScreenHeader';
-import { SyncProblem } from '../../ui/SyncProblem';
-import { useSessionChange } from '../../ui/use-session';
-import { MonthCalendar } from '../../ui/MonthCalendar';
-import { WorkoutCard } from '../../ui/WorkoutCard';
+import type { WorkoutCard as Card } from '@/infra/api-client';
+import { getSession, getSignedInUser } from '@/infra/auth';
+import { loadLogPreferences } from '@/infra/log-preferences';
+import { AccountChangedError, services, type SyncResult } from '@/infra/services';
+import type { SpeechLanguage } from '@/infra/speech';
+import { useStyles } from '@/ui/styles';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { SyncProblem } from '@/ui/SyncProblem';
+import { useSessionChange } from '@/ui/use-session';
+import { MonthCalendar } from '@/features/history/MonthCalendar';
+import { WorkoutCard } from '@/ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
 

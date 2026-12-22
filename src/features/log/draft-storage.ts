@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef } from 'react';
 
-import { CATEGORIES, type Category } from '../categories';
-import { WORKOUT_LIMITS } from '../limits';
-import { emptyExercise, type FormExercise } from '../workout-form';
-import { newLine, type VoiceLine } from './voice-lines';
+import { CATEGORIES, type Category } from '@/domain/categories';
+import { WORKOUT_LIMITS } from '@/domain/limits';
+import { emptyExercise, type FormExercise } from '@/domain/workout-form';
+import { newLine, type VoiceLine } from '@/features/log/voice-lines';
 
 // Unsaved editor drafts, kept on the phone so closing the app mid-workout does not lose them.
 // Scoped to one account and one open Workout: another account, or a later Workout, never sees them.

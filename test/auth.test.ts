@@ -53,12 +53,12 @@ function setUpBrowser() {
   return storage;
 }
 
-function loadAuth(env: { clientId?: string } = {}): typeof import('../src/auth') {
+function loadAuth(env: { clientId?: string } = {}): typeof import('@/infra/auth') {
   if (env.clientId) process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = env.clientId;
   else delete process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
-  let auth!: typeof import('../src/auth');
+  let auth!: typeof import('@/infra/auth');
   jest.isolateModules(() => {
-    auth = require('../src/auth');
+    auth = require('@/infra/auth');
   });
   return auth;
 }

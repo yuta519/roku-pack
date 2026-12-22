@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 
-import { useStyles } from '../styles';
+import { useStyles } from '@/ui/styles';
 
 // A switch such as "Voice | Form". The pill variant is the small one in the title row.
 export function Segmented<T extends string>(props: {

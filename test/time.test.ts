@@ -1,4 +1,4 @@
-import { localDate, localTimestamp } from '../src/time';
+import { localDate, localTimestamp } from '@/domain/time';
 
 test('the local date, and the local time with offset', () => {
   // The test script sets TZ=America/Toronto (UTC-5 in December).

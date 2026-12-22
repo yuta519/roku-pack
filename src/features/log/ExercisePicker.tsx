@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import type { Exercise } from '../api-client';
-import { CATEGORIES, categoryName, type Category } from '../categories';
-import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn } from '../exercises';
-import type { SpeechLanguage } from '../speech';
-import { WORKOUT_LIMITS } from '../limits';
-import { useStyles } from '../styles';
-import { useTheme } from '../theme';
+import type { Exercise } from '@/infra/api-client';
+import { CATEGORIES, categoryName, type Category } from '@/domain/categories';
+import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn } from '@/domain/exercises';
+import type { SpeechLanguage } from '@/infra/speech';
+import { WORKOUT_LIMITS } from '@/domain/limits';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 
 export type AddExercise = (category: Category, name: string, nameJa?: string) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
 

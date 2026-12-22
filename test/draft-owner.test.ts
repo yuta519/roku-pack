@@ -1,4 +1,4 @@
-import { createDraftOwner } from '../src/log/draft-owner';
+import { createDraftOwner } from '@/features/log/draft-owner';
 
 test('unsaved drafts belong to one account: a new account or a denial resets them', () => {
   const owner = createDraftOwner('user-a');

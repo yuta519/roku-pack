@@ -1,8 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 
-import type { Workout } from './api-client';
-import { WORKOUT_LIMITS } from './limits';
-import { localDate, localTimestamp } from './time';
+import type { Workout } from '@/infra/api-client';
+import { WORKOUT_LIMITS } from '@/domain/limits';
+import { localDate, localTimestamp } from '@/domain/time';
 
 // A set added from the form; the exercise's name and category are kept for showing it.
 export type NewSet = { exercise_id: string; exercise: string; exercise_ja?: string; category: string; reps: number; weight_kg: number };

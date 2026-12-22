@@ -2,9 +2,9 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { useEffect } from 'react';
 
-import { loadGoogleIdentity } from '../auth';
-import { onOnline } from '../connectivity';
-import { useTheme } from '../theme';
+import { loadGoogleIdentity } from '@/infra/auth';
+import { onOnline } from '@/infra/connectivity';
+import { useTheme } from '@/ui/theme';
 
 export default function RootLayout() {
   const theme = useTheme();

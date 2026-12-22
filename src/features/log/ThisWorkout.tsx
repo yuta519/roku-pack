@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { setLines } from '../cards';
-import type { SpeechLanguage } from '../speech';
-import type { OpenWorkout, WorkoutItem } from '../current-workout';
-import { useStyles } from '../styles';
+import { setLines } from '@/domain/cards';
+import type { SpeechLanguage } from '@/infra/speech';
+import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
+import { useStyles } from '@/ui/styles';
 
 // What one Save added, in one line per exercise.
 function itemText(item: WorkoutItem, language: SpeechLanguage): string {

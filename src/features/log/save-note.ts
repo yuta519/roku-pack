@@ -1,4 +1,4 @@
-import { WORKOUT_LIMITS } from '../limits';
+import { WORKOUT_LIMITS } from '@/domain/limits';
 
 // One entry per line: each becomes its own item in the Workout, never merged.
 export type NoteToSave = { rawTexts: string[] };

@@ -1,4 +1,4 @@
-import { joinLines, newLine, removeSubmittedLines } from '../src/log/voice-lines';
+import { joinLines, newLine, removeSubmittedLines } from '@/features/log/voice-lines';
 
 test('joins the non-empty lines, one per line of text', () => {
   expect(joinLines([newLine(' bench 60 '), newLine(''), newLine('squat 80')])).toBe('bench 60\nsquat 80');

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { darkTheme, lightTheme, themeFor } from '../src/theme';
+import { darkTheme, lightTheme, themeFor } from '@/ui/theme';
 
 test('light is warm maple and dark is dark gym', () => {
   expect(lightTheme).toMatchObject({ background: '#fbf7f2', accent: '#c62d25' });
@@ -19,14 +19,14 @@ test('both themes name the same colours', () => {
   expect(Object.keys(darkTheme).sort()).toEqual(Object.keys(lightTheme).sort());
 });
 
-// Colours live only in src/theme.ts.
+// Colours live only in src/ui/theme.ts.
 test('no screen, component or style file hard-codes a colour', () => {
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const file = path.join(dir, name);
       if (statSync(file).isDirectory()) walk(file);
-      else if (/\.tsx?$/.test(name) && !file.endsWith(path.join('src', 'theme.ts'))) files.push(file);
+      else if (/\.tsx?$/.test(name) && !file.endsWith(path.join('src', 'ui', 'theme.ts'))) files.push(file);
     }
   };
   walk(path.join(__dirname, '..', 'src'));

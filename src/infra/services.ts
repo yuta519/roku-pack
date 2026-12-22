@@ -12,11 +12,11 @@ import {
   type History,
   type Workout,
   type WorkoutCard,
-} from './api-client';
-import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from './auth';
-import { cardFromQueued } from './cards';
-import type { Category } from './categories';
-import { isOnline } from './connectivity';
+} from '@/infra/api-client';
+import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
+import { cardFromQueued } from '@/domain/cards';
+import type { Category } from '@/domain/categories';
+import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
   addVoiceNote,
@@ -27,10 +27,10 @@ import {
   type Added,
   type NewSet,
   type OpenWorkout,
-} from './current-workout';
-import { findSameName, mergeCatalog, normaliseName } from './exercises';
-import { WORKOUT_LIMITS } from './limits';
-import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from './outbox';
+} from '@/domain/current-workout';
+import { findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
+import { WORKOUT_LIMITS } from '@/domain/limits';
+import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
 export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';

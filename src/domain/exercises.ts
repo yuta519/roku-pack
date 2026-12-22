@@ -1,6 +1,6 @@
-import type { Category } from './categories';
-import type { Exercise } from './api-client';
-import type { SpeechLanguage } from './speech';
+import type { Category } from '@/domain/categories';
+import type { Exercise } from '@/infra/api-client';
+import type { SpeechLanguage } from '@/infra/speech';
 
 // As the backend stores names: trimmed, inner spaces collapsed.
 export const normaliseName = (name: string) => name.trim().replace(/\s+/g, ' ');

@@ -9,9 +9,9 @@ import {
   serializeFormDraft,
   serializeTextDraft,
   serializeVoiceDraft,
-} from '../src/log/draft-storage';
-import { newLine } from '../src/log/voice-lines';
-import { emptyExercise } from '../src/workout-form';
+} from '@/features/log/draft-storage';
+import { newLine } from '@/features/log/voice-lines';
+import { emptyExercise } from '@/domain/workout-form';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),

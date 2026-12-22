@@ -1,8 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 
-import { monthCells, monthTitle, shiftMonth } from '../calendar';
-import { useStyles } from '../styles';
-import { localDate } from '../time';
+import { monthCells, monthTitle, shiftMonth } from '@/domain/calendar';
+import { useStyles } from '@/ui/styles';
+import { localDate } from '@/domain/time';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 

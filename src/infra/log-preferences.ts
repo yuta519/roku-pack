@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { phoneSpeechLanguage, type SpeechLanguage } from './speech';
+import { phoneSpeechLanguage, type SpeechLanguage } from '@/infra/speech';
 
 export type LogMode = 'voice' | 'form';
 

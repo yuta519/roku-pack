@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { loadLogPreferences, saveLogMode, saveSpeechLanguage } from '../src/log-preferences';
-import { phoneSpeechLanguage } from '../src/speech';
+import { loadLogPreferences, saveLogMode, saveSpeechLanguage } from '@/infra/log-preferences';
+import { phoneSpeechLanguage } from '@/infra/speech';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('../src/speech', () => ({ phoneSpeechLanguage: jest.fn() }));
+jest.mock('@/infra/speech', () => ({ phoneSpeechLanguage: jest.fn() }));
 
 beforeEach(async () => {
   await AsyncStorage.clear();

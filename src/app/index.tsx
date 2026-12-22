@@ -2,12 +2,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { getIdToken, getSession, getSignedInUser } from '../auth';
-import { services } from '../services';
-import { useStyles } from '../styles';
-import { GoogleSignInButton } from '../ui/GoogleSignInButton';
-import { ScreenHeader } from '../ui/ScreenHeader';
-import { NotMember } from '../ui/SyncProblem';
+import { getIdToken, getSession, getSignedInUser } from '@/infra/auth';
+import { services } from '@/infra/services';
+import { useStyles } from '@/ui/styles';
+import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { NotMember } from '@/ui/SyncProblem';
 
 export default function SignInScreen() {
   const styles = useStyles();

@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'node:crypto';
 
-import { createApiClient } from '../src/api-client';
-import { isOnline } from '../src/connectivity';
-import type { OutboxItem } from '../src/outbox';
-import { AccountChangedError, createServices } from '../src/services';
+import { createApiClient } from '@/infra/api-client';
+import { isOnline } from '@/infra/connectivity';
+import type { OutboxItem } from '@/infra/outbox';
+import { AccountChangedError, createServices } from '@/infra/services';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex, type FakeCell } from './helpers/fake-backend';
 
 const backendCode: { handleRequest(body: unknown, deps: unknown): Record<string, unknown>; TABS: Record<string, string[]> } = require('../backend/Code.js');
@@ -21,7 +21,7 @@ const session = {
   renew: null as null | (() => Promise<string>),
   invalidations: 0,
 };
-jest.mock('../src/auth', () => ({
+jest.mock('@/infra/auth', () => ({
   getSession: () => session.current && { ...session.current },
   getIdToken: () => session.current?.token ?? null,
   getSignedInUser: () => session.current,
@@ -39,7 +39,7 @@ jest.mock('../src/auth', () => ({
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('../src/connectivity', () => ({ isOnline: jest.fn() }));
+jest.mock('@/infra/connectivity', () => ({ isOnline: jest.fn() }));
 
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const NOW = Date.parse('2026-12-15T20:00:00Z');

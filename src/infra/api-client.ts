@@ -1,4 +1,4 @@
-import type { Category } from './categories';
+import type { Category } from '@/domain/categories';
 
 // Calls to the Roku Pack Apps Script web app (backend/Code.js).
 

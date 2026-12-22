@@ -1,4 +1,4 @@
-import type { SpeechError } from '../speech';
+import type { SpeechError } from '@/infra/speech';
 
 const MESSAGES: Record<SpeechError, string> = {
   denied: 'Microphone access is blocked. Allow it in the browser settings, or type a line.',

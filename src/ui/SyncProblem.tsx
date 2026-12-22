@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { Pressable, Text } from 'react-native';
 
-import { forgetSignedInUser } from '../auth';
-import { NOT_MEMBER_MESSAGE } from '../messages';
-import type { SyncResult } from '../services';
-import { useStyles } from '../styles';
-import { GoogleSignInButton } from './GoogleSignInButton';
+import { forgetSignedInUser } from '@/infra/auth';
+import { NOT_MEMBER_MESSAGE } from '@/domain/messages';
+import type { SyncResult } from '@/infra/services';
+import { useStyles } from '@/ui/styles';
+import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
 
 // What a sync or a read that did not work needs from the user, shared by the tabs.
 export function SyncProblem({ result, onSignedIn }: { result: SyncResult; onSignedIn(): void }) {

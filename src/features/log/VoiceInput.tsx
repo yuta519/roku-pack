@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState, type ComponentRef, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '../speech';
-import { useStyles } from '../styles';
-import { useTheme } from '../theme';
-import { attachHoldPress } from './hold-press';
-import { createMicHold } from './mic-hold';
-import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
-import { createDraftSnapshot } from './draft-snapshot';
-import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from './draft-storage';
-import { TextNoteInput } from './TextNoteInput';
-import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from './voice-lines';
+import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '@/infra/speech';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
+import { attachHoldPress } from '@/features/log/hold-press';
+import { createMicHold } from '@/features/log/mic-hold';
+import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from '@/features/log/save-note';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import { TextNoteInput } from '@/features/log/TextNoteInput';
+import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
 
 export function VoiceInput(props: {
   language: SpeechLanguage;

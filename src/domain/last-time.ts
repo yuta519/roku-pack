@@ -1,4 +1,4 @@
-import type { WorkoutCard } from './api-client';
+import type { WorkoutCard } from '@/infra/api-client';
 
 export type PastSet = { set: number; reps: number; weight_kg: number };
 export type LastTime = { date: string; sets: PastSet[] };

@@ -11,8 +11,8 @@ import {
   undoLastTime,
   withLastSets,
   type FormExercise,
-} from '../src/workout-form';
-import type { Exercise } from '../src/api-client';
+} from '@/domain/workout-form';
+import type { Exercise } from '@/infra/api-client';
 
 let nextTestId = 1000;
 const BENCH: Exercise = { id: 'bench-id', category: 'chest', name: 'Bench press' };

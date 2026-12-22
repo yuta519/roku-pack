@@ -1,10 +1,10 @@
 import { Text, View } from 'react-native';
 
-import type { WorkoutCard as Card } from '../api-client';
-import type { SpeechLanguage } from '../speech';
-import { cardStats, formatCardTime, setLines, workoutDuration } from '../cards';
-import { useStyles, type Styles } from '../styles';
-import { Avatar } from './Avatar';
+import type { WorkoutCard as Card } from '@/infra/api-client';
+import type { SpeechLanguage } from '@/infra/speech';
+import { cardStats, formatCardTime, setLines, workoutDuration } from '@/domain/cards';
+import { useStyles, type Styles } from '@/ui/styles';
+import { Avatar } from '@/ui/Avatar';
 
 // One Workout, in History and Activity. Everything from other members is shown as plain text.
 // avatarName: the name the initial comes from, when it differs from the shown name ("You").

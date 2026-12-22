@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 
-import { useStyles } from '../styles';
-import { useTheme } from '../theme';
-import { createDraftSnapshot } from './draft-snapshot';
-import { parseTextDraft, serializeTextDraft, useDraftAutosave } from './draft-storage';
-import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from './save-note';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseTextDraft, serializeTextDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from '@/features/log/save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
 export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null>; onDraftChange?(hasDraft: boolean): void; draftKey?: string }) {
