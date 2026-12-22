@@ -2,13 +2,9 @@
 // The app sends the ID token with every request; the Apps Script backend verifies it with Google.
 // The native app will swap this file for native Google Sign-In.
 
-import { DEMO_OTHER_USER, DEMO_USER, makeDemoIdToken } from './demo/demo-identity';
-import { DEMO_MODE } from './demo/demo-mode';
-import { takeDemoSignInRefusal } from './demo/demo-sign-in';
-
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
-const TOKEN_KEY = DEMO_MODE ? 'demo.roku-pack.idToken' : 'roku-pack.idToken';
-const USER_KEY = DEMO_MODE ? 'demo.roku-pack.user' : 'roku-pack.user';
+const TOKEN_KEY = 'roku-pack.idToken';
+const USER_KEY = 'roku-pack.user';
 // Treat a token as expired a minute early so a request does not start with one about to lapse.
 const EXPIRY_MARGIN_MS = 60_000;
 // Give up on a quiet renewal Google never answers, so "Sign in again" shows soon.
@@ -101,7 +97,6 @@ function acceptCredential(idToken: string | undefined) {
 
 // Safe to call again (e.g. when back online); a failed load is retried.
 export function loadGoogleIdentity(): Promise<void> {
-  if (DEMO_MODE) return Promise.resolve();
   if (!CLIENT_ID) return Promise.reject(notSetUp());
   loading ??= new Promise<void>((resolve, reject) => {
     const script = document.createElement('script') as HTMLScriptElement;
@@ -130,7 +125,7 @@ export function loadGoogleIdentity(): Promise<void> {
 
 // Draws Google's own "Sign in with Google" button into a DOM element.
 export function renderGoogleButton(element: unknown, scheme: 'light' | 'dark') {
-  if (DEMO_MODE || !googleReady) return;
+  if (!googleReady) return;
   globalThis.google!.accounts.id.renderButton(element, {
     type: 'standard',
     theme: scheme === 'dark' ? 'filled_black' : 'outline',
@@ -210,11 +205,6 @@ export function forgetSignedInUser() {
 // Asks Google for a new token without a tap, if it allows (auto-select). Rejects otherwise, so the
 // screen can show "Sign in again".
 export async function renewSignIn(): Promise<string> {
-  if (DEMO_MODE) {
-    if (takeDemoSignInRefusal()) return Promise.reject(new Error('Demo: sign-in refused'));
-    demoSignIn();
-    return Promise.resolve(token!.idToken);
-  }
   if (!CLIENT_ID) return Promise.reject(notSetUp());
   if (!googleReady) await loadGoogleIdentity();
   if (renewal) return renewal.promise;
@@ -241,13 +231,6 @@ export async function renewSignIn(): Promise<string> {
     });
   });
   return promise;
-}
-
-// Demo mode only: a fake member, no Google window. Renewal keeps the same fake account.
-export function demoSignIn(demoUser?: typeof DEMO_USER) {
-  if (!DEMO_MODE) return;
-  const same = demoUser ?? (user?.sub === DEMO_OTHER_USER.sub ? DEMO_OTHER_USER : DEMO_USER);
-  acceptCredential(makeDemoIdToken(Date.now(), same));
 }
 
 // Message for a failed sign-in.

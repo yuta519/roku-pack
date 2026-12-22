@@ -62,7 +62,6 @@ describe.each([
     expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(t.accent, t.accentSoft)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(t.text, t.segmentBackground)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(t.demoText, t.demoBackground)).toBeGreaterThanOrEqual(4.5);
   });
 
   test("last time's numbers reach 3:1, and placeholders are lighter so they do not look the same", () => {

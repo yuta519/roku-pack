@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { CATEGORIES } from '../src/categories';
-import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from '../src/demo/fake-backend';
+import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from './helpers/fake-backend';
 
 // The Apps Script code, run under Node.
 const backend = require('../backend/Code.js');

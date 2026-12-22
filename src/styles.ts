@@ -150,11 +150,7 @@ function makeStyles(t: Theme) {
     menuEmail: { fontSize: 13, color: t.muted, marginBottom: 4 },
     menuButton: { minHeight: 44, justifyContent: 'center' },
     menuButtonText: { fontSize: 16, fontWeight: '600', color: t.accent },
-    demoLabel: { fontSize: 13, fontWeight: '700', color: t.demoText },
-    demoPanel: { borderWidth: 1, borderColor: t.demoBorder, borderRadius: 8, padding: 10, gap: 8, backgroundColor: t.demoBackground },
-    demoButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    demoButton: { borderWidth: 1, borderColor: t.demoText, borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
-    demoButtonText: { color: t.demoText },
+    actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   });
 }
 
