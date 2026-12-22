@@ -47,6 +47,7 @@ test('each action sends what it needs and reads its answer', async () => {
     exercises: { ok: true, exercises: [ROW] },
     addExercise: { ok: true, exercise: { ...ROW, id: 'canonical' } },
     saveWorkout: { ok: true, saved: true },
+    convertVoiceNotes: { ok: true, converted: 2 },
     history: { ok: true, workouts: [] },
     feed: { ok: true, items: [], nextCursor: null },
   };
@@ -56,6 +57,7 @@ test('each action sends what it needs and reads its answer', async () => {
   expect(await api.exercises()).toEqual([ROW]);
   expect(await api.addExercise(ROW)).toEqual({ ...ROW, id: 'canonical' });
   await api.saveWorkout(WORKOUT);
+  expect(await api.convertVoiceNotes('w1')).toEqual({ converted: 2 });
   expect(await api.history()).toEqual({ workouts: [] });
   expect(await api.feed('123|w1')).toEqual({ items: [], nextCursor: null });
 
@@ -63,6 +65,7 @@ test('each action sends what it needs and reads its answer', async () => {
     { action: 'exercises', idToken: 'id-token' },
     { action: 'addExercise', idToken: 'id-token', exercise: ROW },
     { action: 'saveWorkout', idToken: 'id-token', workout: WORKOUT },
+    { action: 'convertVoiceNotes', idToken: 'id-token', workoutId: 'w1' },
     { action: 'history', idToken: 'id-token' },
     { action: 'feed', idToken: 'id-token', cursor: '123|w1' },
   ]);

@@ -461,6 +461,21 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       if (options.recheck && (await this.isMarkedNotMember())) await recheckMembership();
       return this.loadFeed();
     },
+
+    async convertWorkoutVoiceNotes(workoutId: string): Promise<{ result: SyncResult; converted: number }> {
+      const ctx = await captureFresh();
+      if (!ctx) return { result: 'needsSignIn', converted: 0 };
+      if (!isOnline()) return { result: 'offline', converted: 0 };
+      if (!ctx.token) return { result: 'needsSignIn', converted: 0 };
+      try {
+        const res = await api.convertVoiceNotes(workoutId, ctx.token);
+        ctx.check();
+        return { result: 'done', converted: res.converted };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, converted: 0 };
+      }
+    },
   };
 }
 

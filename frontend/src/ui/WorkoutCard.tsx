@@ -1,4 +1,4 @@
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
@@ -8,8 +8,17 @@ import { Avatar } from '@/ui/Avatar';
 
 // One Workout, in History and Activity. Everything from other members is shown as plain text.
 // avatarName: the name the initial comes from, when it differs from the shown name ("You").
-export function WorkoutCard(props: { card: Card; name: string; avatarName?: string; picture?: string; waiting?: boolean; language?: SpeechLanguage }) {
-  const { card, name, avatarName, picture, waiting, language } = props;
+export function WorkoutCard(props: {
+  card: Card;
+  name: string;
+  avatarName?: string;
+  picture?: string;
+  waiting?: boolean;
+  language?: SpeechLanguage;
+  converting?: boolean;
+  onConvertVoiceNotes?: () => void;
+}) {
+  const { card, name, avatarName, picture, waiting, language, converting, onConvertVoiceNotes } = props;
   const styles = useStyles();
   const stats = cardStats(card.sets);
   const duration = workoutDuration(card.started_at, card.finished_at);
@@ -43,6 +52,17 @@ export function WorkoutCard(props: { card: Card; name: string; avatarName?: stri
           <Text style={styles.voiceText}>🎙 {note.text}</Text>
         </View>
       ))}
+      {onConvertVoiceNotes && !waiting && card.voice_notes.length > 0 && card.sets.length === 0 && (
+        <Pressable
+          style={[styles.softButton, converting && styles.buttonDisabled]}
+          onPress={onConvertVoiceNotes}
+          disabled={converting}
+          accessibilityRole="button"
+          accessibilityLabel="Convert to sets"
+        >
+          <Text style={styles.softButtonText}>{converting ? 'Converting…' : 'Convert to sets'}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

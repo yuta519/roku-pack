@@ -115,7 +115,7 @@ describe('who may call (fail closed)', () => {
     ['a token with odd characters', 'abc def<script>'],
   ])('%s is refused as unauthenticated', (_, idToken) => {
     const t = setup();
-    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed', 'nope']) {
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'history', 'feed', 'nope']) {
       expect(t.call({ action, idToken, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
         ok: false,
         error: 'unauthenticated',
@@ -127,7 +127,7 @@ describe('who may call (fail closed)', () => {
 
   test('a signed-in Google account that is not in members is refused, for every action', () => {
     const t = setup();
-    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed']) {
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'history', 'feed']) {
       expect(t.call({ action, idToken: TOKENS.outsider, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
         ok: false,
         error: 'not_member',
@@ -931,5 +931,117 @@ describe('Gemini voice-to-sets parsing', () => {
     expect(res).toEqual({ ok: true, saved: true });
     expect(t.db.tabs.sets).toHaveLength(1);
     expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+});
+
+describe('convertVoiceNotes', () => {
+  const geminiOk = (items: unknown[]) => ({
+    status: 200,
+    body: JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify(items) }] } }],
+    }),
+  });
+
+  test('rejects invalid workoutId and workouts not owned by the caller', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: 'not-a-uuid' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.w1 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.b, workoutId: ID.a1 })).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  test('converts past voice notes to sets outside the lock, creates missing exercises, and flushes', () => {
+    const t = setup();
+    t.call({
+      action: 'saveWorkout',
+      idToken: TOKENS.a,
+      workout: workout(ID.a1, {
+        sets: [],
+        voice_notes: [{ text: 'Bench press 60kg 10 reps, Pull-up 12 reps', created_at: '2026-12-15T13:30:00-05:00' }],
+      }),
+    });
+
+    let geminiCalls = 0;
+    let lockHeldDuringGemini = false;
+    const res = t.call(
+      { action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 },
+      {
+        geminiApiKey: 'test-gemini-key',
+        fetchGemini: () => {
+          geminiCalls += 1;
+          lockHeldDuringGemini = t.lock.held;
+          return geminiOk([
+            { exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 60 },
+            { exercise_id: null, exercise_name: 'Pull-up', category: 'back', reps: 12, weight_kg: 0 },
+          ]);
+        },
+      },
+    );
+
+    expect(res).toEqual({ ok: true, converted: 2 });
+    expect(geminiCalls).toBe(1);
+    expect(lockHeldDuringGemini).toBe(false);
+    expect(t.db.tabs.sets).toHaveLength(3);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up' && r[1] === 'back')).toBe(true);
+
+    const hist = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(hist.workouts[0].sets).toHaveLength(2);
+    expect(hist.workouts[0].sets.map((s: any) => s.exercise)).toEqual(['Bench press', 'Pull-up']);
+  });
+
+  test('is idempotent when workout already has sets or has no voice notes', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { voice_notes: [] }) });
+
+    let geminiCalls = 0;
+    const deps = {
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => {
+        geminiCalls += 1;
+        return geminiOk([{ exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 60 }]);
+      },
+    };
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 }, deps)).toEqual({ ok: true, converted: 0 });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a2 }, deps)).toEqual({ ok: true, converted: 0 });
+    expect(geminiCalls).toBe(0);
+    expect(t.db.tabs.sets).toHaveLength(7);
+  });
+
+  test('returns 0 and writes nothing when Gemini key is missing or Gemini fails', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 })).toEqual({ ok: true, converted: 0 });
+    expect(
+      t.call(
+        { action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 },
+        { geminiApiKey: 'test-gemini-key', fetchGemini: () => ({ status: 500, body: 'error' }) },
+      ),
+    ).toEqual({ ok: true, converted: 0 });
+    expect(t.db.tabs.sets).toHaveLength(1);
+  });
+
+  test('backfillVoiceNotes converts all past workouts with voice notes and 0 sets', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { voice_notes: [] }) });
+
+    let geminiCalls = 0;
+    const summary = backend.backfillVoiceNotes({
+      ...t.deps,
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => {
+        geminiCalls += 1;
+        return geminiOk([{ exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 8, weight_kg: 70 }]);
+      },
+    });
+
+    expect(summary).toEqual({ workouts: 1, converted: 1 });
+    expect(geminiCalls).toBe(1);
+    expect(t.db.tabs.sets).toHaveLength(8);
   });
 });
