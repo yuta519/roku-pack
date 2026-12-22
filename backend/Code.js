@@ -825,10 +825,11 @@ function realDeps() {
       return { status: response.getResponseCode(), body: response.getContentText() };
     },
     fetchGemini: function (prompt, apiKey) {
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
       var response = UrlFetchApp.fetch(url, {
         method: 'post',
         contentType: 'application/json',
+        headers: { 'x-goog-api-key': apiKey },
         muteHttpExceptions: true,
         payload: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
