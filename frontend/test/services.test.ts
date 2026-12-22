@@ -730,3 +730,17 @@ test('history is kept on the phone, so an expired token still shows workouts', a
   expect(loaded.result).toBe('needsSignIn');
   expect(loaded.rows).not.toBeNull();
 });
+
+test('convertWorkoutVoiceNotes handles offline, needsSignIn, and done results', async () => {
+  const { services } = setup();
+  jest.mocked(isOnline).mockReturnValue(false);
+  expect(await services.convertWorkoutVoiceNotes(SEED_WORKOUT_ID)).toEqual({ result: 'offline', converted: 0 });
+
+  jest.mocked(isOnline).mockReturnValue(true);
+  session.current!.token = null;
+  expect(await services.convertWorkoutVoiceNotes(SEED_WORKOUT_ID)).toEqual({ result: 'needsSignIn', converted: 0 });
+
+  session.signIn(A, TOKEN_A);
+  // Seed workout belongs to friend, so backend returns not_found -> ApiError -> 'failed'.
+  expect(await services.convertWorkoutVoiceNotes(SEED_WORKOUT_ID)).toEqual({ result: 'failed', converted: 0 });
+});

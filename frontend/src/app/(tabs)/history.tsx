@@ -36,6 +36,7 @@ export default function HistoryScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
+  const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     loadLogPreferences().then((p) => setLanguage(p.language));
@@ -60,8 +61,34 @@ export default function HistoryScreen() {
   useSessionChange(() => {
     setRows([]);
     setResult('done');
+    setConvertingIds({});
     load();
   });
+
+  const convertVoiceNotes = useCallback(
+    async (workoutId: string) => {
+      const generation = getSession()?.generation;
+      setConvertingIds((prev) => ({ ...prev, [workoutId]: true }));
+      try {
+        const res = await services.convertWorkoutVoiceNotes(workoutId);
+        if (getSession()?.generation !== generation) return;
+        if (res.result === 'done') {
+          await load();
+        } else {
+          setResult(res.result);
+        }
+      } catch (error) {
+        if (!(error instanceof AccountChangedError)) throw error;
+      } finally {
+        setConvertingIds((prev) => {
+          const next = { ...prev };
+          delete next[workoutId];
+          return next;
+        });
+      }
+    },
+    [load],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -103,7 +130,22 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
         }
-        renderItem={({ item }) => <WorkoutCard card={item.card} name="You" avatarName={user?.name || user?.email} picture={user?.picture} waiting={item.waiting} language={language} />}
+        renderItem={({ item }) => (
+          <WorkoutCard
+            card={item.card}
+            name="You"
+            avatarName={user?.name || user?.email}
+            picture={user?.picture}
+            waiting={item.waiting}
+            language={language}
+            converting={!!convertingIds[item.card.id]}
+            onConvertVoiceNotes={
+              !item.waiting && item.card.voice_notes.length > 0 && item.card.sets.length === 0
+                ? () => convertVoiceNotes(item.card.id)
+                : undefined
+            }
+          />
+        )}
       />
     </View>
   );

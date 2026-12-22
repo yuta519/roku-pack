@@ -407,6 +407,18 @@ var ACTIONS = new Map([
     },
   ],
   [
+    'convertVoiceNotes',
+    function (body, caller, deps) {
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
+      var workoutId = body.workoutId;
+      var existing = deps.db.readRows('workouts').filter(function (row) {
+        return cellText(row[WORKOUT.id]) === workoutId;
+      })[0];
+      if (!existing || cellText(existing[WORKOUT.userId]) !== caller.me.userId) return fail('not_found');
+      return ok({ converted: convertWorkoutVoiceNotes(workoutId, caller.me.userId, deps) });
+    },
+  ],
+  [
     'history',
     function (body, caller, deps) {
       var own = deps.db.readRows('workouts').filter(function (row) {
@@ -723,6 +735,78 @@ function resolveParsedSets(parsed, catalog, userId, startPosition, deps) {
   return added;
 }
 
+function convertWorkoutVoiceNotes(workoutId, userId, deps) {
+  var existingSets = deps.db.readRows('sets').filter(function (row) {
+    return cellText(row[1]) === workoutId;
+  });
+  var voiceNotes = deps.db
+    .readRows('voice_notes')
+    .filter(function (row) {
+      return cellText(row[1]) === workoutId;
+    })
+    .map(function (row) {
+      return { text: cellText(row[2]), created_at: cellText(row[3]) };
+    });
+  if (existingSets.length > 0 || voiceNotes.length === 0) return 0;
+  if (!deps.geminiApiKey || !deps.fetchGemini) return 0;
+
+  var initialCatalog = readExercises(deps.db);
+  var aiParsed = parseVoiceNotesWithGemini(voiceNotes, initialCatalog, deps);
+  if (aiParsed.length === 0) return 0;
+
+  return deps.lock.withLock(function () {
+    var setsNow = deps.db.readRows('sets').filter(function (row) {
+      return cellText(row[1]) === workoutId;
+    });
+    if (setsNow.length > 0) return 0;
+
+    var catalog = readExercises(deps.db);
+    var added = resolveParsedSets(aiParsed, catalog, userId, 0, deps);
+    if (added.length > 0) {
+      deps.db.ensureTab('sets', TABS.sets);
+      appendWithRoom(
+        deps.db,
+        'sets',
+        added.map(function (s) {
+          return [asText(deps.newId()), asText(workoutId), asText(s.exercise_id), s.position, s.reps, s.weight_kg];
+        }),
+      );
+      deps.flush();
+    }
+    return added.length;
+  });
+}
+
+function backfillVoiceNotes(deps) {
+  var d = deps || realDeps();
+  if (!d.db || !d.geminiApiKey || !d.fetchGemini) return { workouts: 0, converted: 0 };
+  var workouts = d.db.readRows('workouts');
+  var setsByWorkout = new Set(
+    d.db.readRows('sets').map(function (row) {
+      return cellText(row[1]);
+    }),
+  );
+  var notesByWorkout = new Set(
+    d.db.readRows('voice_notes').map(function (row) {
+      return cellText(row[1]);
+    }),
+  );
+  var convertedWorkouts = 0;
+  var convertedSets = 0;
+  workouts.forEach(function (row) {
+    var workoutId = cellText(row[WORKOUT.id]);
+    var userId = cellText(row[WORKOUT.userId]);
+    if (!workoutId || !userId) return;
+    if (setsByWorkout.has(workoutId) || !notesByWorkout.has(workoutId)) return;
+    var count = convertWorkoutVoiceNotes(workoutId, userId, d);
+    if (count > 0) {
+      convertedWorkouts += 1;
+      convertedSets += count;
+    }
+  });
+  return { workouts: convertedWorkouts, converted: convertedSets };
+}
+
 // ---- Apps Script entry points (not run in tests) ----
 
 function parseBody(e) {
@@ -925,5 +1009,5 @@ function spreadsheetDb(spreadsheet) {
 
 // For the tests and demo mode (Node / the app bundle). Apps Script has no `module`.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { handleRequest: handleRequest, prepareDb: prepareDb, parseBody: parseBody, TABS: TABS, LIMITS: LIMITS, CATEGORIES: CATEGORIES };
+  module.exports = { handleRequest: handleRequest, prepareDb: prepareDb, parseBody: parseBody, backfillVoiceNotes: backfillVoiceNotes, TABS: TABS, LIMITS: LIMITS, CATEGORIES: CATEGORIES };
 }

@@ -35,6 +35,7 @@ export type ApiClient = {
   // The canonical exercise: the existing one with the same name in the category, or this one.
   addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
   saveWorkout(workout: Workout, idToken?: string): Promise<void>;
+  convertVoiceNotes(workoutId: string, idToken?: string): Promise<{ converted: number }>;
   history(idToken?: string): Promise<History>;
   feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
 };
@@ -98,6 +99,10 @@ export function createApiClient(options: {
     },
     async saveWorkout(workout, idToken) {
       await call('saveWorkout', { workout }, idToken);
+    },
+    async convertVoiceNotes(workoutId, idToken) {
+      const data = await call('convertVoiceNotes', { workoutId }, idToken);
+      return { converted: typeof data.converted === 'number' ? data.converted : 0 };
     },
     async history(idToken) {
       const data = await call('history', {}, idToken);
