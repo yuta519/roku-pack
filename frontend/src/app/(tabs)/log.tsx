@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
@@ -11,7 +12,12 @@ import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
-import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
+import {
+  DEFAULT_IDLE_MINUTES,
+  IDLE_TIMEOUT_OPTIONS,
+  evaluateIdleWorkout,
+} from '@/domain/idle-workout';
+import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
 import { canFinish, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
@@ -44,11 +50,14 @@ const failedText = (item: OutboxItem) =>
 
 export default function LogScreen() {
   const styles = useStyles();
-  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage } | null>(null);
+  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // The open Workout; undefined while it is being read.
   const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
+  const [lastEditMs, setLastEditMs] = useState<number | null>(null);
+  const [promptedAtMs, setPromptedAtMs] = useState<number | null>(null);
+  const autoFinishing = useRef(false);
   const [waiting, setWaiting] = useState<OutboxItem[]>([]);
   // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
@@ -295,7 +304,64 @@ export default function LogScreen() {
     saveSpeechLanguage(language);
   }
 
-  const clearMessage = () => setMessage(null);
+  function changeIdleMinutes(idleMinutes: number) {
+    setPreferences((current) => current && { ...current, idleMinutes });
+    saveIdleMinutes(idleMinutes);
+  }
+
+  const noteActivity = useCallback(() => {
+    setMessage(null);
+    setLastEditMs(Date.now());
+    setPromptedAtMs(null);
+    if (workout) AsyncStorage.removeItem(`roku-pack.idlePrompt.${workout.id}`).catch(() => {});
+  }, [workout]);
+
+  const clearMessage = noteActivity;
+  const idleStatus = evaluateIdleWorkout({
+    workout: workout ?? null,
+    lastEditMs,
+    promptedAtMs,
+    idleMinutes: preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES,
+    nowMs: now,
+  });
+
+  useEffect(() => {
+    if (!workout) {
+      setPromptedAtMs(null);
+      setLastEditMs(null);
+      autoFinishing.current = false;
+      return;
+    }
+    AsyncStorage.getItem(`roku-pack.idlePrompt.${workout.id}`)
+      .then((raw) => {
+        const parsed = raw ? Number(raw) : NaN;
+        if (Number.isFinite(parsed)) setPromptedAtMs(parsed);
+      })
+      .catch(() => {});
+  }, [workout?.id]);
+
+  useEffect(() => {
+    if (!workout || !preferences) return;
+    if (idleStatus.state === 'ask' && promptedAtMs === null) {
+      setPromptedAtMs(now);
+      AsyncStorage.setItem(`roku-pack.idlePrompt.${workout.id}`, String(now)).catch(() => {});
+    } else if (idleStatus.state === 'autoFinish' && !autoFinishing.current) {
+      autoFinishing.current = true;
+      AsyncStorage.removeItem(`roku-pack.idlePrompt.${workout.id}`).catch(() => {});
+      if (workout.items.length > 0) {
+        void finish().then(() => {
+          setMessage('Workout auto-finished after inactivity.');
+          autoFinishing.current = false;
+        });
+      } else {
+        void discard().then(() => {
+          setMessage('Empty workout discarded after inactivity.');
+          autoFinishing.current = false;
+        });
+      }
+    }
+  }, [idleStatus.state, workout, preferences, promptedAtMs, now]);
+
   const stale = !!workout && isStale(workout, now);
   const showLanguage = !!workout && !!preferences && (preferences.mode === 'voice' ? isSpeechAvailable() : true);
 
@@ -316,6 +382,33 @@ export default function LogScreen() {
             <Text style={styles.startButtonText}>Start workout</Text>
             <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
           </Pressable>
+        )}
+        {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
+          <View style={styles.card}>
+            <Text style={styles.dayTitle}>Still working out?</Text>
+            <Text style={styles.note}>
+              No activity for {preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES} min. Auto-finishes in{' '}
+              {idleStatus.state === 'waiting' ? idleStatus.remainingMinutes : 30} min if you don't reply.
+            </Text>
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyShown}
+                style={[styles.softButton, styles.buttonInRow]}
+                onPress={() => (workout.items.length > 0 ? requestFinish() : discard())}
+              >
+                <Text style={styles.softButtonText}>Finish workout</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyShown}
+                style={[styles.softButton, styles.buttonInRow]}
+                onPress={noteActivity}
+              >
+                <Text style={styles.softButtonText}>Keep going</Text>
+              </Pressable>
+            </View>
+          </View>
         )}
         {workout && stale && (
           <>
@@ -419,6 +512,26 @@ export default function LogScreen() {
                 </View>
               </View>
             ))}
+          </View>
+        )}
+        {preferences && (
+          <View style={styles.card}>
+            <Text style={styles.categoryLabel}>AUTO-FINISH IDLE WORKOUT</Text>
+            <View style={styles.chips} accessibilityRole="radiogroup">
+              {IDLE_TIMEOUT_OPTIONS.map((mins) => (
+                <Pressable
+                  key={mins}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: preferences.idleMinutes === mins }}
+                  style={[styles.chip, preferences.idleMinutes === mins && styles.chipSelected]}
+                  onPress={() => changeIdleMinutes(mins)}
+                >
+                  <Text style={[styles.chipText, preferences.idleMinutes === mins && styles.chipTextSelected]}>
+                    {mins === 0 ? 'Off' : `${mins}m`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         )}
       </ScrollView>
