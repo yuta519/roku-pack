@@ -1,10 +1,19 @@
+import { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 
+import { getIdToken } from '../../auth';
+import { services } from '../../services';
 import { useTheme } from '../../theme';
 
 // Bottom tabs: Log | History | Activity. Sign in is outside this group, so it has no tabs.
 export default function TabsLayout() {
   const theme = useTheme();
+  useEffect(() => {
+    const token = getIdToken();
+    if (token && !token.startsWith('rp1.') && !token.startsWith('demo.')) {
+      void services.checkMembership();
+    }
+  }, []);
   return (
     <Tabs
       screenOptions={{

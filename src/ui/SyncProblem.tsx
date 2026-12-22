@@ -3,7 +3,7 @@ import { Pressable, Text } from 'react-native';
 
 import { forgetSignedInUser } from '../auth';
 import { NOT_MEMBER_MESSAGE } from '../messages';
-import type { SyncResult } from '../services';
+import { services, type SyncResult } from '../services';
 import { useStyles } from '../styles';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -17,7 +17,12 @@ export function SyncProblem({ result, onSignedIn }: { result: SyncResult; onSign
     return (
       <>
         <Text style={styles.note}>Sign in again to send and see your workouts.</Text>
-        <GoogleSignInButton onSignedIn={onSignedIn} />
+        <GoogleSignInButton
+          onSignedIn={async () => {
+            await services.checkMembership();
+            onSignedIn();
+          }}
+        />
       </>
     );
   }
