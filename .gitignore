@@ -1,13 +1,14 @@
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
 # dependencies
-node_modules/
+frontend/node_modules/
+backend/node_modules/
 
 # Expo
-.expo/
-dist/
-web-build/
-expo-env.d.ts
+frontend/.expo/
+frontend/dist/
+frontend/web-build/
+frontend/expo-env.d.ts
 
 # Native
 .kotlin/
@@ -41,10 +42,10 @@ yarn-error.*
 /android
 
 # Local OAuth client ID
-.env
+frontend/.env
 
 # Google Apps Script CLI project config (contains scriptId)
-.clasp.json
+backend/.clasp.json
 
 # direnv cache for the Nix dev shell
 .direnv/

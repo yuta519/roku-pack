@@ -11,18 +11,19 @@ Node 24, via Nix/direnv or nvm. Demo mode needs no Google setup: it runs against
 ```bash
 git clone <repo-url> roku-pack && cd roku-pack
 direnv allow        # Nix dev shell; or `nix develop`, or `nvm use`
-npm ci
+cd frontend && npm ci
 npm run web:demo    # then tap "Sign in (demo)"
 ```
 
 ## Run with the real backend
 
 ```bash
+cd frontend
 cp .env.example .env   # fill in the two values below
 npm run web            # http://localhost:8081/
 ```
 
-| Value | Local (`.env`) | Deploy (repository variable) |
+| Value | Local (`frontend/.env`) | Deploy (repository variable) |
 |---|---|---|
 | OAuth client ID | `EXPO_PUBLIC_GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_ID` |
 | Web app URL | `EXPO_PUBLIC_ROKU_API_URL` | `ROKU_API_URL` |
@@ -34,8 +35,8 @@ The dev server listens on `127.0.0.1` only. To try it from a phone on the same W
 ## Test
 
 ```bash
-npm test
-npx tsc --noEmit
+cd frontend && npm test && npx tsc --noEmit
+cd backend && npm test
 ```
 
 ## Deploy

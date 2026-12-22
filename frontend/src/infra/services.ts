@@ -1,0 +1,473 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { randomUUID } from 'expo-crypto';
+
+import {
+  ApiError,
+  AuthError,
+  createApiClient,
+  NotMemberError,
+  type ApiClient,
+  type Exercise,
+  type FeedItem,
+  type History,
+  type Workout,
+  type WorkoutCard,
+} from '@/infra/api-client';
+import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
+import { cardFromQueued } from '@/domain/cards';
+import type { Category } from '@/domain/categories';
+import { isOnline } from '@/infra/connectivity';
+import {
+  addSets,
+  addVoiceNote,
+  addVoiceNotes,
+  finishWorkout,
+  removeItem,
+  startWorkout,
+  type Added,
+  type NewSet,
+  type OpenWorkout,
+} from '@/domain/current-workout';
+import { findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
+import { WORKOUT_LIMITS } from '@/domain/limits';
+import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
+
+// 'stale': the session changed while the request was in flight; the screen ignores it.
+export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';
+
+// The session changed while a request was in flight; its answer was dropped.
+export class AccountChangedError extends Error {}
+
+// What one request belongs to: captured before any await, checked after each one.
+type RequestContext = {
+  sub: string;
+  token: string | null;
+  // Still the same session (same account, and no sign-in or sign-out since)?
+  current(): boolean;
+  // Throws AccountChangedError if not.
+  check(): void;
+};
+
+// An expired token is renewed quietly first (Google auto-select); only a refused
+// renewal falls through to "Sign in again".
+async function captureFresh(): Promise<RequestContext | null> {
+  const session = getSession();
+  if (session && !session.token && isOnline()) await renewSignIn().catch(() => {});
+  return capture();
+}
+
+function capture(): RequestContext | null {
+  const session = getSession();
+  if (!session) return null;
+  const current = () => {
+    const now = getSession();
+    return !!now && now.sub === session.sub && now.generation === session.generation;
+  };
+  return {
+    sub: session.sub,
+    token: session.token,
+    current,
+    check() {
+      if (!current()) throw new AccountChangedError();
+    },
+  };
+}
+
+// How the open Workout is stored: `finishing` once Finish has begun, with what it sends.
+type StoredWorkout = OpenWorkout & { finishing?: { workout: Workout; exercises: Record<string, { name: string; category: string }> } };
+
+const waitingExercises = (items: OutboxItem[]) => items.flatMap((i) => (i.kind === 'exercise' ? [i.exercise] : []));
+
+export type RemovableStorage = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+};
+
+// Everything the screens use, on top of an API client.
+export function createServices(api: ApiClient, storage: RemovableStorage = AsyncStorage) {
+  const outboxes = new Map<string, Outbox>();
+  // The last good History rows per account, shared by History and last time.
+  const historyBySub = new Map<string, History>();
+  // Accounts denied in this run of the app: marked at once, before the stored mark is written.
+  const deniedSubs = new Set<string>();
+  // Storage work for one account runs one at a time (saving its feed copy, denial cleanup, clearing the
+  // mark), so an older answer cannot write in the middle of a cleanup.
+  const chains = new Map<string, Promise<unknown>>();
+  function oneAtATimeFor<T>(sub: string, work: () => Promise<T>): Promise<T> {
+    const run = (chains.get(sub) ?? Promise.resolve()).then(work);
+    chains.set(sub, run.catch(() => {}));
+    return run;
+  }
+
+  const feedKey = (sub: string) => `roku-pack.feed.${sub}`;
+  const historyKey = (sub: string) => `roku-pack.history.${sub}`;
+  const notMemberKey = (sub: string) => `roku-pack.notMember.${sub}`;
+  const exercisesKey = (sub: string) => `roku-pack.exercises.${sub}`;
+  const workoutKey = (sub: string) => `roku-pack.workout.${sub}`;
+
+  // Each account has its own queue, so a second account never sends or sees the first account's entries.
+  function outboxFor(sub: string): Outbox {
+    let outbox = outboxes.get(sub);
+    if (!outbox) {
+      outbox = createOutbox(storage, `roku-pack.outbox.${sub}`, api);
+      outboxes.set(sub, outbox);
+    }
+    return outbox;
+  }
+
+  const isMarked = async (sub: string) => deniedSubs.has(sub) || (await storage.getItem(notMemberKey(sub))) === 'true';
+  async function readJson<T>(key: string, empty: T): Promise<T> {
+    const raw = await storage.getItem(key);
+    return raw ? JSON.parse(raw) : empty;
+  }
+  const savedFeedFor = (sub: string) => readJson<FeedItem[]>(feedKey(sub), []);
+  const savedHistoryFor = (sub: string) => readJson<History | null>(historyKey(sub), null);
+  const savedExercisesFor = (sub: string) => readJson<Exercise[]>(exercisesKey(sub), []);
+
+  // The open Workout of an account; run inside oneAtATimeFor(sub). Finish first marks it "finishing" with what
+  // it sends, then queues it, then removes it. A Workout found marked, or whose id is already queued or refused,
+  // is finished: it is queued if it is not yet (a sent one is skipped by the script) and removed, never edited.
+  async function readOpen(sub: string): Promise<OpenWorkout | null> {
+    const stored = await readJson<StoredWorkout | null>(workoutKey(sub), null);
+    if (!stored) return null;
+    const outbox = outboxFor(sub);
+    const known = [...(await outbox.list()), ...(await outbox.listFailed())].some((i) => i.id === stored.id);
+    if (!stored.finishing && !known) return stored;
+    if (stored.finishing && !known) await outbox.add({ kind: 'workout', id: stored.id, ...stored.finishing });
+    await storage.removeItem(workoutKey(sub));
+    return null;
+  }
+
+  // The open Workout of the account signed in now. Changes to it run one at a time for that account.
+  async function changeWorkout<T extends { workout: OpenWorkout | null }>(change: (current: OpenWorkout | null) => T): Promise<T | null> {
+    const ctx = await captureFresh();
+    if (!ctx) return null;
+    return oneAtATimeFor(ctx.sub, async () => {
+      const result = change(await readOpen(ctx.sub));
+      if (result.workout) await storage.setItem(workoutKey(ctx.sub), JSON.stringify(result.workout));
+      else await storage.removeItem(workoutKey(ctx.sub));
+      return result;
+    });
+  }
+  async function addToWorkout(add: (w: OpenWorkout) => Added): Promise<Added> {
+    let outcome: Added = { ok: false, error: 'Start a workout first.' };
+    await changeWorkout((current) => {
+      if (current) outcome = add(current);
+      return { workout: outcome.ok ? outcome.workout : current };
+    });
+    return outcome;
+  }
+
+  // The one place a denial is applied: that account's saved feed and rows are deleted and the answer
+  // remembered. If it is the signed-in session, the session is invalidated, so older answers cannot
+  // fill the screens again and the screens clear themselves.
+  async function deny(ctx: RequestContext, wasCurrent: boolean) {
+    // At once, before any await: from here no answer for this account fills a screen or a cache, and a
+    // switch during the cleanup below cannot invalidate the new session.
+    deniedSubs.add(ctx.sub);
+    historyBySub.delete(ctx.sub);
+    if (wasCurrent) invalidateSession();
+    await oneAtATimeFor(ctx.sub, async () => {
+      await storage.removeItem(feedKey(ctx.sub));
+      await storage.removeItem(historyKey(ctx.sub));
+      await storage.removeItem(exercisesKey(ctx.sub));
+      await storage.setItem(notMemberKey(ctx.sub), 'true');
+    });
+  }
+
+  // A failed request, for the account that made it. Throws AccountChangedError if that account is no
+  // longer the signed-in session (after doing what applies to that account).
+  async function handleError(error: unknown, ctx: RequestContext): Promise<SyncResult> {
+    if (error instanceof AccountChangedError) throw error;
+    const wasCurrent = ctx.current();
+    let result: SyncResult;
+    if (error instanceof NotMemberError) {
+      await deny(ctx, wasCurrent);
+      result = 'notMember';
+    } else if (error instanceof AuthError) {
+      // Only if the refused token is still the active one (not after a switch).
+      if (ctx.token) clearIdTokenIf(ctx.token);
+      result = 'needsSignIn';
+    } else if (error instanceof ApiError && error.code === 'not_configured') {
+      result = 'notConfigured';
+    } else {
+      result = isOnline() ? 'failed' : 'offline';
+    }
+    if (!wasCurrent) throw new AccountChangedError();
+    return result;
+  }
+
+  // Asks the script whether the account of `ctx` is a member (after sign-in, or quietly while marked).
+  // A member clears the mark; a non-member is denied as everywhere else. 'stale' if the session changed.
+  async function checkMembership(ctx: RequestContext | null = capture()): Promise<SyncResult> {
+    if (!ctx?.token) return 'needsSignIn';
+    try {
+      const who = await api.whoami(ctx.token);
+      ctx.check();
+      if (who.sessionToken && who.sessionExpiresAt) {
+        acceptSessionToken(who.sessionToken, who.sessionExpiresAt, ctx.sub);
+      }
+      await oneAtATimeFor(ctx.sub, async () => {
+        if (!ctx.current()) return;
+        deniedSubs.delete(ctx.sub);
+        await storage.removeItem(notMemberKey(ctx.sub));
+      });
+      return ctx.current() ? 'done' : 'stale';
+    } catch (error) {
+      try {
+        return await handleError(error, ctx);
+      } catch {
+        return 'stale';
+      }
+    }
+  }
+
+  // Marked "not a member", with a valid token: ask again quietly, for the session captured now.
+  // True only if they are a member now and the session is still the same.
+  async function recheckMembership(): Promise<boolean> {
+    const ctx = await captureFresh();
+    if (!ctx?.token) return false;
+    const marked = await isMarked(ctx.sub);
+    if (!ctx.current() || !marked) return false;
+    return (await checkMembership(ctx)) === 'done' && ctx.current();
+  }
+
+  return {
+    api,
+    outboxFor,
+    savedFeedFor,
+    checkMembership: () => checkMembership(),
+    recheckMembership,
+
+    async isMarkedNotMember(sub = getSession()?.sub): Promise<boolean> {
+      return !!sub && isMarked(sub);
+    },
+
+    async waitingItems(): Promise<OutboxItem[]> {
+      const ctx = await captureFresh();
+      return ctx ? outboxFor(ctx.sub).list() : [];
+    },
+
+    async failedItems(): Promise<FailedItem[]> {
+      const ctx = await captureFresh();
+      return ctx ? outboxFor(ctx.sub).listFailed() : [];
+    },
+
+    async removeFailed(id: string) {
+      const ctx = await captureFresh();
+      if (ctx) await outboxFor(ctx.sub).removeFailed(id);
+    },
+
+    async syncOutbox(): Promise<SyncResult> {
+      const ctx = await captureFresh();
+      if (!ctx) return 'needsSignIn';
+      const outbox = outboxFor(ctx.sub);
+      try {
+        const waiting = await outbox.list();
+        ctx.check();
+        if (waiting.length === 0) return 'done';
+        if (!isOnline()) return 'offline';
+        if (!ctx.token) return 'needsSignIn';
+        // The whole drain uses this session's token and stops when the session changes.
+        await outbox.send({ idToken: ctx.token, isCurrent: ctx.current });
+        ctx.check();
+        return 'done';
+      } catch (error) {
+        try {
+          return await handleError(error, ctx);
+        } catch {
+          return 'stale';
+        }
+      }
+    },
+
+    // The account's own Workouts (History, and last time on Log), with the finished ones still waiting.
+    // Throws AccountChangedError if the session changed. rows is the last good copy when the read fails.
+    async loadHistory(): Promise<{ result: SyncResult; rows: History | null; waiting: WorkoutCard[] }> {
+      const ctx = await captureFresh();
+      if (!ctx) return { result: 'needsSignIn', rows: null, waiting: [] };
+      const items = await outboxFor(ctx.sub).list();
+      ctx.check();
+      const waiting = items.flatMap((i) => (i.kind === 'workout' ? [cardFromQueued(i)] : []));
+      const marked = await isMarked(ctx.sub);
+      ctx.check();
+      if (marked) return { result: 'notMember', rows: null, waiting };
+      // The last good copy is kept on the phone, so History still shows workouts
+      // when the token has expired and Google will not renew it quietly.
+      const kept = async () => historyBySub.get(ctx.sub) ?? (await savedHistoryFor(ctx.sub));
+      if (!isOnline()) return { result: 'offline', rows: await kept(), waiting };
+      if (!ctx.token) return { result: 'needsSignIn', rows: await kept(), waiting };
+      try {
+        const rows = await api.history(ctx.token);
+        ctx.check();
+        historyBySub.set(ctx.sub, rows);
+        await oneAtATimeFor(ctx.sub, async () => {
+          if (!deniedSubs.has(ctx.sub)) await storage.setItem(historyKey(ctx.sub), JSON.stringify(rows));
+        });
+        ctx.check();
+        return { result: 'done', rows, waiting };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, rows: result === 'notMember' ? null : await kept(), waiting };
+      }
+    },
+
+    // The group's catalog with the exercises still waiting, and the ids swapped since. The last copy is used
+    // offline. Throws AccountChangedError if the session changed.
+    async loadExercises(): Promise<{ result: SyncResult; exercises: Exercise[]; aliases: Record<string, string> }> {
+      const ctx = await captureFresh();
+      if (!ctx) return { result: 'needsSignIn', exercises: [], aliases: {} };
+      const outbox = outboxFor(ctx.sub);
+      const [items, aliases, marked] = [await outbox.list(), await outbox.aliases(), await isMarked(ctx.sub)];
+      ctx.check();
+      if (marked) return { result: 'notMember', exercises: [], aliases: {} };
+      const withWaiting = (loaded: Exercise[]) => mergeCatalog(loaded, waitingExercises(items));
+      const saved = async (result: SyncResult) => {
+        const loaded = await savedExercisesFor(ctx.sub);
+        ctx.check();
+        return { result, exercises: withWaiting(loaded), aliases };
+      };
+      if (!isOnline()) return saved('offline');
+      if (!ctx.token) return saved('needsSignIn');
+      try {
+        const loaded = await api.exercises(ctx.token);
+        ctx.check();
+        await oneAtATimeFor(ctx.sub, async () => {
+          if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(exercisesKey(ctx.sub), JSON.stringify(loaded));
+        });
+        ctx.check();
+        return { result: 'done', exercises: withWaiting(loaded), aliases };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return result === 'notMember' ? { result, exercises: [], aliases: {} } : saved(result);
+      }
+    },
+
+    // "+ Add exercise": the existing one if the category has the name (ignoring case and spaces), otherwise a
+    // new one queued for everyone. Works offline; the caller syncs.
+    async addExercise(category: Category, typed: string, typedJa = ''): Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }> {
+      const name = normaliseName(typed);
+      const name_ja = normaliseName(typedJa);
+      if (!name) return { ok: false, error: 'Give the exercise a name.' };
+      if (name.length > WORKOUT_LIMITS.exerciseNameChars || name_ja.length > WORKOUT_LIMITS.exerciseNameChars) {
+        return { ok: false, error: `Exercise names are at most ${WORKOUT_LIMITS.exerciseNameChars} characters.` };
+      }
+      const ctx = await captureFresh();
+      if (!ctx) return { ok: false, error: 'Sign in first.' };
+      const outbox = outboxFor(ctx.sub);
+      const known = mergeCatalog(await savedExercisesFor(ctx.sub), waitingExercises(await outbox.list()));
+      const same = findSameName(known, category, name) ?? (name_ja ? findSameName(known, category, name_ja) : undefined);
+      if (same) return { ok: true, exercise: same };
+      const exercise: Exercise = { id: randomUUID(), category, name, ...(name_ja ? { name_ja } : {}) };
+      await outbox.add({ kind: 'exercise', id: exercise.id, exercise });
+      return { ok: true, exercise };
+    },
+
+    async openWorkout(): Promise<OpenWorkout | null> {
+      const ctx = await captureFresh();
+      return ctx ? oneAtATimeFor(ctx.sub, () => readOpen(ctx.sub)) : null;
+    },
+
+    // Starts a Workout on the phone, or gives back the one already open.
+    async startWorkout(): Promise<OpenWorkout | null> {
+      const result = await changeWorkout((current) => ({ workout: current ?? startWorkout(new Date()) }));
+      return result?.workout ?? null;
+    },
+
+    addVoiceNote: (text: string) => addToWorkout((w) => addVoiceNote(w, text, new Date())),
+    addVoiceNotes: (texts: string[]) => addToWorkout((w) => addVoiceNotes(w, texts, new Date())),
+    addSets: (sets: NewSet[]) => addToWorkout((w) => addSets(w, sets, new Date())),
+
+    async removeWorkoutItem(itemId: string): Promise<OpenWorkout | null> {
+      const result = await changeWorkout((current) => ({ workout: current && removeItem(current, itemId) }));
+      return result?.workout ?? null;
+    },
+
+    async discardWorkout() {
+      await changeWorkout(() => ({ workout: null }));
+    },
+
+    // Queues the whole Workout and closes it. The caller syncs.
+    async finishWorkout(): Promise<{ ok: true } | { ok: false; error: string }> {
+      const ctx = await captureFresh();
+      if (!ctx) return { ok: false, error: 'Sign in first.' };
+      let outcome: { ok: true } | { ok: false; error: string } = { ok: false, error: 'Start a workout first.' };
+      await oneAtATimeFor(ctx.sub, async () => {
+        const current = await readOpen(ctx.sub);
+        if (!current) return;
+        const finished = finishWorkout(current, Date.now());
+        if (!finished.ok) {
+          outcome = finished;
+          return;
+        }
+        const sent = { workout: finished.workout, exercises: finished.exercises };
+        // Marked first, so a stop at any point after this ends it as finished (see readOpen).
+        const marked: StoredWorkout = { ...current, finishing: sent };
+        await storage.setItem(workoutKey(ctx.sub), JSON.stringify(marked));
+        await outboxFor(ctx.sub).add({ kind: 'workout', id: current.id, ...sent });
+        await storage.removeItem(workoutKey(ctx.sub));
+        outcome = { ok: true };
+      });
+      return outcome;
+    },
+
+    // The feed's first page (or the saved copy offline). Throws AccountChangedError if the session changed.
+    async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+      const ctx = await captureFresh();
+      if (!ctx) return { result: 'needsSignIn', items: [], nextCursor: null };
+      const marked = await isMarked(ctx.sub);
+      ctx.check();
+      if (marked) return { result: 'notMember', items: [], nextCursor: null };
+      const saved = async (result: SyncResult) => {
+        const items = await savedFeedFor(ctx.sub);
+        ctx.check();
+        return { result, items, nextCursor: null };
+      };
+      if (!isOnline()) return saved('offline');
+      if (!ctx.token) return saved('needsSignIn');
+      try {
+        const page = await api.feed(null, ctx.token);
+        ctx.check();
+        // Saved for the account it was asked for, to show offline; not if it was denied meanwhile.
+        await oneAtATimeFor(ctx.sub, async () => {
+          if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
+        });
+        ctx.check();
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return result === 'notMember' ? { result, items: [], nextCursor: null } : saved(result);
+      }
+    },
+
+    // The next page. Throws AccountChangedError if the session changed.
+    async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', items: [], nextCursor: cursor };
+      try {
+        const page = await api.feed(cursor, ctx.token);
+        ctx.check();
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, items: [], nextCursor: result === 'notMember' ? null : cursor };
+      }
+    },
+
+    // The Activity feed. Only a refresh the user asks for (↻ Refresh) re-checks a "not a member" mark, so the
+    // session change that follows a denial does not ask again: at most one whoami per denial.
+    async refreshFeed(options: { recheck: boolean }) {
+      if (options.recheck && (await this.isMarkedNotMember())) await recheckMembership();
+      return this.loadFeed();
+    },
+  };
+}
+
+export type Services = ReturnType<typeof createServices>;
+
+const API_URL = process.env.EXPO_PUBLIC_ROKU_API_URL ?? '';
+
+export const services = createServices(createApiClient({ url: API_URL, getIdToken }));
+
+export { ApiError, AuthError, NotMemberError };
