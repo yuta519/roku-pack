@@ -53,11 +53,9 @@ function setUpBrowser() {
   return storage;
 }
 
-function loadAuth(env: { clientId?: string; demo?: boolean } = {}): typeof import('../src/auth') {
+function loadAuth(env: { clientId?: string } = {}): typeof import('../src/auth') {
   if (env.clientId) process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = env.clientId;
   else delete process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
-  if (env.demo) process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
-  else delete process.env.EXPO_PUBLIC_DEMO_MODE;
   let auth!: typeof import('../src/auth');
   jest.isolateModules(() => {
     auth = require('../src/auth');
@@ -71,7 +69,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   jest.useRealTimers();
-  delete process.env.EXPO_PUBLIC_DEMO_MODE;
 });
 
 test("asks Google for ID tokens with this client ID, and draws Google's own button", async () => {
@@ -218,36 +215,6 @@ test('a missing client ID gives a clear error, and loads no Google script', asyn
   await expect(auth.loadGoogleIdentity()).rejects.toBeInstanceOf(auth.SignInNotSetUpError);
   expect(scriptsAdded).toBe(0);
   expect(auth.signInErrorMessage(await auth.renewSignIn().catch((e) => e))).toBe('Sign-in is not set up: missing client ID.');
-});
-
-describe('demo mode', () => {
-  test('signs in with a fake token and loads no Google script', async () => {
-    const auth = loadAuth({ demo: true });
-    await auth.loadGoogleIdentity();
-
-    auth.demoSignIn();
-
-    expect(scriptsAdded).toBe(0);
-    expect(auth.getIdToken()).toMatch(/^demo\./);
-    expect(auth.getSignedInUser()).toMatchObject({ sub: 'demo-you' });
-  });
-
-  test('after Expire sign-in, the next quiet renewal fails once, then works', async () => {
-    let auth!: typeof import('../src/auth');
-    let demoSignIn!: typeof import('../src/demo/demo-sign-in');
-    process.env.EXPO_PUBLIC_DEMO_MODE = 'true';
-    jest.isolateModules(() => {
-      auth = require('../src/auth');
-      demoSignIn = require('../src/demo/demo-sign-in');
-    });
-    auth.demoSignIn();
-
-    auth.clearIdToken();
-    demoSignIn.refuseNextDemoSignIn();
-
-    await expect(auth.renewSignIn()).rejects.toThrow('Demo: sign-in refused');
-    await expect(auth.renewSignIn()).resolves.toMatch(/^demo\./);
-  });
 });
 
 describe('the session: who is signed in, their token, and a generation', () => {

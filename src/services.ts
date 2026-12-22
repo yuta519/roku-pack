@@ -17,9 +17,6 @@ import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateS
 import { cardFromQueued } from './cards';
 import type { Category } from './categories';
 import { isOnline } from './connectivity';
-import { getDemoBackend } from './demo/demo-backend';
-import { DEMO_MODE } from './demo/demo-mode';
-import { withKeyPrefix, type RemovableStorage } from './demo/demo-storage';
 import {
   addSets,
   addVoiceNote,
@@ -34,7 +31,6 @@ import {
 import { findSameName, mergeCatalog, normaliseName } from './exercises';
 import { WORKOUT_LIMITS } from './limits';
 import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from './outbox';
-import { DEMO_KEY_PREFIX } from './storage-keys';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
 export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';
@@ -82,10 +78,14 @@ type StoredWorkout = OpenWorkout & { finishing?: { workout: Workout; exercises: 
 
 const waitingExercises = (items: OutboxItem[]) => items.flatMap((i) => (i.kind === 'exercise' ? [i.exercise] : []));
 
-const defaultStorage = (): RemovableStorage => (DEMO_MODE ? withKeyPrefix(AsyncStorage, DEMO_KEY_PREFIX) : AsyncStorage);
+export type RemovableStorage = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+};
 
-// Everything the screens use, on top of an API client (the real script, or demo mode's).
-export function createServices(api: ApiClient, storage: RemovableStorage = defaultStorage()) {
+// Everything the screens use, on top of an API client.
+export function createServices(api: ApiClient, storage: RemovableStorage = AsyncStorage) {
   const outboxes = new Map<string, Outbox>();
   // The last good History rows per account, shared by History and last time.
   const historyBySub = new Map<string, History>();
@@ -466,10 +466,8 @@ export function createServices(api: ApiClient, storage: RemovableStorage = defau
 
 export type Services = ReturnType<typeof createServices>;
 
-const API_URL = DEMO_MODE ? 'demo' : (process.env.EXPO_PUBLIC_ROKU_API_URL ?? '');
+const API_URL = process.env.EXPO_PUBLIC_ROKU_API_URL ?? '';
 
-export const services = createServices(
-  createApiClient({ url: API_URL, getIdToken, fetchFn: DEMO_MODE ? getDemoBackend().fetch : undefined }),
-);
+export const services = createServices(createApiClient({ url: API_URL, getIdToken }));
 
 export { ApiError, AuthError, NotMemberError };

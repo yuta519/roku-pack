@@ -3,9 +3,7 @@ import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { demoSignIn, forgetSignedInUser, getSignedInUser } from '../auth';
-import { DEMO_OTHER_USER, DEMO_USER } from '../demo/demo-identity';
-import { DEMO_MODE } from '../demo/demo-mode';
+import { forgetSignedInUser, getSignedInUser } from '../auth';
 import { useStyles } from '../styles';
 import { Avatar } from './Avatar';
 import { useSessionChange } from './use-session';
@@ -26,10 +24,6 @@ export function AccountMenu() {
   // Both forget this account on the phone (its waiting and open Workouts stay for it) and open Sign in.
   function leave(reason: 'switch' | 'signedOut') {
     setOpen(false);
-    if (reason === 'switch' && DEMO_MODE) {
-      demoSignIn(user?.sub === DEMO_OTHER_USER.sub ? DEMO_USER : DEMO_OTHER_USER);
-      return;
-    }
     forgetSignedInUser();
     router.replace({ pathname: '/', params: { reason } });
   }

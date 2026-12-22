@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { randomUUID } from 'node:crypto';
 
 import { createApiClient } from '../src/api-client';
 import { isOnline } from '../src/connectivity';
-import { createDemoBackend } from '../src/demo/demo-backend';
-import { makeDemoIdToken } from '../src/demo/demo-identity';
 import type { OutboxItem } from '../src/outbox';
 import { AccountChangedError, createServices } from '../src/services';
+import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex, type FakeCell } from './helpers/fake-backend';
+
+const backendCode: { handleRequest(body: unknown, deps: unknown): Record<string, unknown>; TABS: Record<string, string[]> } = require('../backend/Code.js');
 
 // A fake session the tests can switch at any moment: who is signed in, their token, a generation.
 const session = {
@@ -38,18 +40,70 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('../src/connectivity', () => ({ isOnline: jest.fn() }));
-// The app-wide instance is not used here; each test builds its own on the demo backend.
-jest.mock('../src/demo/demo-backend', () => ({ ...jest.requireActual('../src/demo/demo-backend'), getDemoBackend: () => ({ fetch: undefined }) }));
 
+const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const NOW = Date.parse('2026-12-15T20:00:00Z');
-// The demo backend knows one member: the demo user. "Account B" is someone else signed in on the phone.
-const TOKEN_A = makeDemoIdToken(NOW);
-const TOKEN_B = 'b'.repeat(40);
-const A = 'demo-you';
+const A = 'user-a';
 const B = 'user-b';
+const USER_A = { sub: A, email: `${A}@example.com`, name: 'User A' };
+const makeIdToken = (user = USER_A) => {
+  const payload = { ...user, aud: CLIENT_ID, iss: 'https://accounts.google.com', email_verified: true, exp: Math.floor(NOW / 1000) + 3600 };
+  return ['header', Buffer.from(JSON.stringify(payload)).toString('base64url'), 'signature'].join('.');
+};
+// The test backend knows one member: Account A. "Account B" is someone else signed in on the phone.
+const TOKEN_A = makeIdToken(USER_A);
+const TOKEN_B = 'b'.repeat(40);
 const ID = { n1: '00000000-0000-4000-8000-000000000001', n2: '00000000-0000-4000-8000-000000000002' };
-// The demo catalog's Squat.
 const SQUAT = { exercise_id: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0006', exercise: 'Squat', category: 'legs' };
+const USER_A_ROW: FakeCell[] = ['00000000-0000-4000-8000-000000009003', USER_A.email, USER_A.name, '', '2026-12-01'];
+const FRIEND_ROW: FakeCell[] = ['00000000-0000-4000-8000-000000009001', 'friend@example.com', 'Friend', 'sub-friend', '2026-12-01'];
+const SEED_WORKOUT_ID = '00000000-0000-4000-8000-000000009050';
+const SEED_SET_ID = '00000000-0000-4000-8000-000000009051';
+
+function createTestBackend() {
+  const db = createFakeDb({
+    members: [backendCode.TABS.members, USER_A_ROW, FRIEND_ROW],
+    exercises: [backendCode.TABS.exercises, [SQUAT.exercise_id, SQUAT.category, SQUAT.exercise, USER_A_ROW[0], '2026-12-01T00:00:00.000Z', 'スクワット']],
+    workouts: [backendCode.TABS.workouts, [SEED_WORKOUT_ID, FRIEND_ROW[0], '2026-12-15T12:00:00-05:00', '2026-12-15T12:45:00-05:00', '2026-12-15']],
+    sets: [backendCode.TABS.sets, [SEED_SET_ID, SEED_WORKOUT_ID, SQUAT.exercise_id, 1, 8, 80]],
+    voice_notes: [backendCode.TABS.voice_notes],
+  });
+  const tokenInfo = createFakeTokenInfo({
+    [TOKEN_A]: { ...USER_A, aud: CLIENT_ID, iss: 'https://accounts.google.com', email_verified: 'true', exp: String(Math.floor(NOW / 1000) + 3600) },
+  });
+  const deps = {
+    clientId: CLIENT_ID,
+    nowMs: () => NOW,
+    newId: () => randomUUID(),
+    fetchTokenInfo: (token: string) => tokenInfo.fetchTokenInfo(token),
+    sha256Hex: fakeSha256Hex,
+    decodeBase64Url: (text: string) => Buffer.from(text, 'base64url').toString('utf8'),
+    flush: () => db.flush(),
+    cache: createFakeCache(),
+    lock: createFakeLock(),
+    db,
+  };
+  let shouldFailNextSend = false;
+  const reply = (result: unknown) => ({ ok: true, status: 200, json: async () => result });
+  return {
+    fetch: (async (_url: string, init: { body: string }) => {
+      if (!isOnline()) throw new TypeError('Failed to fetch');
+      const body = JSON.parse(init.body);
+      if (shouldFailNextSend && (body.action === 'saveWorkout' || body.action === 'addExercise')) {
+        shouldFailNextSend = false;
+        return reply({ ok: false, error: 'server_error' });
+      }
+      return reply(backendCode.handleRequest(body, deps));
+    }) as unknown as typeof fetch,
+    failNextSend() {
+      shouldFailNextSend = true;
+    },
+    setMember(member: boolean) {
+      const others = db.tabs.members.filter((row) => row[1] !== USER_A.email);
+      db.tabs = { ...db.tabs, members: member ? [...others, USER_A_ROW] : others };
+    },
+  };
+}
 // A finished Workout waiting in the outbox.
 const note = (id: string, text = 'squat 80 5x5'): OutboxItem => ({
   kind: 'workout',
@@ -65,11 +119,10 @@ const note = (id: string, text = 'squat 80 5x5'): OutboxItem => ({
   exercises: { [SQUAT.exercise_id]: { name: 'Squat', category: 'legs' } },
 });
 
-// Services on the demo backend (the real script rules). `during.request` runs inside the next request,
+// Services on the test backend (the real script rules). `during.request` runs inside the next request,
 // `during.read` inside the next storage read: e.g. to switch accounts while it is in flight.
 function setup(options: { url?: string } = {}) {
-  const data = new Map<string, string>();
-  const backend = createDemoBackend({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }, () => isOnline(), () => NOW);
+  const backend = createTestBackend();
   const during = {
     request: null as null | (() => void),
     read: null as null | (() => void),
@@ -109,7 +162,7 @@ function setup(options: { url?: string } = {}) {
       return AsyncStorage.removeItem(key);
     },
   };
-  const api = createApiClient({ url: options.url ?? 'demo', getIdToken: () => session.current?.token ?? null, fetchFn });
+  const api = createApiClient({ url: options.url ?? 'https://script.google.com/macros/s/test/exec', getIdToken: () => session.current?.token ?? null, fetchFn });
   // A new services on the same storage, as after the app restarts (nothing held in memory).
   const restart = () => createServices(api, storage);
   return { backend, during, requests, restart, services: createServices(api, storage) };

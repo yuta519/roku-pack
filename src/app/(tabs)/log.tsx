@@ -9,8 +9,6 @@ import { categoryName, type Category } from '../../categories';
 import { copyText } from '../../clipboard';
 import { isOnline, onOnline } from '../../connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '../../current-workout';
-import { DemoPanel } from '../../demo/DemoPanel';
-import { DEMO_MODE } from '../../demo/demo-mode';
 import { mergeCatalog } from '../../exercises';
 import { findLastTime } from '../../last-time';
 import { loadLogPreferences, saveLogMode, saveSpeechLanguage, type LogMode } from '../../log-preferences';
@@ -396,7 +394,7 @@ export default function LogScreen() {
               <View key={item.id} style={styles.entry}>
                 <Text style={styles.entryText}>{failedText(item)}</Text>
                 {item.reason && <Text style={styles.warning}>{item.reason}</Text>}
-                <View style={styles.demoButtons}>
+                <View style={styles.actionButtons}>
                   <Pressable
                     accessibilityRole="button"
                     style={styles.useButton}
@@ -419,7 +417,6 @@ export default function LogScreen() {
             ))}
           </View>
         )}
-        {DEMO_MODE && <DemoPanel />}
       </ScrollView>
     </View>
   );

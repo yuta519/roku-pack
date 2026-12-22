@@ -2,9 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef } from 'react';
 
 import { CATEGORIES, type Category } from '../categories';
-import { DEMO_MODE } from '../demo/demo-mode';
 import { WORKOUT_LIMITS } from '../limits';
-import { DEMO_KEY_PREFIX } from '../storage-keys';
 import { emptyExercise, type FormExercise } from '../workout-form';
 import { newLine, type VoiceLine } from './voice-lines';
 
@@ -13,7 +11,7 @@ import { newLine, type VoiceLine } from './voice-lines';
 export type DraftKind = 'voice' | 'form' | 'text';
 
 export const draftStorageKey = (sub: string, workoutId: string, kind: DraftKind) =>
-  `${DEMO_MODE ? DEMO_KEY_PREFIX : ''}roku-pack.draft.${sub}.${workoutId}.${kind}`;
+  `roku-pack.draft.${sub}.${workoutId}.${kind}`;
 
 export async function clearDrafts(sub: string, workoutId: string): Promise<void> {
   await Promise.all((['voice', 'form', 'text'] as DraftKind[]).map((kind) => AsyncStorage.removeItem(draftStorageKey(sub, workoutId, kind))));
