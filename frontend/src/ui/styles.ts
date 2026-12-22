@@ -7,6 +7,7 @@ function makeStyles(t: Theme) {
     screen: { flex: 1, backgroundColor: t.background },
     scroll: { flex: 1, backgroundColor: t.background },
     scrollContent: { flexGrow: 1, padding: 16, paddingTop: 4, gap: 12 },
+    scrollContentIdle: { justifyContent: 'center' },
     center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, gap: 12 },
     modeContent: { gap: 12 },
     hidden: { display: 'none' },
