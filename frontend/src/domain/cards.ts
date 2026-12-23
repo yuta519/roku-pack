@@ -59,6 +59,33 @@ export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US'): {
   });
 }
 
+export function formatSetWeight(kg: number): string {
+  return Number.isFinite(kg) ? kg.toFixed(1) : '0.0';
+}
+
+// Grouped sets in workout order for set-per-row card rendering (no "kg" suffix; card header states the unit).
+export function exerciseGroups(
+  sets: CardSet[],
+  language: SpeechLanguage = 'en-US',
+): { exercise_id: string; exercise: string; sets: { setNumber: number; reps: number; weight_kg: number; value: string }[] }[] {
+  const groups = new Map<string, { exercise: string; sets: CardSet[] }>();
+  for (const s of [...sets].sort((a, b) => a.position - b.position)) {
+    const group = groups.get(s.exercise_id) ?? { exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language), sets: [] };
+    group.sets.push(s);
+    groups.set(s.exercise_id, group);
+  }
+  return [...groups].map(([exercise_id, group]) => ({
+    exercise_id,
+    exercise: group.exercise,
+    sets: group.sets.map((s, index) => ({
+      setNumber: index + 1,
+      reps: s.reps,
+      weight_kg: s.weight_kg,
+      value: s.weight_kg === 0 ? `BW × ${s.reps}` : `${formatSetWeight(s.weight_kg)} × ${s.reps}`,
+    })),
+  }));
+}
+
 // For Copy on "Couldn't save".
 export const workoutText = (card: WorkoutCard) =>
   [...setLines(card.sets).map((line) => `${line.exercise}: ${line.detail}`), ...card.voice_notes.map((n) => `🎙 ${n.text}`)].join('\n');
