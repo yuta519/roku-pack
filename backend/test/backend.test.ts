@@ -906,9 +906,10 @@ describe('Gemini voice-to-sets parsing', () => {
       geminiDeps,
     );
     expect(res).toEqual({ ok: true, saved: true });
-    expect(t.db.tabs.sets).toHaveLength(3);
+    // Only the existing catalog exercise (Bench press) is saved; unknown exercises are skipped, never auto-created.
+    expect(t.db.tabs.sets).toHaveLength(2);
     expect(t.db.tabs.voice_notes).toHaveLength(2);
-    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up' && r[1] === 'back')).toBe(true);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up')).toBe(false);
   });
 
   test('saves voice notes normally when Gemini fails or returns invalid JSON', () => {
@@ -951,14 +952,14 @@ describe('convertVoiceNotes', () => {
     expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.b, workoutId: ID.a1 })).toEqual({ ok: false, error: 'not_found' });
   });
 
-  test('converts past voice notes to sets outside the lock, creates missing exercises, and flushes', () => {
+  test('converts past voice notes to existing catalog sets outside the lock without creating new exercises', () => {
     const t = setup();
     t.call({
       action: 'saveWorkout',
       idToken: TOKENS.a,
       workout: workout(ID.a1, {
         sets: [],
-        voice_notes: [{ text: 'Bench press 60kg 10 reps, Pull-up 12 reps', created_at: '2026-12-15T13:30:00-05:00' }],
+        voice_notes: [{ text: 'Bench press 60kg 10 reps, Unknown typo 12 reps', created_at: '2026-12-15T13:30:00-05:00' }],
       }),
     });
 
@@ -972,22 +973,22 @@ describe('convertVoiceNotes', () => {
           geminiCalls += 1;
           lockHeldDuringGemini = t.lock.held;
           return geminiOk([
-            { exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 60 },
-            { exercise_id: null, exercise_name: 'Pull-up', category: 'back', reps: 12, weight_kg: 0 },
+            { exercise_id: ID.bench, reps: 10, weight_kg: 60 },
+            { exercise_id: null, exercise_name: 'Unknown typo', category: 'back', reps: 12, weight_kg: 0 },
           ]);
         },
       },
     );
 
-    expect(res).toEqual({ ok: true, converted: 2 });
+    expect(res).toEqual({ ok: true, converted: 1 });
     expect(geminiCalls).toBe(1);
     expect(lockHeldDuringGemini).toBe(false);
-    expect(t.db.tabs.sets).toHaveLength(3);
-    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up' && r[1] === 'back')).toBe(true);
+    expect(t.db.tabs.sets).toHaveLength(2);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Unknown typo')).toBe(false);
 
     const hist = t.call({ action: 'history', idToken: TOKENS.a });
-    expect(hist.workouts[0].sets).toHaveLength(2);
-    expect(hist.workouts[0].sets.map((s: any) => s.exercise)).toEqual(['Bench press', 'Pull-up']);
+    expect(hist.workouts[0].sets).toHaveLength(1);
+    expect(hist.workouts[0].sets.map((s: any) => s.exercise)).toEqual(['Bench press']);
   });
 
   test('is idempotent when workout already has sets or has no voice notes', () => {
