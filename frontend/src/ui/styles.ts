@@ -161,7 +161,7 @@ function makeStyles(t: Theme) {
     menuEmail: { fontSize: 13, color: t.muted, marginBottom: 4 },
     menuButton: { minHeight: 44, justifyContent: 'center' },
     menuButtonText: { fontSize: 16, fontWeight: '600', color: t.accent },
-    actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, categoryBadge: { width: 28, height: 28, borderRadius: 6, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, categoryIcon: { width: 24, height: 24 }, exerciseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   });
 }
 
