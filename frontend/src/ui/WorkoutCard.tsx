@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Image, Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/domain/cards';
 import { useStyles, type Styles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
+import { categoryIcon } from '@/ui/category-icons';
 
 const MAX_VISIBLE_SETS = 4;
 
@@ -58,7 +59,18 @@ export function WorkoutCard(props: {
         return (
           <View key={group.exercise_id} style={styles.exerciseSection}>
             <View style={styles.exerciseHeader}>
+                  <View style={styles.exerciseTitleRow}>
+                    <View style={styles.categoryBadge}>
+                      <Image
+                        source={categoryIcon(group.category)}
+                        style={styles.categoryIcon}
+                        resizeMode="contain"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    </View>
               <Text style={[styles.setLine, styles.setLineExercise]}>{group.exercise}</Text>
+                </View>
               <Text style={styles.exerciseCount}>
                 {group.sets.length} {group.sets.length === 1 ? 'set' : 'sets'}
               </Text>
