@@ -3,9 +3,11 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
-import { cardStats, formatCardTime, setLines, workoutDuration } from '@/domain/cards';
+import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/domain/cards';
 import { useStyles, type Styles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
+
+const MAX_VISIBLE_SETS = 4;
 
 // One Workout, in History and Activity. Everything from other members is shown as plain text.
 // avatarName: the name the initial comes from, when it differs from the shown name ("You").
@@ -25,12 +27,13 @@ export function WorkoutCard(props: {
   const duration = workoutDuration(card.started_at, card.finished_at);
   const collapsibleNotes = card.sets.length > 0 && card.voice_notes.length > 0;
   const [notesOpen, setNotesOpen] = useState(false);
+  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
   const showNotes = !collapsibleNotes || notesOpen;
   return (
     <View style={styles.card}>
       <View style={styles.feedHeader}>
         <Avatar name={avatarName ?? name} picture={picture} />
-        <View>
+        <View style={styles.feedHeaderMain}>
           <Text style={styles.author}>{name}</Text>
           <Text style={styles.feedTime}>
             {formatCardTime(card.started_at, new Date())}
@@ -38,6 +41,7 @@ export function WorkoutCard(props: {
             {waiting && <Text style={styles.waitingText}> · waiting to sync</Text>}
           </Text>
         </View>
+        {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in kg</Text>}
       </View>
       {stats && (
         <View style={styles.statsRow}>
@@ -46,11 +50,45 @@ export function WorkoutCard(props: {
           <Stat value={stats.kg} label="kg" styles={styles} />
         </View>
       )}
-      {setLines(card.sets, language).map((line) => (
-        <Text key={line.exercise_id} style={styles.setLine}>
-          <Text style={styles.setLineExercise}>{line.exercise}</Text> {line.detail}
-        </Text>
-      ))}
+      {exerciseGroups(card.sets, language).map((group) => {
+        const hasMore = group.sets.length > MAX_VISIBLE_SETS;
+        const expanded = !!expandedExercises[group.exercise_id];
+        const visibleSets = hasMore && !expanded ? group.sets.slice(0, MAX_VISIBLE_SETS) : group.sets;
+        const hiddenCount = group.sets.length - MAX_VISIBLE_SETS;
+        return (
+          <View key={group.exercise_id} style={styles.exerciseSection}>
+            <View style={styles.exerciseHeader}>
+              <Text style={[styles.setLine, styles.setLineExercise]}>{group.exercise}</Text>
+              <Text style={styles.exerciseCount}>
+                {group.sets.length} {group.sets.length === 1 ? 'set' : 'sets'}
+              </Text>
+            </View>
+            {visibleSets.map((set) => (
+              <View key={set.setNumber} style={styles.cardSetRow}>
+                <Text style={styles.setRowLabel}>Set {set.setNumber}</Text>
+                <Text style={styles.setRowValue}>{set.value}</Text>
+              </View>
+            ))}
+            {hasMore && (
+              <Pressable
+                style={styles.setToggleButton}
+                onPress={() =>
+                  setExpandedExercises((prev) => ({
+                    ...prev,
+                    [group.exercise_id]: !prev[group.exercise_id],
+                  }))
+                }
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+              >
+                <Text style={styles.setToggleText}>
+                  {expanded ? 'Show fewer sets ▴' : `Show ${hiddenCount} more ${hiddenCount === 1 ? 'set' : 'sets'} ▾`}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
       {collapsibleNotes && (
         <Pressable
           style={styles.textLinkButton}
