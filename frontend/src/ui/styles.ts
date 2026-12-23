@@ -95,7 +95,7 @@ function makeStyles(t: Theme) {
     setLine: { fontSize: 15, color: t.text },
     setLineExercise: { fontWeight: '700' },
     exerciseSection: { borderTopWidth: 1, borderTopColor: t.border, paddingTop: 10, gap: 4 },
-    exerciseHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 2 },
+    exerciseHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
     exerciseCount: { fontSize: 13, color: t.muted },
     cardSetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
     setRowLabel: { fontSize: 14, color: t.muted },
@@ -161,7 +161,10 @@ function makeStyles(t: Theme) {
     menuEmail: { fontSize: 13, color: t.muted, marginBottom: 4 },
     menuButton: { minHeight: 44, justifyContent: 'center' },
     menuButtonText: { fontSize: 16, fontWeight: '600', color: t.accent },
-    actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, categoryBadge: { width: 28, height: 28, borderRadius: 6, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, categoryIcon: { width: 24, height: 24 }, exerciseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+    actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    categoryBadge: { width: 28, height: 28, borderRadius: 6, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    categoryIcon: { width: 24, height: 24 },
+    exerciseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   });
 }
 
