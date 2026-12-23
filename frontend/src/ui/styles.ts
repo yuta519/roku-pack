@@ -136,7 +136,7 @@ function makeStyles(t: Theme) {
     dropdownChevron: { fontSize: 14, color: t.muted, marginLeft: 8 },
     dropdownMenu: { backgroundColor: t.field, borderWidth: 1, borderColor: t.inputBorder, borderRadius: 10, padding: 8, gap: 8 },
     dropdownList: { maxHeight: 220 },
-    pickRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4, borderTopWidth: 1, borderColor: t.border },
+    pickRow: { minHeight: 44, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 4, borderTopWidth: 1, borderColor: t.border },
     pickText: { fontSize: 16, color: t.text },
     categoryLabel: { fontSize: 12, fontWeight: '600', color: t.muted, letterSpacing: 0.5 },
 
@@ -162,8 +162,8 @@ function makeStyles(t: Theme) {
     menuButton: { minHeight: 44, justifyContent: 'center' },
     menuButtonText: { fontSize: 16, fontWeight: '600', color: t.accent },
     actionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    categoryBadge: { width: 28, height: 28, borderRadius: 6, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-    categoryIcon: { width: 24, height: 24 },
+    categoryBadge: { width: 40, height: 40, borderRadius: 10, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    categoryIcon: { width: 34, height: 34 },
     exerciseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   });
 }
