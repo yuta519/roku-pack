@@ -663,14 +663,12 @@ function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
   try {
     var prompt =
       'Convert these gym workout voice notes into a JSON array of sets. ' +
-      'Convert pounds (lb, lbs, パウンド) to kg rounded to 1 decimal place (1 lb = 0.453592 kg). ' +
-      'Use an existing exercise_id from the catalog when it matches (English or Japanese). ' +
-      'Otherwise set exercise_id to null and provide exercise_name and category (one of: ' +
-      CATEGORIES.join(', ') +
-      '). ' +
-      'Each item must have: {"exercise_id": string|null, "exercise_name": string, "category": string, "reps": integer 1..1000, "weight_kg": number 0..1000}.\n\n' +
+      'Convert pounds (lb, lbs, パウンド, ポンド) to kg rounded to 1 decimal place (1 lb = 0.453592 kg). ' +
+      'You MUST map every set to an existing exercise_id from the Catalog below using its English (en) or Japanese (ja) name, correcting speech-to-text typos to the closest matching catalog exercise. ' +
+      'Do NOT invent or create new exercises. If a note cannot be matched to any exercise in the Catalog, omit it. ' +
+      'Each item must have: {"exercise_id": string, "reps": integer 1..1000, "weight_kg": number 0..1000}.\n\n' +
       'Catalog: ' +
-      JSON.stringify(catalog.map(function (e) { return { id: e.id, category: e.category, name: e.name, name_ja: e.name_ja }; })) +
+      JSON.stringify(catalog.map(function (e) { return { id: e.id, category: e.category, en: e.name, ja: e.name_ja || '' }; })) +
       '\n\nVoice notes:\n' +
       voiceNotes.map(function (n) { return n.text; }).join('\n');
 
@@ -697,6 +695,7 @@ function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
   }
 }
 
+// Resolves parsed sets strictly against existing catalog exercises (never creates new exercises from voice input).
 function resolveParsedSets(parsed, catalog, userId, startPosition, deps) {
   var byId = new Map(catalog.map(function (e) { return [e.id, e]; }));
   var added = [];
@@ -705,22 +704,12 @@ function resolveParsedSets(parsed, catalog, userId, startPosition, deps) {
     if (position >= LIMITS.sets) return;
     var ex = typeof item.exercise_id === 'string' ? byId.get(item.exercise_id) : undefined;
     if (!ex && typeof item.exercise_name === 'string') {
-      var cat = typeof item.category === 'string' && CATEGORIES.indexOf(item.category) !== -1 ? item.category : 'other';
       var norm = normaliseName(item.exercise_name);
-      if (norm && norm.length <= LIMITS.exerciseNameChars) {
+      if (norm) {
         var key = nameKey(norm);
         ex = catalog.filter(function (e) {
-          return e.category === cat && exerciseNameKeys(e).indexOf(key) !== -1;
+          return exerciseNameKeys(e).indexOf(key) !== -1;
         })[0];
-        if (!ex && catalog.length < LIMITS.catalog) {
-          ex = { id: deps.newId(), category: cat, name: norm, name_ja: '' };
-          deps.db.ensureTab('exercises', TABS.exercises);
-          appendWithRoom(deps.db, 'exercises', [
-            [asText(ex.id), asText(ex.category), asText(ex.name), asText(userId), asText(new Date(deps.nowMs()).toISOString()), asText('')],
-          ]);
-          catalog.push(ex);
-          byId.set(ex.id, ex);
-        }
       }
     }
     if (!ex) return;

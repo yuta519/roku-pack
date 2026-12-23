@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '@/infra/api-client';
@@ -22,6 +23,9 @@ export function WorkoutCard(props: {
   const styles = useStyles();
   const stats = cardStats(card.sets);
   const duration = workoutDuration(card.started_at, card.finished_at);
+  const collapsibleNotes = card.sets.length > 0 && card.voice_notes.length > 0;
+  const [notesOpen, setNotesOpen] = useState(false);
+  const showNotes = !collapsibleNotes || notesOpen;
   return (
     <View style={styles.card}>
       <View style={styles.feedHeader}>
@@ -47,11 +51,24 @@ export function WorkoutCard(props: {
           <Text style={styles.setLineExercise}>{line.exercise}</Text> {line.detail}
         </Text>
       ))}
-      {card.voice_notes.map((note, index) => (
-        <View key={index} style={styles.voiceBox}>
-          <Text style={styles.voiceText}>🎙 {note.text}</Text>
-        </View>
-      ))}
+      {collapsibleNotes && (
+        <Pressable
+          style={styles.textLinkButton}
+          onPress={() => setNotesOpen((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: notesOpen }}
+        >
+          <Text style={styles.textLink}>
+            {notesOpen ? 'Hide voice notes ▲' : `Voice notes (${card.voice_notes.length}) ▼`}
+          </Text>
+        </Pressable>
+      )}
+      {showNotes &&
+        card.voice_notes.map((note, index) => (
+          <View key={index} style={styles.voiceBox}>
+            <Text style={styles.voiceText}>🎙 {note.text}</Text>
+          </View>
+        ))}
       {onConvertVoiceNotes && !waiting && card.voice_notes.length > 0 && card.sets.length === 0 && (
         <Pressable
           style={[styles.softButton, converting && styles.buttonDisabled]}
