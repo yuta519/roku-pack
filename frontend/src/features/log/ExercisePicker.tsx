@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import type { Exercise } from '@/infra/api-client';
 import { CATEGORIES, categoryName, type Category } from '@/domain/categories';
 import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn } from '@/domain/exercises';
 import type { SpeechLanguage } from '@/infra/speech';
 import { WORKOUT_LIMITS } from '@/domain/limits';
+import { categoryIcon } from '@/ui/category-icons';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -113,7 +114,18 @@ export function ExercisePicker(props: {
                         onPick(exercise);
                       }}
                     >
+                            <View style={styles.exerciseTitleRow}>
+                              <View style={styles.categoryBadge}>
+                                <Image
+                                  source={categoryIcon(exercise.category)}
+                                  style={styles.categoryIcon}
+                                  resizeMode="contain"
+                                  accessibilityElementsHidden
+                                  importantForAccessibility="no"
+                                />
+                              </View>
                       <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
+                  </View>
                     </Pressable>
                   ))}
                 </ScrollView>
