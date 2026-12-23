@@ -28,7 +28,7 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(SETS)).toEqual([
       {
         exercise_id: 'b',
-        exercise: 'Bench press',
+        exercise: 'Bench press', category: 'chest',
         sets: [
           { setNumber: 1, reps: 10, weight_kg: 62.5, value: '62.5 × 10' },
           { setNumber: 2, reps: 8, weight_kg: 62.5, value: '62.5 × 8' },
@@ -36,7 +36,7 @@ describe('exerciseGroups', () => {
       },
       {
         exercise_id: 'sq',
-        exercise: 'Squat',
+        exercise: 'Squat', category: 'chest',
         sets: [
           { setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' },
           { setNumber: 2, reps: 8, weight_kg: 80, value: '80.0 × 8' },
@@ -58,7 +58,7 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(sets)).toEqual([
       {
         exercise_id: 'pu',
-        exercise: 'Pull-up',
+        exercise: 'Pull-up', category: 'chest',
         sets: [
           { setNumber: 1, reps: 12, weight_kg: 0, value: 'BW × 12' },
           { setNumber: 2, reps: 10, weight_kg: 0, value: 'BW × 10' },
@@ -72,7 +72,7 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(jaSets, 'ja-JP')).toEqual([
       {
         exercise_id: 'sq',
-        exercise: 'スクワット',
+        exercise: 'スクワット', category: 'chest',
         sets: [{ setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' }],
       },
     ]);
