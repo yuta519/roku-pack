@@ -31,6 +31,7 @@ import type { DraftHandle } from '@/features/log/save-note';
 // exercise id; aliases maps ids made on the phone to canonical ones.
 export function WorkoutForm(props: {
   catalog: Exercise[];
+  recent?: Exercise[];
   language: SpeechLanguage;
   aliases: Record<string, string>;
   lastTime: Map<string, LastTime>;
@@ -41,7 +42,7 @@ export function WorkoutForm(props: {
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
 }) {
-  const { catalog, language, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
+  const { catalog, recent, language, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `exercises` is its copy for rendering.
@@ -167,6 +168,7 @@ export function WorkoutForm(props: {
             {!picked && (
               <ExercisePicker
                 catalog={catalog}
+                recent={recent}
                 language={language}
                 category={exercise.category}
                 disabled={saving}
