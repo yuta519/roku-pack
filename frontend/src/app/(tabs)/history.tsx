@@ -1,10 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { FlatList, Modal, Pressable, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadLogPreferences } from '@/infra/log-preferences';
+import { detectWeightPrs } from '@/domain/progress';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
@@ -14,6 +15,7 @@ import { SyncProblem } from '@/ui/SyncProblem';
 import { useSessionChange } from '@/ui/use-session';
 import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
+import { ProgressView } from '@/features/history/ProgressView';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
@@ -31,7 +33,9 @@ function historyRows(waiting: Card[], saved: Card[]): Row[] {
 export default function HistoryScreen() {
   const styles = useStyles();
   const [rows, setRows] = useState<Row[]>([]);
+  const [aliases, setAliases] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SyncResult>('done');
+  const [tab, setTab] = useState<'workouts' | 'progress'>('workouts');
   // The calendar is the default view; tapping a day filters the list below to that day.
   const now = new Date();
   const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
@@ -58,9 +62,10 @@ export default function HistoryScreen() {
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
     try {
-      const loaded = await services.loadHistory();
+      const [loaded, exLoaded] = await Promise.all([services.loadHistory(), services.loadExercises()]);
       if (getSession()?.generation !== generation) return;
       setResult(loaded.result);
+      setAliases(exLoaded.aliases);
       // Not on the friends list: show only the message.
       setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
     } catch (error) {
@@ -71,6 +76,7 @@ export default function HistoryScreen() {
   // Another account, a sign-out or a denial: clear at once, then load for the new session.
   useSessionChange(() => {
     setRows([]);
+    setAliases({});
     setResult('done');
     setConvertingIds({});
     setEditingCard(null);
@@ -175,75 +181,111 @@ export default function HistoryScreen() {
   );
 
   const user = getSignedInUser();
+  const cards = useMemo(() => rows.map((row) => row.card), [rows]);
+  const prsByWorkout = useMemo(() => detectWeightPrs(cards, aliases), [cards, aliases]);
   const activeDates = new Set(rows.map((row) => row.card.date));
   const shown = selected ? rows.filter((row) => row.card.date === selected) : rows;
+  const headerControls = (
+    <>
+      {result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />}
+      {convertNotice && <Text style={styles.warning}>{convertNotice}</Text>}
+      {result !== 'notMember' && (
+        <View style={styles.segmented}>
+          <Pressable
+            style={[styles.segment, tab === 'workouts' && styles.segmentSelected]}
+            onPress={() => setTab('workouts')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'workouts' }}
+          >
+            <Text style={[styles.segmentText, tab === 'workouts' && styles.segmentTextSelected]}>Workouts</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.segment, tab === 'progress' && styles.segmentSelected]}
+            onPress={() => setTab('progress')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'progress' }}
+          >
+            <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>Progress</Text>
+          </Pressable>
+        </View>
+      )}
+    </>
+  );
   return (
     <View style={styles.screen}>
       <ScreenHeader title="History" account />
-      <FlatList
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        data={shown}
-        keyExtractor={(row) => row.card.id}
-        ListHeaderComponent={
-          <>
-            {result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />}
-            {convertNotice && <Text style={styles.warning}>{convertNotice}</Text>}
-            {result !== 'notMember' && (
-              <MonthCalendar
-                year={calendar.year}
-                month={calendar.month}
-                activeDates={activeDates}
-                selected={selected}
-                onMonthChange={(year, month) => setCalendar({ year, month })}
-                onSelect={setSelected}
-              />
-            )}
-            {selected && (
-              <Pressable style={styles.textLinkButton} onPress={() => setSelected(null)}>
-                <Text style={styles.textLink}>{selected} — show all workouts</Text>
-              </Pressable>
-            )}
-          </>
-        }
-        ListEmptyComponent={
-          result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
-        }
-        renderItem={({ item }) => (
-          <WorkoutCard
-            card={item.card}
-            name="You"
-            avatarName={user?.name || user?.email}
-            picture={user?.picture}
-            waiting={item.waiting}
-            language={language}
-            weightUnit={weightUnit}
-            converting={!!convertingIds[item.card.id]}
-            busy={mutatingId === item.card.id}
-            onConvertVoiceNotes={
-              !item.waiting && item.card.voice_notes.length > 0 && item.card.sets.length === 0
-                ? () => convertVoiceNotes(item.card.id)
-                : undefined
-            }
-            onEditSets={
-              !item.waiting && item.card.sets.length > 0
-                ? () => {
-                    setMutationError(null);
-                    setEditingCard(item.card);
-                  }
-                : undefined
-            }
-            onDelete={
-              !item.waiting
-                ? () => {
-                    setMutationError(null);
-                    setDeletingCard(item.card);
-                  }
-                : undefined
-            }
-          />
-        )}
-      />
+      {tab === 'progress' && result !== 'notMember' ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {headerControls}
+          <ProgressView cards={cards} aliases={aliases} language={language} weightUnit={weightUnit} />
+        </ScrollView>
+      ) : (
+        <FlatList
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          data={shown}
+          keyExtractor={(row) => row.card.id}
+          ListHeaderComponent={
+            <>
+              {headerControls}
+              {result !== 'notMember' && (
+                <MonthCalendar
+                  year={calendar.year}
+                  month={calendar.month}
+                  activeDates={activeDates}
+                  selected={selected}
+                  onMonthChange={(year, month) => setCalendar({ year, month })}
+                  onSelect={setSelected}
+                />
+              )}
+              {selected && (
+                <Pressable style={styles.textLinkButton} onPress={() => setSelected(null)}>
+                  <Text style={styles.textLink}>{selected} — show all workouts</Text>
+                </Pressable>
+              )}
+            </>
+          }
+          ListEmptyComponent={
+            result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
+          }
+          renderItem={({ item }) => (
+            <WorkoutCard
+              card={item.card}
+              name="You"
+              avatarName={user?.name || user?.email}
+              picture={user?.picture}
+              waiting={item.waiting}
+              language={language}
+              weightUnit={weightUnit}
+              converting={!!convertingIds[item.card.id]}
+              busy={mutatingId === item.card.id}
+              prExerciseIds={prsByWorkout.get(item.card.id)}
+              aliases={aliases}
+              onConvertVoiceNotes={
+                !item.waiting && item.card.voice_notes.length > 0 && item.card.sets.length === 0
+                  ? () => convertVoiceNotes(item.card.id)
+                  : undefined
+              }
+              onEditSets={
+                !item.waiting && item.card.sets.length > 0
+                  ? () => {
+                      setMutationError(null);
+                      setEditingCard(item.card);
+                    }
+                  : undefined
+              }
+              onDelete={
+                !item.waiting
+                  ? () => {
+                      setMutationError(null);
+                      setDeletingCard(item.card);
+                    }
+                  : undefined
+              }
+            />
+          )}
+        />
+      )}
       <EditSetsModal
         card={editingCard}
         language={language}
