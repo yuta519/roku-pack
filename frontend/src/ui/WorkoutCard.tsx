@@ -23,8 +23,11 @@ export function WorkoutCard(props: {
   weightUnit?: WeightUnit;
   converting?: boolean;
   onConvertVoiceNotes?: () => void;
+  busy?: boolean;
+  onEditSets?: () => void;
+  onDelete?: () => void;
 }) {
-  const { card, name, avatarName, picture, waiting, language, weightUnit = 'kg', converting, onConvertVoiceNotes } = props;
+  const { card, name, avatarName, picture, waiting, language, weightUnit = 'kg', converting, onConvertVoiceNotes, busy, onEditSets, onDelete } = props;
   const styles = useStyles();
   const stats = cardStats(card.sets, weightUnit);
   const duration = workoutDuration(card.started_at, card.finished_at);
@@ -150,6 +153,32 @@ export function WorkoutCard(props: {
         >
           <Text style={styles.softButtonText}>{converting ? 'Converting…' : 'Convert to sets'}</Text>
         </Pressable>
+      )}
+      {!waiting && ((onEditSets && card.sets.length > 0) || onDelete) && (
+        <View style={styles.actionButtons}>
+          {onEditSets && card.sets.length > 0 && (
+            <Pressable
+              style={[styles.softButton, styles.buttonInRow, busy && styles.buttonDisabled]}
+              onPress={onEditSets}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Edit sets"
+            >
+              <Text style={styles.softButtonText}>Edit sets</Text>
+            </Pressable>
+          )}
+          {onDelete && (
+            <Pressable
+              style={[styles.dangerButton, styles.buttonInRow, busy && styles.buttonDisabled]}
+              onPress={onDelete}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Delete workout"
+            >
+              <Text style={styles.dangerButtonText}>Delete</Text>
+            </Pressable>
+          )}
+        </View>
       )}
     </View>
   );

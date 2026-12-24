@@ -10,7 +10,7 @@ import { categoryName, type Category } from '@/domain/categories';
 import { copyText } from '@/infra/clipboard';
 import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
-import { mergeCatalog } from '@/domain/exercises';
+import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
 import {
   DEFAULT_IDLE_MINUTES,
@@ -140,6 +140,11 @@ export default function LogScreen() {
   const lastTime = useMemo(
     () => findLastTime([...(history.rows?.workouts ?? []), ...history.waiting], catalog.aliases),
     [history, catalog.aliases],
+  );
+
+  const recent = useMemo(
+    () => recentExercises([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
+    [history, catalog.exercises, catalog.aliases],
   );
 
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
@@ -447,6 +452,7 @@ export default function LogScreen() {
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm
                 catalog={catalog.exercises}
+                recent={recent}
                 language={preferences.language}
                 weightUnit={preferences.weightUnit}
                 aliases={catalog.aliases}

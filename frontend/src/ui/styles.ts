@@ -48,6 +48,8 @@ function makeStyles(t: Theme) {
     buttonDisabled: { opacity: 0.4 },
     softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
     softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+    primarySmallButton: { backgroundColor: t.accent, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
+    primarySmallButtonText: { color: t.onAccent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
     dangerButton: { backgroundColor: t.danger, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
     dangerButtonText: { color: t.onAccent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
 
@@ -121,6 +123,10 @@ function makeStyles(t: Theme) {
     chipSelected: { backgroundColor: t.accent },
     chipText: { fontSize: 15, fontWeight: '600', color: t.text },
     chipTextSelected: { color: t.onAccent },
+    recentSection: { gap: 6 },
+    recentChips: { flexDirection: 'row', gap: 6 },
+    recentChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.accentSoft },
+    recentChipText: { fontSize: 14, fontWeight: '600', color: t.accent },
     searchInput: { backgroundColor: t.field, borderWidth: 1, borderColor: t.inputBorder, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, fontSize: 16, color: t.text },
     dropdownTrigger: {
       flexDirection: 'row',
@@ -139,7 +145,8 @@ function makeStyles(t: Theme) {
     dropdownMenu: { backgroundColor: t.field, borderWidth: 1, borderColor: t.inputBorder, borderRadius: 10, padding: 8, gap: 8 },
     dropdownList: { maxHeight: 220 },
     pickRow: { minHeight: 44, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 4, borderTopWidth: 1, borderColor: t.border },
-    pickText: { fontSize: 16, color: t.text },
+    pickRowContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    pickText: { fontSize: 16, color: t.text, flexShrink: 1 },
     categoryLabel: { fontSize: 12, fontWeight: '600', color: t.muted, letterSpacing: 0.5 },
 
     calendarHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

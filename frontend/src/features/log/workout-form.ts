@@ -70,7 +70,7 @@ const isBlankSet = (set: FormSet) => !set.reps.trim() && !set.kg.trim();
 const { reps: MAX_REPS, kg: MAX_KG } = WORKOUT_LIMITS;
 
 // Whole number 1–1000, or null.
-function parseReps(text: string): number | null {
+export function parseReps(text: string): number | null {
   const reps = text.trim();
   if (!/^\d+$/.test(reps)) return null;
   const value = Number(reps);
@@ -78,7 +78,7 @@ function parseReps(text: string): number | null {
 }
 
 // 0–1000 kg (converted from lb when unit is 'lb') with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
-function parseWeightKg(text: string, unit: WeightUnit): number | null {
+export function parseWeightKg(text: string, unit: WeightUnit = 'kg'): number | null {
   const raw = text.trim().replace(',', '.');
   if (!raw) return 0;
   if (!/^(\d+\.?\d*|\.\d+)$/.test(raw)) return null;
@@ -86,6 +86,11 @@ function parseWeightKg(text: string, unit: WeightUnit): number | null {
   if (!Number.isFinite(value) || value < 0) return null;
   const kg = toKg(value, unit);
   return Number.isFinite(kg) && kg >= 0 && kg <= MAX_KG ? kg : null;
+}
+
+// 0–1000 with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
+export function parseKg(text: string): number | null {
+  return parseWeightKg(text, 'kg');
 }
 
 // The sets of one form Save, in card order. Errors name the card and set as shown on screen.
