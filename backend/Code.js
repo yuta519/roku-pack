@@ -660,13 +660,32 @@ function isWhole(value, min, max) {
 }
 
 function logVoiceIssue(action, detail) {
+  if (typeof console === 'undefined' || typeof console.error !== 'function') return;
   try {
-    if (typeof console !== 'undefined' && typeof console.error === 'function') {
-      console.error('[roku-pack:voice] ' + action + ' ' + JSON.stringify(detail));
+    console.error('[roku-pack:voice] ' + action + ' ' + JSON.stringify(detail));
+  } catch (e) {
+    // Fall back to a plain log if detail cannot be serialized, without breaking the caller.
+    console.error('[roku-pack:voice] ' + action);
+  }
+}
+
+function summarizeGeminiError(response) {
+  var raw = String(response.body ?? '');
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed && parsed.error && typeof parsed.error === 'object') {
+      return {
+        reason: 'http_error',
+        status: response.status,
+        errorCode: parsed.error.code ?? null,
+        errorStatus: parsed.error.status ?? null,
+        message: String(parsed.error.message ?? '').slice(0, 300),
+      };
     }
   } catch (e) {
-    // Logging must never break workout saves or conversions.
+    // Non-JSON error body; fall through to raw snippet.
   }
+  return { reason: 'http_error', status: response.status, body: raw.slice(0, 300) };
 }
 
 function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
@@ -688,7 +707,7 @@ function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
       return [];
     }
     if (response.status !== 200) {
-      logVoiceIssue('parse', { reason: 'http_error', status: response.status, body: String(response.body || '').slice(0, 500) });
+      logVoiceIssue('parse', summarizeGeminiError(response));
       return [];
     }
     var parsed = JSON.parse(response.body);
@@ -909,7 +928,8 @@ function realDeps() {
   var properties = PropertiesService.getScriptProperties();
   // Only the id saved by setup; never one from the request.
   var spreadsheetId = properties.getProperty('DB_SPREADSHEET_ID');
-  var geminiModel = properties.getProperty('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+  var geminiModel = (properties.getProperty('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+  if (!geminiModel) geminiModel = 'gemini-3.5-flash-lite';
   var sessionSecret = properties.getProperty('SESSION_SECRET');
   if (!sessionSecret) {
     sessionSecret = Utilities.getUuid() + '-' + Utilities.getUuid();
