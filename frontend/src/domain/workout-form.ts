@@ -69,7 +69,7 @@ const isBlankSet = (set: FormSet) => !set.reps.trim() && !set.kg.trim();
 const { reps: MAX_REPS, kg: MAX_KG } = WORKOUT_LIMITS;
 
 // Whole number 1–1000, or null.
-function parseReps(text: string): number | null {
+export function parseReps(text: string): number | null {
   const reps = text.trim();
   if (!/^\d+$/.test(reps)) return null;
   const value = Number(reps);
@@ -77,7 +77,7 @@ function parseReps(text: string): number | null {
 }
 
 // 0–1000 with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
-function parseKg(text: string): number | null {
+export function parseKg(text: string): number | null {
   const kg = text.trim().replace(',', '.');
   if (!kg) return 0;
   if (!/^(\d+\.?\d*|\.\d+)$/.test(kg)) return null;

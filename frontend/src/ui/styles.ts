@@ -48,6 +48,8 @@ function makeStyles(t: Theme) {
     buttonDisabled: { opacity: 0.4 },
     softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
     softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+    primarySmallButton: { backgroundColor: t.accent, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
+    primarySmallButtonText: { color: t.onAccent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
     dangerButton: { backgroundColor: t.danger, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
     dangerButtonText: { color: t.onAccent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
 
