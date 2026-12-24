@@ -15,6 +15,8 @@ import {
   type WorkoutCard,
   type WorkoutComment,
   type WorkoutSet,
+  type NotificationPrefs,
+  type NotificationsPage,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
@@ -509,6 +511,44 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async deleteComment(commentId: string): Promise<SyncResult> {
       const res = await runOnlineMutation((ctx) => api.deleteComment(commentId, ctx.token));
       return res.result;
+    },
+
+    async loadNotifications(): Promise<{ result: SyncResult; page?: NotificationsPage }> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn' };
+      if (!isOnline()) return { result: 'offline' };
+      try {
+        const page = await api.listNotifications(ctx.token);
+        ctx.check();
+        return { result: 'done', page };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result };
+      }
+    },
+
+    async markNotificationsRead(opts: { ids?: string[]; all?: boolean }): Promise<{ result: SyncResult; updated?: number }> {
+      const res = await runOnlineMutation((ctx) => api.markNotificationsRead(opts, ctx.token));
+      return { result: res.result, updated: res.value?.updated };
+    },
+
+    async loadNotificationPrefs(): Promise<{ result: SyncResult; prefs?: NotificationPrefs }> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn' };
+      if (!isOnline()) return { result: 'offline' };
+      try {
+        const prefs = await api.getNotificationPrefs(ctx.token);
+        ctx.check();
+        return { result: 'done', prefs };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result };
+      }
+    },
+
+    async saveNotificationPrefs(prefs: NotificationPrefs): Promise<{ result: SyncResult; prefs?: NotificationPrefs }> {
+      const res = await runOnlineMutation((ctx) => api.updateNotificationPrefs(prefs, ctx.token));
+      return { result: res.result, prefs: res.value };
     },
   };
 }

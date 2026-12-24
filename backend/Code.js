@@ -20,10 +20,14 @@ var TABS = {
   voice_notes: ['id', 'workout_id', 'text', 'created_at'],
   kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
   comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
+  notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
+  notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
+var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
+var MAX_NOTIFICATIONS_RETURN = 50;
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
 var CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other'];
@@ -227,6 +231,58 @@ function readMembers(db) {
   return members;
 }
 
+function asBool(val, fallback) {
+  if (val === true || val === 'true' || val === 'TRUE') return true;
+  if (val === false || val === 'false' || val === 'FALSE') return false;
+  return fallback;
+}
+
+function readNotificationPrefs(db, memberId) {
+  var defaults = { enabled: true, friend_activity: true, kudos: true, comments: true };
+  if (!db.readRows) return defaults;
+  var rows;
+  try {
+    rows = db.readRows('notification_prefs');
+  } catch (e) {
+    return defaults;
+  }
+  if (!rows) return defaults;
+  var found = rows.filter(function (row) {
+    return cellText(row[0]) === memberId;
+  })[0];
+  if (!found) return defaults;
+  return {
+    enabled: asBool(found[1], true),
+    friend_activity: asBool(found[2], true),
+    kudos: asBool(found[3], true),
+    comments: asBool(found[4], true),
+  };
+}
+
+function shouldNotify(db, recipientId, type) {
+  var prefs = readNotificationPrefs(db, recipientId);
+  return Boolean(prefs.enabled && prefs[type]);
+}
+
+function recordNotification(deps, recipientId, actorId, type, workoutId, message) {
+  try {
+    if (!recipientId || recipientId === actorId || !shouldNotify(deps.db, recipientId, type)) return false;
+    deps.db.ensureTab('notifications', TABS.notifications);
+    appendWithRoom(deps.db, 'notifications', [[
+      asText(deps.newId()),
+      asText(recipientId),
+      asText(actorId),
+      asText(type),
+      asText(workoutId),
+      asText(String(message).slice(0, 200)),
+      'false',
+      asText(new Date(deps.nowMs()).toISOString()),
+    ]]); return true;
+  } catch (e) {
+    // Notification errors must never break core writes.
+    return false; }
+}
+
 // The member for this Google account: the row with its google_sub, or else the one row with its email and
 // no google_sub yet (trust on first use). Null when none, or when it is not clear which (fail closed).
 function findMember(members, caller) {
@@ -407,6 +463,12 @@ var ACTIONS = new Map([
         deps.flush();
         appendWithRoom(deps.db, 'workouts', [[asText(workout.id), asText(caller.me.userId), asText(workout.started_at), asText(workout.finished_at), asText(workout.date)]]);
         deps.flush();
+        var notified = false; caller.members.forEach(function (m) {
+          if (m.email && m.userId && m.idOk && m.userId !== caller.me.userId) {
+            notified = recordNotification(deps, m.userId, caller.me.userId, 'friend_activity', workout.id, caller.me.name + ' logged a workout') || notified;
+          }
+        });
+        if (notified) deps.flush();
         return ok({ saved: true });
       });
     },
@@ -558,6 +620,8 @@ var ACTIONS = new Map([
         }
         appendWithRoom(deps.db, 'kudos', [[asText(workoutId), asText(caller.me.userId), asText(emoji), asText(new Date(deps.nowMs()).toISOString())]]);
         deps.flush();
+        recordNotification(deps, target.userId, caller.me.userId, 'kudos', workoutId, caller.me.name + ' reacted ' + emoji + ' to your workout');
+        deps.flush();
         return ok({ active: true, emoji: emoji });
       });
     },
@@ -571,7 +635,8 @@ var ACTIONS = new Map([
       if (!text || text.length > LIMITS.commentChars) return fail('bad_request');
       var workoutId = body.workoutId;
       return deps.lock.withLock(function () {
-        if (!findActiveWorkout(deps.db, workoutId, caller.members)) return fail('not_found');
+        var target = findActiveWorkout(deps.db, workoutId, caller.members);
+        if (!target) return fail('not_found');
         deps.db.ensureTab('comments', TABS.comments);
         var count = deps.db.readRows('comments').filter(function (row) {
           return cellText(row[1]) === workoutId;
@@ -580,6 +645,8 @@ var ACTIONS = new Map([
         var commentId = deps.newId();
         var createdAt = new Date(deps.nowMs()).toISOString();
         appendWithRoom(deps.db, 'comments', [[asText(commentId), asText(workoutId), asText(caller.me.userId), asText(text), asText(createdAt)]]);
+        deps.flush();
+        recordNotification(deps, target.userId, caller.me.userId, 'comments', workoutId, caller.me.name + ' commented on your workout');
         deps.flush();
         return ok({
           comment: {
@@ -617,6 +684,139 @@ var ACTIONS = new Map([
       });
     },
   ],
+  [
+    'listNotifications',
+    function (body, caller, deps) {
+      var rows = [];
+      try {
+        rows = deps.db.readRows('notifications') || [];
+      } catch (e) {
+        rows = [];
+      }
+      var namesById = new Map();
+      caller.members.forEach(function (m) {
+        if (m.userId) namesById.set(m.userId, m.name || 'Friend');
+      });
+      var unreadCount = 0;
+      var mine = [];
+      rows.forEach(function (row) {
+        if (cellText(row[1]) !== caller.me.userId) return;
+        var read = asBool(row[6], false);
+        if (!read) unreadCount += 1;
+        var actorId = cellText(row[2]);
+        mine.push({
+          id: cellText(row[0]),
+          actor_id: actorId,
+          actor_name: namesById.get(actorId) || 'Friend',
+          type: cellText(row[3]),
+          workout_id: cellText(row[4]),
+          message: cellText(row[5]),
+          read: read,
+          created_at: cellText(row[7]),
+        });
+      });
+      mine.sort(function (a, b) {
+        return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
+      });
+      return ok({
+        notifications: mine.slice(0, MAX_NOTIFICATIONS_RETURN),
+        unread_count: unreadCount,
+      });
+    },
+  ],
+  [
+    'markNotificationsRead',
+    function (body, caller, deps) {
+      var ids = null;
+      if (body.ids !== undefined && body.ids !== null) {
+        if (!Array.isArray(body.ids)) return fail('bad_request');
+        for (var i = 0; i < body.ids.length; i += 1) {
+          if (typeof body.ids[i] !== 'string' || !UUID.test(body.ids[i])) return fail('bad_request');
+        }
+        ids = body.ids;
+      }
+      var all = body.all === true;
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('notifications', TABS.notifications);
+        var rows = deps.db.readRows('notifications') || [];
+        var toUpdate = rows.filter(function (row) {
+          if (cellText(row[1]) !== caller.me.userId) return false;
+          if (asBool(row[6], false)) return false;
+          return all || !ids || ids.indexOf(cellText(row[0])) !== -1;
+        });
+        if (toUpdate.length > 0) {
+          var updateIds = toUpdate.map(function (row) {
+            return cellText(row[0]);
+          });
+          deps.db.deleteRows('notifications', function (row) {
+            return updateIds.indexOf(cellText(row[0])) !== -1;
+          });
+          var updatedRows = toUpdate.map(function (row) {
+            return [
+              asText(row[0]),
+              asText(row[1]),
+              asText(row[2]),
+              asText(row[3]),
+              asText(row[4]),
+              asText(row[5]),
+              'true',
+              asText(row[7]),
+            ];
+          });
+          appendWithRoom(deps.db, 'notifications', updatedRows);
+          deps.flush();
+        }
+        return ok({ updated: toUpdate.length });
+      });
+    },
+  ],
+  [
+    'getNotificationPrefs',
+    function (body, caller, deps) {
+      return ok({ prefs: readNotificationPrefs(deps.db, caller.me.userId) });
+    },
+  ],
+  [
+    'updateNotificationPrefs',
+    function (body, caller, deps) {
+      var enabled = body.enabled;
+      var friendActivity = body.friend_activity;
+      var kudos = body.kudos;
+      var comments = body.comments;
+      if (
+        typeof enabled !== 'boolean' ||
+        typeof friendActivity !== 'boolean' ||
+        typeof kudos !== 'boolean' ||
+        typeof comments !== 'boolean'
+      ) {
+        return fail('bad_request');
+      }
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('notification_prefs', TABS.notification_prefs);
+        deps.db.deleteRows('notification_prefs', function (row) {
+          return cellText(row[0]) === caller.me.userId;
+        });
+        appendWithRoom(deps.db, 'notification_prefs', [[
+          asText(caller.me.userId),
+          String(enabled),
+          String(friendActivity),
+          String(kudos),
+          String(comments),
+          asText(new Date(deps.nowMs()).toISOString()),
+        ]]);
+        deps.flush();
+        return ok({
+          prefs: {
+            enabled: enabled,
+            friend_activity: friendActivity,
+            kudos: kudos,
+            comments: comments,
+          },
+        });
+      });
+    },
+  ],
+  
 ]);
 
 // Newest start first; ties by id, so paging never repeats or skips a Workout.

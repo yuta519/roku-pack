@@ -29,6 +29,31 @@ export type Exercise = { id: string; category: Category; name: string; name_ja?:
 export type History = { workouts: WorkoutCard[] };
 export type FeedPage = { items: FeedItem[]; nextCursor: string | null };
 
+export type NotificationType = 'friend_activity' | 'kudos' | 'comments';
+
+export type AppNotification = {
+  id: string;
+  actor_id: string;
+  actor_name: string;
+  type: NotificationType;
+  workout_id: string;
+  message: string;
+  read: boolean;
+  created_at: string;
+};
+
+export type NotificationPrefs = {
+  enabled: boolean;
+  friend_activity: boolean;
+  kudos: boolean;
+  comments: boolean;
+};
+
+export type NotificationsPage = {
+  notifications: AppNotification[];
+  unread_count: number;
+};
+
 // The script refused the sign-in (missing, invalid or expired token).
 export class AuthError extends Error {}
 // Signed in, but not on the friends list.
@@ -56,6 +81,10 @@ export type ApiClient = {
   toggleReaction(workoutId: string, emoji: ReactionEmoji, idToken?: string): Promise<{ active: boolean; emoji: ReactionEmoji | null }>;
   addComment(workoutId: string, body: string, idToken?: string): Promise<WorkoutComment>;
   deleteComment(commentId: string, idToken?: string): Promise<void>;
+  listNotifications(idToken?: string): Promise<NotificationsPage>;
+  markNotificationsRead(opts: { ids?: string[]; all?: boolean }, idToken?: string): Promise<{ updated: number }>;
+  getNotificationPrefs(idToken?: string): Promise<NotificationPrefs>;
+  updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -147,6 +176,27 @@ export function createApiClient(options: {
     },
     async deleteComment(commentId, idToken) {
       await call('deleteComment', { commentId }, idToken);
+    },
+    async listNotifications(idToken) {
+      const data = await call('listNotifications', {}, idToken);
+      return {
+        notifications: Array.isArray(data.notifications) ? data.notifications : [],
+        unread_count: typeof data.unread_count === 'number' ? data.unread_count : 0,
+      };
+    },
+    async markNotificationsRead(opts, idToken) {
+      const data = await call('markNotificationsRead', opts, idToken);
+      return { updated: typeof data.updated === 'number' ? data.updated : 0 };
+    },
+    async getNotificationPrefs(idToken) {
+      const data = await call('getNotificationPrefs', {}, idToken);
+      if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
+      return data.prefs as NotificationPrefs;
+    },
+    async updateNotificationPrefs(prefs, idToken) {
+      const data = await call('updateNotificationPrefs', prefs, idToken);
+      if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
+      return data.prefs as NotificationPrefs;
     },
   };
 }
