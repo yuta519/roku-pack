@@ -266,7 +266,7 @@ function shouldNotify(db, recipientId, type) {
 
 function recordNotification(deps, recipientId, actorId, type, workoutId, message) {
   try {
-    if (!recipientId || recipientId === actorId || !shouldNotify(deps.db, recipientId, type)) return;
+    if (!recipientId || recipientId === actorId || !shouldNotify(deps.db, recipientId, type)) return false;
     deps.db.ensureTab('notifications', TABS.notifications);
     appendWithRoom(deps.db, 'notifications', [[
       asText(deps.newId()),
@@ -277,10 +277,10 @@ function recordNotification(deps, recipientId, actorId, type, workoutId, message
       asText(String(message).slice(0, 200)),
       'false',
       asText(new Date(deps.nowMs()).toISOString()),
-    ]]);
+    ]]); return true;
   } catch (e) {
     // Notification errors must never break core writes.
-  }
+    return false; }
 }
 
 // The member for this Google account: the row with its google_sub, or else the one row with its email and
@@ -463,12 +463,12 @@ var ACTIONS = new Map([
         deps.flush();
         appendWithRoom(deps.db, 'workouts', [[asText(workout.id), asText(caller.me.userId), asText(workout.started_at), asText(workout.finished_at), asText(workout.date)]]);
         deps.flush();
-        caller.members.forEach(function (m) {
+        var notified = false; caller.members.forEach(function (m) {
           if (m.email && m.userId && m.idOk && m.userId !== caller.me.userId) {
-            recordNotification(deps, m.userId, caller.me.userId, 'friend_activity', workout.id, caller.me.name + ' logged a workout');
+            notified = recordNotification(deps, m.userId, caller.me.userId, 'friend_activity', workout.id, caller.me.name + ' logged a workout') || notified;
           }
         });
-        deps.flush();
+        if (notified) deps.flush();
         return ok({ saved: true });
       });
     },
