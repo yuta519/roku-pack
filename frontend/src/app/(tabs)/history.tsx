@@ -37,6 +37,7 @@ export default function HistoryScreen() {
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
+  const [convertNotice, setConvertNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     loadLogPreferences().then((p) => setLanguage(p.language));
@@ -68,12 +69,18 @@ export default function HistoryScreen() {
   const convertVoiceNotes = useCallback(
     async (workoutId: string) => {
       const generation = getSession()?.generation;
+      setConvertNotice(null);
       setConvertingIds((prev) => ({ ...prev, [workoutId]: true }));
       try {
         const res = await services.convertWorkoutVoiceNotes(workoutId);
         if (getSession()?.generation !== generation) return;
         if (res.result === 'done') {
+          if (res.converted === 0) {
+            setConvertNotice('No sets could be matched from those voice notes. Check Apps Script Executions logs for details.');
+          }
           await load();
+        } else if (res.result === 'failed') {
+          setConvertNotice('Could not convert voice notes right now.');
         } else {
           setResult(res.result);
         }
@@ -110,6 +117,7 @@ export default function HistoryScreen() {
         ListHeaderComponent={
           <>
             {result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />}
+            {convertNotice && <Text style={styles.warning}>{convertNotice}</Text>}
             {result !== 'notMember' && (
               <MonthCalendar
                 year={calendar.year}

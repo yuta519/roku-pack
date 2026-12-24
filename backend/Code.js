@@ -659,6 +659,35 @@ function isWhole(value, min, max) {
   return typeof value === 'number' && Math.floor(value) === value && value >= min && value <= max;
 }
 
+function logVoiceIssue(action, detail) {
+  if (typeof console === 'undefined' || typeof console.error !== 'function') return;
+  try {
+    console.error('[roku-pack:voice] ' + action + ' ' + JSON.stringify(detail));
+  } catch (e) {
+    // Fall back to a plain log if detail cannot be serialized, without breaking the caller.
+    console.error('[roku-pack:voice] ' + action);
+  }
+}
+
+function summarizeGeminiError(response) {
+  var raw = String(response.body ?? '');
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed && parsed.error && typeof parsed.error === 'object') {
+      return {
+        reason: 'http_error',
+        status: response.status,
+        errorCode: parsed.error.code ?? null,
+        errorStatus: parsed.error.status ?? null,
+        message: String(parsed.error.message ?? '').slice(0, 300),
+      };
+    }
+  } catch (e) {
+    // Non-JSON error body; fall through to raw snippet.
+  }
+  return { reason: 'http_error', status: response.status, body: raw.slice(0, 300) };
+}
+
 function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
   try {
     var prompt =
@@ -673,13 +702,26 @@ function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
       voiceNotes.map(function (n) { return n.text; }).join('\n');
 
     var response = deps.fetchGemini(prompt, deps.geminiApiKey);
-    if (!response || response.status !== 200) return [];
+    if (!response) {
+      logVoiceIssue('parse', { reason: 'empty_response' });
+      return [];
+    }
+    if (response.status !== 200) {
+      logVoiceIssue('parse', summarizeGeminiError(response));
+      return [];
+    }
     var parsed = JSON.parse(response.body);
     var text = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0] && parsed.candidates[0].content.parts[0].text;
-    if (typeof text !== 'string') return [];
+    if (typeof text !== 'string') {
+      logVoiceIssue('parse', { reason: 'missing_text', body: String(response.body || '').slice(0, 500) });
+      return [];
+    }
     var items = JSON.parse(text);
-    if (!Array.isArray(items)) return [];
-    return items.filter(function (item) {
+    if (!Array.isArray(items)) {
+      logVoiceIssue('parse', { reason: 'non_array_json' });
+      return [];
+    }
+    var valid = items.filter(function (item) {
       return (
         item &&
         typeof item === 'object' &&
@@ -690,7 +732,12 @@ function parseVoiceNotesWithGemini(voiceNotes, catalog, deps) {
         item.weight_kg <= LIMITS.kg
       );
     });
+    if (items.length > 0 && valid.length === 0) {
+      logVoiceIssue('parse', { reason: 'all_items_filtered', count: items.length });
+    }
+    return valid;
   } catch (e) {
+    logVoiceIssue('parse', { reason: 'exception', message: e && e.message ? String(e.message) : String(e) });
     return [];
   }
 }
@@ -737,7 +784,10 @@ function convertWorkoutVoiceNotes(workoutId, userId, deps) {
       return { text: cellText(row[2]), created_at: cellText(row[3]) };
     });
   if (existingSets.length > 0 || voiceNotes.length === 0) return 0;
-  if (!deps.geminiApiKey || !deps.fetchGemini) return 0;
+  if (!deps.geminiApiKey || !deps.fetchGemini) {
+    logVoiceIssue('convert', { workoutId: workoutId, reason: !deps.geminiApiKey ? 'missing_api_key' : 'missing_fetch' });
+    return 0;
+  }
 
   var initialCatalog = readExercises(deps.db);
   var aiParsed = parseVoiceNotesWithGemini(voiceNotes, initialCatalog, deps);
@@ -751,6 +801,9 @@ function convertWorkoutVoiceNotes(workoutId, userId, deps) {
 
     var catalog = readExercises(deps.db);
     var added = resolveParsedSets(aiParsed, catalog, userId, 0, deps);
+    if (aiParsed.length > 0 && added.length === 0) {
+      logVoiceIssue('convert', { workoutId: workoutId, reason: 'no_catalog_match', parsedCount: aiParsed.length });
+    }
     if (added.length > 0) {
       deps.db.ensureTab('sets', TABS.sets);
       appendWithRoom(
@@ -875,6 +928,8 @@ function realDeps() {
   var properties = PropertiesService.getScriptProperties();
   // Only the id saved by setup; never one from the request.
   var spreadsheetId = properties.getProperty('DB_SPREADSHEET_ID');
+  var geminiModel = (properties.getProperty('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+  if (!geminiModel) geminiModel = 'gemini-3.5-flash-lite';
   var sessionSecret = properties.getProperty('SESSION_SECRET');
   if (!sessionSecret) {
     sessionSecret = Utilities.getUuid() + '-' + Utilities.getUuid();
@@ -898,7 +953,7 @@ function realDeps() {
       return { status: response.getResponseCode(), body: response.getContentText() };
     },
     fetchGemini: function (prompt, apiKey) {
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel) + ':generateContent';
       var response = UrlFetchApp.fetch(url, {
         method: 'post',
         contentType: 'application/json',
