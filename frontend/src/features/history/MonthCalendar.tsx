@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 
-import { monthCells, monthTitle, shiftMonth } from '@/domain/calendar';
+import { monthCells, monthTitle, shiftMonth } from '@/features/history/calendar';
 import { useStyles } from '@/ui/styles';
 import { localDate } from '@/domain/time';
 

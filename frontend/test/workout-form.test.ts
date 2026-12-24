@@ -11,7 +11,7 @@ import {
   undoLastTime,
   withLastSets,
   type FormExercise,
-} from '@/domain/workout-form';
+} from '@/features/log/workout-form';
 import type { Exercise } from '@/infra/api-client';
 
 let nextTestId = 1000;

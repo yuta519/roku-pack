@@ -1,5 +1,5 @@
 import type { CardSet, WorkoutCard } from '@/infra/api-client';
-import { avatarColorIndex, avatarInitial, cardStats, exerciseGroups, formatCardTime, formatMinutes, formatSetWeight, setLines, waitingText, workoutDuration, workoutText } from '@/domain/cards';
+import { avatarColorIndex, avatarInitial, cardStats, exerciseGroups, formatCardTime, formatMinutes, formatSetWeight, setLines, waitingText, workoutDuration, workoutText } from '@/ui/cards';
 
 const s = (exercise_id: string, exercise: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,

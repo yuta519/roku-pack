@@ -5,7 +5,7 @@ import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
-import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/domain/cards';
+import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
 import { categoryName, type Category } from '@/domain/categories';
 import { copyText } from '@/infra/clipboard';
 import { isOnline, onOnline } from '@/infra/connectivity';

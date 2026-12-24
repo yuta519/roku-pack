@@ -4,7 +4,7 @@ import { Image, Pressable, Text, View } from 'react-native';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
-import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/domain/cards';
+import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui/cards';
 import { useStyles, type Styles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { categoryIcon } from '@/ui/category-icons';

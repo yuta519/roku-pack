@@ -19,7 +19,7 @@ import {
   type FormExercise,
   type FormSet,
   type Undo,
-} from '@/domain/workout-form';
+} from '@/features/log/workout-form';
 import { exerciseDisplayName } from '@/domain/exercises';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';

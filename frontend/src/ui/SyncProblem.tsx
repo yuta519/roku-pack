@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, Text } from 'react-native';
 
 import { forgetSignedInUser } from '@/infra/auth';
-import { NOT_MEMBER_MESSAGE } from '@/domain/messages';
+import { NOT_MEMBER_MESSAGE } from '@/ui/messages';
 import { services, type SyncResult } from '@/infra/services';
 import { useStyles } from '@/ui/styles';
 import { GoogleSignInButton } from '@/ui/GoogleSignInButton';

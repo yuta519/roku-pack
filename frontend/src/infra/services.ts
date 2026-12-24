@@ -14,7 +14,6 @@ import {
   type WorkoutCard,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
-import { cardFromQueued } from '@/domain/cards';
 import type { Category } from '@/domain/categories';
 import { isOnline } from '@/infra/connectivity';
 import {
@@ -30,7 +29,7 @@ import {
 } from '@/domain/current-workout';
 import { findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
-import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
+import { cardFromQueued, createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
 export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';
