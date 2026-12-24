@@ -1,17 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import type { AppNotification, NotificationPrefs } from '@/infra/api-client';
+import type { AppNotification } from '@/infra/api-client';
 import { services } from '@/infra/services';
 import { formatCardTime } from '@/ui/cards';
 import { useStyles } from '@/ui/styles';
-
-const DEFAULT_PREFS: NotificationPrefs = {
-  enabled: true,
-  friend_activity: true,
-  kudos: true,
-  comments: true,
-};
 
 export function NotificationsModal(props: {
   visible: boolean;
@@ -22,7 +15,6 @@ export function NotificationsModal(props: {
   const styles = useStyles();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,8 +23,9 @@ export function NotificationsModal(props: {
     let active = true;
     setLoading(true);
     setError(null);
-    Promise.all([services.loadNotifications(), services.loadNotificationPrefs()])
-      .then(([notifRes, prefsRes]) => {
+    services
+      .loadNotifications()
+      .then((notifRes) => {
         if (!active) return;
         if (notifRes.result === 'done' && notifRes.page) {
           setItems(notifRes.page.notifications);
@@ -40,9 +33,6 @@ export function NotificationsModal(props: {
           onUnreadChange?.(notifRes.page.unread_count);
         } else {
           setError('Could not load notifications.');
-        }
-        if (prefsRes.result === 'done' && prefsRes.prefs) {
-          setPrefs(prefsRes.prefs);
         }
       })
       .catch(() => {
@@ -99,24 +89,6 @@ export function NotificationsModal(props: {
     }
   }
 
-  async function togglePref(key: keyof NotificationPrefs, value: boolean) {
-    const prev = prefs;
-    const next: NotificationPrefs = { ...prefs, [key]: value };
-    setPrefs(next);
-    try {
-      const res = await services.saveNotificationPrefs(next);
-      if (res.result === 'done' && res.prefs) {
-        setPrefs(res.prefs);
-      } else {
-        setPrefs(prev);
-        setError('Could not save notification settings.');
-      }
-    } catch {
-      setPrefs(prev);
-      setError('Could not save notification settings.');
-    }
-  }
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
@@ -160,38 +132,6 @@ export function NotificationsModal(props: {
                   </Pressable>
                 ))
               )}
-
-              <View style={styles.notifSection}>
-                <Text style={styles.notifSectionTitle}>Notification settings</Text>
-                <View style={styles.prefRow}>
-                  <Text style={styles.prefLabel}>Notifications</Text>
-                  <Switch value={prefs.enabled} onValueChange={(v) => togglePref('enabled', v)} />
-                </View>
-                <View style={styles.prefRow}>
-                  <Text style={styles.prefLabel}>Friend activity</Text>
-                  <Switch
-                    value={prefs.friend_activity}
-                    disabled={!prefs.enabled}
-                    onValueChange={(v) => togglePref('friend_activity', v)}
-                  />
-                </View>
-                <View style={styles.prefRow}>
-                  <Text style={styles.prefLabel}>Kudos</Text>
-                  <Switch
-                    value={prefs.kudos}
-                    disabled={!prefs.enabled}
-                    onValueChange={(v) => togglePref('kudos', v)}
-                  />
-                </View>
-                <View style={styles.prefRow}>
-                  <Text style={styles.prefLabel}>Comments</Text>
-                  <Switch
-                    value={prefs.comments}
-                    disabled={!prefs.enabled}
-                    onValueChange={(v) => togglePref('comments', v)}
-                  />
-                </View>
-              </View>
             </ScrollView>
           )}
         </View>
