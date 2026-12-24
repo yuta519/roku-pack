@@ -22,6 +22,7 @@ export const lightTheme = {
   danger: '#b3261e',
   recording: '#a8231c',
   onRecording: '#ffffff',
+  scrim: 'rgba(0, 0, 0, 0.45)',
   // Initial avatars in the Friends feed, one per display name.
   avatars: ['#c62d25', '#2e7d5b', '#6a4fc8', '#b35c00', '#1f6fa8', '#a8336f'],
   onAvatar: '#ffffff',
@@ -46,6 +47,7 @@ export const darkTheme: Theme = {
   danger: '#ff7a6e',
   recording: '#ff5a4f',
   onRecording: '#121417',
+  scrim: 'rgba(0, 0, 0, 0.6)',
   avatars: ['#c62d25', '#2e7d5b', '#6a4fc8', '#b35c00', '#1f6fa8', '#a8336f'],
   onAvatar: '#ffffff',
 };

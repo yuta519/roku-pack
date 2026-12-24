@@ -1,4 +1,4 @@
-import { canFinish, finishPlan, LISTENING_MESSAGE } from '@/features/log/finish-drafts';
+import { canFinish, finishPlan, LISTENING_MESSAGE, needsDiscardConfirm } from '@/features/log/finish-drafts';
 
 test('with nothing unsaved, Finish finishes at once', () => {
   expect(finishPlan({ voice: false, form: false })).toEqual({ ask: false, add: [], finish: true });
@@ -26,4 +26,11 @@ test('Finish can start with an unsaved draft even when nothing is added yet', ()
   expect(canFinish(0, { voice: false, form: false })).toBe(false);
   expect(canFinish(0, { voice: true, form: false })).toBe(true);
   expect(canFinish(2, { voice: false, form: false })).toBe(true);
+});
+
+test('Discard confirms when the workout has saved items or unsaved drafts', () => {
+  expect(needsDiscardConfirm(0, { voice: false, form: false })).toBe(false);
+  expect(needsDiscardConfirm(1, { voice: false, form: false })).toBe(true);
+  expect(needsDiscardConfirm(0, { voice: true, form: false })).toBe(true);
+  expect(needsDiscardConfirm(0, { voice: false, form: true })).toBe(true);
 });
