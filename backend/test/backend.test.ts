@@ -741,7 +741,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -768,6 +768,8 @@ describe('the Apps Script entry points', () => {
       voice_notes: ['id', 'workout_id', 'text', 'created_at'],
       kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
       comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
+      notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
+      notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
     });
   });
 
@@ -1274,5 +1276,144 @@ describe('kudos and comments', () => {
     expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].id).toBe(ID.b1);
     expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].kudos).toHaveLength(1);
     expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].comments).toHaveLength(1);
+  });
+});
+describe('in-app notifications and prefs', () => {
+  test('getNotificationPrefs defaults all to true and updateNotificationPrefs persists changes', () => {
+    const t = setup();
+    expect(t.call({ action: 'getNotificationPrefs', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      prefs: { enabled: true, friend_activity: true, kudos: true, comments: true },
+    });
+
+    expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: 'yes', kudos: true, comments: true })).toEqual({
+      ok: false,
+      error: 'bad_request',
+    });
+
+    const updated = { enabled: true, friend_activity: false, kudos: true, comments: false };
+    expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, ...updated })).toEqual({
+      ok: true,
+      prefs: updated,
+    });
+    expect(t.call({ action: 'getNotificationPrefs', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      prefs: updated,
+    });
+  });
+
+  test('saveWorkout notifies other active members (never self) and respects friend_activity: false', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(aList.notifications).toEqual([]);
+    expect(aList.unread_count).toBe(0);
+    expect(bList.notifications).toHaveLength(1);
+    expect(bList.notifications[0].type).toBe('friend_activity');
+    expect(bList.notifications[0].workout_id).toBe(ID.a1);
+    expect(bList.unread_count).toBe(1);
+
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.b, enabled: true, friend_activity: false, kudos: true, comments: true });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(1);
+  });
+
+  test('toggleReaction notifies workout owner on add (not on toggle off) and respects kudos: false', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    let aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+    expect(aList.notifications[0].type).toBe('kudos');
+    expect(aList.notifications[0].workout_id).toBe(ID.a1);
+
+    // Toggle off should not notify.
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+
+    // Respect kudos: false.
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: true, kudos: false, comments: true });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '👏' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(1);
+  });
+
+  test('addComment notifies workout owner (not self) and respects comments: false', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    // Self comment should not notify.
+    t.call({ action: 'addComment', idToken: TOKENS.a, workoutId: ID.a1, body: 'self note' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(0);
+
+    // Friend comment notifies owner.
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'nice lift!' });
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+    expect(aList.notifications[0].type).toBe('comments');
+    expect(aList.notifications[0].workout_id).toBe(ID.a1);
+
+    // Respect comments: false.
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: true, kudos: true, comments: false });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'muted comment' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(1);
+  });
+
+  test('master enabled: false suppresses all notifications', () => {
+    const t = setup();
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: false, friend_activity: true, kudos: true, comments: true });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'hey' });
+
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a })).toEqual({ ok: true, notifications: [], unread_count: 0 });
+  });
+
+  test('listNotifications returns latest items and accurate unread_count isolated per user', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'great job' });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(aList.notifications).toHaveLength(2);
+    expect(aList.unread_count).toBe(2);
+    expect(bList.notifications).toHaveLength(1);
+    expect(bList.notifications[0].type).toBe('friend_activity');
+    expect(bList.unread_count).toBe(1);
+  });
+
+  test('markNotificationsRead marks specified IDs or all for caller only', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'awesome' });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    const firstA = aList.notifications[0].id;
+    const onlyB = bList.notifications[0].id;
+
+    // Cannot mark another member's notification.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: [onlyB] })).toEqual({ ok: true, updated: 0 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).unread_count).toBe(1);
+
+    // Invalid UUID rejected.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: ['bad-id'] })).toEqual({ ok: false, error: 'bad_request' });
+
+    // Mark single ID.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: [firstA] })).toEqual({ ok: true, updated: 1 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).unread_count).toBe(1);
+
+    // Mark remaining with all: true.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, all: true })).toEqual({ ok: true, updated: 1 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).unread_count).toBe(0);
+    // B's notification remains unread.
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).unread_count).toBe(1);
   });
 });
