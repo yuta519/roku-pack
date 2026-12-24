@@ -12,6 +12,7 @@ import {
   type History,
   type Workout,
   type WorkoutCard,
+  type WorkoutSet,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
@@ -230,6 +231,20 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     const marked = await isMarked(ctx.sub);
     if (!ctx.current() || !marked) return false;
     return (await checkMembership(ctx)) === 'done' && ctx.current();
+  }
+
+  async function runOnlineMutation<T>(fn: (ctx: RequestContext & { token: string }) => Promise<T>): Promise<{ result: SyncResult; value?: T }> {
+    const ctx = await captureFresh();
+    if (!ctx) return { result: 'needsSignIn' };
+    if (!isOnline()) return { result: 'offline' };
+    if (!ctx.token) return { result: 'needsSignIn' };
+    try {
+      const value = await fn(ctx as RequestContext & { token: string });
+      ctx.check();
+      return { result: 'done', value };
+    } catch (error) {
+      return { result: await handleError(error, ctx) };
+    }
   }
 
   return {
@@ -462,18 +477,18 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     async convertWorkoutVoiceNotes(workoutId: string): Promise<{ result: SyncResult; converted: number }> {
-      const ctx = await captureFresh();
-      if (!ctx) return { result: 'needsSignIn', converted: 0 };
-      if (!isOnline()) return { result: 'offline', converted: 0 };
-      if (!ctx.token) return { result: 'needsSignIn', converted: 0 };
-      try {
-        const res = await api.convertVoiceNotes(workoutId, ctx.token);
-        ctx.check();
-        return { result: 'done', converted: res.converted };
-      } catch (error) {
-        const result = await handleError(error, ctx);
-        return { result, converted: 0 };
-      }
+      const res = await runOnlineMutation(async (ctx) => (await api.convertVoiceNotes(workoutId, ctx.token)).converted);
+      return { result: res.result, converted: res.value ?? 0 };
+    },
+
+    async deleteWorkout(workoutId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteWorkout(workoutId, ctx.token));
+      return res.result;
+    },
+
+    async updateWorkoutSets(workoutId: string, sets: WorkoutSet[]): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.updateWorkoutSets(workoutId, sets, ctx.token));
+      return res.result;
     },
   };
 }

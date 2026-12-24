@@ -115,8 +115,8 @@ describe('who may call (fail closed)', () => {
     ['a token with odd characters', 'abc def<script>'],
   ])('%s is refused as unauthenticated', (_, idToken) => {
     const t = setup();
-    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'history', 'feed', 'nope']) {
-      expect(t.call({ action, idToken, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'deleteWorkout', 'updateWorkoutSets', 'history', 'feed', 'nope']) {
+      expect(t.call({ action, idToken, workout: workout(ID.w1), workoutId: ID.w1, sets: [], exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
         ok: false,
         error: 'unauthenticated',
       });
@@ -1044,5 +1044,112 @@ describe('convertVoiceNotes', () => {
     expect(summary).toEqual({ workouts: 1, converted: 1 });
     expect(geminiCalls).toBe(1);
     expect(t.db.tabs.sets).toHaveLength(8);
+  });
+});
+
+describe('deleteWorkout', () => {
+  test('deletes own workout rows from workouts, sets, and voice_notes under lock and flushes', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    const flushesBefore = t.db.flushes;
+
+    let lockHeldDuringDelete = false;
+    const origDeleteRows = t.db.deleteRows.bind(t.db);
+    t.db.deleteRows = ((tab: string, matches: (row: any[]) => boolean) => {
+      if (tab === 'workouts') lockHeldDuringDelete = t.lock.held;
+      origDeleteRows(tab, matches);
+    }) as typeof t.db.deleteRows;
+
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId: ID.a1 })).toEqual({ ok: true, deleted: true });
+    expect(lockHeldDuringDelete).toBe(true);
+    expect(t.db.flushes).toBeGreaterThan(flushesBefore);
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts).toEqual([]);
+    expect(t.call({ action: 'history', idToken: TOKENS.b }).workouts).toHaveLength(1);
+    // Only header + member B's 3 sets and 1 voice note remain.
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+
+  test('rejects invalid workoutId with bad_request and writes nothing', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    for (const workoutId of [undefined, null, 123, 'not-a-uuid', '00000000-0000-4000-8000-00000000000A']) {
+      expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId })).toEqual({ ok: false, error: 'bad_request' });
+    }
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+  });
+
+  test('enforces ownership and rejects missing or other-member workouts with not_found', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.b, workoutId: ID.a1 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId: ID.a2 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+});
+
+describe('updateWorkoutSets', () => {
+  test('replaces own workout sets under lock, flushes, and preserves voice notes and other workouts', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    const flushesBefore = t.db.flushes;
+
+    const newSets = [
+      { exercise_id: ID.squat, position: 1, reps: 8, weight_kg: 110 },
+      { exercise_id: ID.bench, position: 2, reps: 12, weight_kg: 50 },
+    ];
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: ID.a1, sets: newSets })).toEqual({ ok: true, updated: true });
+    expect(t.db.flushes).toBeGreaterThan(flushesBefore);
+
+    const histA = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(histA.workouts[0].sets).toEqual([
+      { exercise_id: ID.squat, exercise: 'Squat', exercise_ja: 'スクワット', category: 'legs', position: 1, reps: 8, weight_kg: 110 },
+      { exercise_id: ID.bench, exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 2, reps: 12, weight_kg: 50 },
+    ]);
+    expect(histA.workouts[0].voice_notes).toEqual([{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }]);
+    // Member B's 3 sets are untouched.
+    expect(t.call({ action: 'history', idToken: TOKENS.b }).workouts[0].sets).toHaveLength(3);
+  });
+
+  test('enforces ownership and rejects missing or other-member workouts with not_found', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    const newSets = [{ exercise_id: ID.bench, position: 1, reps: 12, weight_kg: 70 }];
+
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.b, workoutId: ID.a1, sets: newSets })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: ID.a2, sets: newSets })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets).toHaveLength(3);
+  });
+
+  test('rejects invalid workoutId, invalid sets, and unknown catalog exercises without modifying rows', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    const invalidCases: Array<{ workoutId?: unknown; sets?: unknown }> = [
+      { workoutId: 'bad-id', sets: [] },
+      { workoutId: ID.a1, sets: 'not-an-array' },
+      { workoutId: ID.a1, sets: Array.from({ length: backend.LIMITS.sets + 1 }, (_, i) => ({ exercise_id: ID.bench, position: i + 1, reps: 10, weight_kg: 60 })) },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 2, reps: 10, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 0, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10.5, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: backend.LIMITS.reps + 1, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10, weight_kg: -1 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10, weight_kg: backend.LIMITS.kg + 1 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: uuid(999), position: 1, reps: 10, weight_kg: 60 }] },
+    ];
+
+    for (const c of invalidCases) {
+      expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: c.workoutId, sets: c.sets })).toEqual({ ok: false, error: 'bad_request' });
+    }
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets).toHaveLength(3);
   });
 });

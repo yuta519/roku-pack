@@ -744,3 +744,31 @@ test('convertWorkoutVoiceNotes handles offline, needsSignIn, and done results', 
   // Seed workout belongs to friend, so backend returns not_found -> ApiError -> 'failed'.
   expect(await services.convertWorkoutVoiceNotes(SEED_WORKOUT_ID)).toEqual({ result: 'failed', converted: 0 });
 });
+
+test('deleteWorkout and updateWorkoutSets handle offline, needsSignIn, failed, and done results', async () => {
+  const t = setup();
+  await t.services.outboxFor(A).add(note(ID.n1));
+  await t.services.syncOutbox();
+
+  jest.mocked(isOnline).mockReturnValue(false);
+  expect(await t.services.deleteWorkout(ID.n1)).toBe('offline');
+  expect(await t.services.updateWorkoutSets(ID.n1, [])).toBe('offline');
+
+  jest.mocked(isOnline).mockReturnValue(true);
+  session.current!.token = null;
+  expect(await t.services.deleteWorkout(ID.n1)).toBe('needsSignIn');
+  expect(await t.services.updateWorkoutSets(ID.n1, [])).toBe('needsSignIn');
+
+  session.signIn(A, TOKEN_A);
+  // Seed workout belongs to friend, so backend returns not_found -> 'failed'.
+  expect(await t.services.deleteWorkout(SEED_WORKOUT_ID)).toBe('failed');
+
+  const updatedSets = [{ exercise_id: SQUAT.exercise_id, position: 1, reps: 10, weight_kg: 120 }];
+  expect(await t.services.updateWorkoutSets(ID.n1, updatedSets)).toBe('done');
+  const afterUpdate = await t.services.loadHistory();
+  expect(afterUpdate.rows!.workouts[0].sets).toMatchObject([{ exercise_id: SQUAT.exercise_id, position: 1, reps: 10, weight_kg: 120 }]);
+
+  expect(await t.services.deleteWorkout(ID.n1)).toBe('done');
+  const afterDelete = await t.services.loadHistory();
+  expect(afterDelete.rows!.workouts).toEqual([]);
+});

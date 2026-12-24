@@ -411,11 +411,68 @@ var ACTIONS = new Map([
     function (body, caller, deps) {
       if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
       var workoutId = body.workoutId;
-      var existing = deps.db.readRows('workouts').filter(function (row) {
-        return cellText(row[WORKOUT.id]) === workoutId;
-      })[0];
-      if (!existing || cellText(existing[WORKOUT.userId]) !== caller.me.userId) return fail('not_found');
+      if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
       return ok({ converted: convertWorkoutVoiceNotes(workoutId, caller.me.userId, deps) });
+    },
+  ],
+  [
+    'deleteWorkout',
+    function (body, caller, deps) {
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
+      var workoutId = body.workoutId;
+      return deps.lock.withLock(function () {
+        if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
+        var ofThisWorkout = function (row) {
+          return cellText(row[1]) === workoutId;
+        };
+        deps.db.deleteRows('sets', ofThisWorkout);
+        deps.db.deleteRows('voice_notes', ofThisWorkout);
+        deps.db.deleteRows('workouts', function (row) {
+          return cellText(row[WORKOUT.id]) === workoutId;
+        });
+        deps.flush();
+        return ok({ deleted: true });
+      });
+    },
+  ],
+  [
+    'updateWorkoutSets',
+    function (body, caller, deps) {
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
+      if (!Array.isArray(body.sets)) return fail('bad_request');
+      var sets = validateSets(body.sets);
+      if (!sets) return fail('bad_request');
+      var workoutId = body.workoutId;
+      return deps.lock.withLock(function () {
+        if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
+        var known = new Set(
+          readExercises(deps.db).map(function (e) {
+            return e.id;
+          }),
+        );
+        if (
+          !sets.every(function (s) {
+            return known.has(s.exercise_id);
+          })
+        ) {
+          return fail('bad_request');
+        }
+        deps.db.ensureTab('sets', TABS.sets);
+        deps.db.deleteRows('sets', function (row) {
+          return cellText(row[1]) === workoutId;
+        });
+        if (sets.length > 0) {
+          appendWithRoom(
+            deps.db,
+            'sets',
+            sets.map(function (s) {
+              return [asText(deps.newId()), asText(workoutId), asText(s.exercise_id), s.position, s.reps, s.weight_kg];
+            }),
+          );
+        }
+        deps.flush();
+        return ok({ updated: true });
+      });
     },
   ],
   [
@@ -622,6 +679,26 @@ function timeIn(value, nowMs) {
   return isFinite(time) && time >= LIMITS.earliestTime && time <= nowMs + LIMITS.futureMs ? time : NaN;
 }
 
+function findOwnWorkout(db, workoutId, userId) {
+  var existing = db.readRows('workouts').filter(function (row) {
+    return cellText(row[WORKOUT.id]) === workoutId;
+  })[0];
+  return existing && cellText(existing[WORKOUT.userId]) === userId ? existing : null;
+}
+
+function validateSets(rawSets) {
+  if (!Array.isArray(rawSets) || rawSets.length > LIMITS.sets) return null;
+  var sets = [];
+  for (var i = 0; i < rawSets.length; i++) {
+    var s = rawSets[i];
+    if (!s || typeof s !== 'object' || typeof s.exercise_id !== 'string' || !UUID.test(s.exercise_id)) return null;
+    if (s.position !== i + 1 || !isWhole(s.reps, 1, LIMITS.reps)) return null;
+    if (typeof s.weight_kg !== 'number' || !isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > LIMITS.kg) return null;
+    sets.push({ exercise_id: s.exercise_id, position: s.position, reps: s.reps, weight_kg: s.weight_kg });
+  }
+  return sets;
+}
+
 function validateWorkout(workout, nowMs) {
   if (!workout || typeof workout !== 'object') return null;
   if (typeof workout.id !== 'string' || !UUID.test(workout.id)) return null;
@@ -633,18 +710,10 @@ function validateWorkout(workout, nowMs) {
 
   var rawSets = workout.sets === undefined ? [] : workout.sets;
   var rawNotes = workout.voice_notes === undefined ? [] : workout.voice_notes;
-  if (!Array.isArray(rawSets) || rawSets.length > LIMITS.sets) return null;
   if (!Array.isArray(rawNotes) || rawNotes.length > LIMITS.voiceNotes) return null;
-  if (rawSets.length + rawNotes.length === 0) return null;
-
-  var sets = [];
-  for (var i = 0; i < rawSets.length; i++) {
-    var s = rawSets[i];
-    if (!s || typeof s !== 'object' || typeof s.exercise_id !== 'string' || !UUID.test(s.exercise_id)) return null;
-    if (s.position !== i + 1 || !isWhole(s.reps, 1, LIMITS.reps)) return null;
-    if (typeof s.weight_kg !== 'number' || !isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > LIMITS.kg) return null;
-    sets.push({ exercise_id: s.exercise_id, position: s.position, reps: s.reps, weight_kg: s.weight_kg });
-  }
+  var sets = validateSets(rawSets);
+  if (!sets) return null;
+  if (sets.length + rawNotes.length === 0) return null;
   var notes = [];
   for (var j = 0; j < rawNotes.length; j++) {
     var n = rawNotes[j];

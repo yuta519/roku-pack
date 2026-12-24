@@ -1,8 +1,8 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, Text, View } from 'react-native';
 
-import type { WorkoutCard as Card } from '@/infra/api-client';
+import type { WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadLogPreferences } from '@/infra/log-preferences';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
@@ -11,6 +11,7 @@ import { useStyles } from '@/ui/styles';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { useSessionChange } from '@/ui/use-session';
+import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
@@ -38,6 +39,10 @@ export default function HistoryScreen() {
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
+  const [editingCard, setEditingCard] = useState<Card | null>(null);
+  const [deletingCard, setDeletingCard] = useState<Card | null>(null);
+  const [mutatingId, setMutatingId] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     loadLogPreferences().then((p) => setLanguage(p.language));
@@ -63,6 +68,10 @@ export default function HistoryScreen() {
     setRows([]);
     setResult('done');
     setConvertingIds({});
+    setEditingCard(null);
+    setDeletingCard(null);
+    setMutatingId(null);
+    setMutationError(null);
     load();
   });
 
@@ -96,6 +105,63 @@ export default function HistoryScreen() {
     },
     [load],
   );
+
+  const handleSaveSets = useCallback(
+    async (sets: WorkoutSet[]) => {
+      if (!editingCard) return;
+      const workoutId = editingCard.id;
+      const generation = getSession()?.generation;
+      setMutationError(null);
+      setMutatingId(workoutId);
+      try {
+        const res = await services.updateWorkoutSets(workoutId, sets);
+        if (getSession()?.generation !== generation) return;
+        if (res === 'done') {
+          setEditingCard(null);
+          await load();
+        } else if (res === 'offline') {
+          setMutationError('You are offline. Connect to save changes.');
+        } else if (res === 'failed') {
+          setMutationError('Could not save changes right now.');
+        } else {
+          setEditingCard(null);
+          setResult(res);
+        }
+      } catch (error) {
+        if (!(error instanceof AccountChangedError)) throw error;
+      } finally {
+        setMutatingId((current) => (current === workoutId ? null : current));
+      }
+    },
+    [editingCard, load],
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deletingCard) return;
+    const workoutId = deletingCard.id;
+    const generation = getSession()?.generation;
+    setMutationError(null);
+    setMutatingId(workoutId);
+    try {
+      const res = await services.deleteWorkout(workoutId);
+      if (getSession()?.generation !== generation) return;
+      if (res === 'done') {
+        setDeletingCard(null);
+        await load();
+      } else if (res === 'offline') {
+        setMutationError('You are offline. Connect to delete this workout.');
+      } else if (res === 'failed') {
+        setMutationError('Could not delete this workout right now.');
+      } else {
+        setDeletingCard(null);
+        setResult(res);
+      }
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) throw error;
+    } finally {
+      setMutatingId((current) => (current === workoutId ? null : current));
+    }
+  }, [deletingCard, load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -147,14 +213,87 @@ export default function HistoryScreen() {
             waiting={item.waiting}
             language={language}
             converting={!!convertingIds[item.card.id]}
+            busy={mutatingId === item.card.id}
             onConvertVoiceNotes={
               !item.waiting && item.card.voice_notes.length > 0 && item.card.sets.length === 0
                 ? () => convertVoiceNotes(item.card.id)
                 : undefined
             }
+            onEditSets={
+              !item.waiting && item.card.sets.length > 0
+                ? () => {
+                    setMutationError(null);
+                    setEditingCard(item.card);
+                  }
+                : undefined
+            }
+            onDelete={
+              !item.waiting
+                ? () => {
+                    setMutationError(null);
+                    setDeletingCard(item.card);
+                  }
+                : undefined
+            }
           />
         )}
       />
+      <EditSetsModal
+        card={editingCard}
+        language={language}
+        busy={!!editingCard && mutatingId === editingCard.id}
+        error={mutationError}
+        onCancel={() => {
+          if (mutatingId) return;
+          setEditingCard(null);
+          setMutationError(null);
+        }}
+        onSave={handleSaveSets}
+      />
+      <Modal
+        visible={!!deletingCard}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!mutatingId) setDeletingCard(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            accessibilityLabel="Close delete confirmation"
+            style={styles.backdrop}
+            onPress={() => {
+              if (!mutatingId) setDeletingCard(null);
+            }}
+          />
+          <View style={[styles.card, styles.modalCard]}>
+            <Text style={styles.dayTitle}>Delete this workout?</Text>
+            <Text style={styles.note}>This removes the workout and its sets permanently.</Text>
+            {mutationError && <Text style={styles.warning}>{mutationError}</Text>}
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!!mutatingId}
+                style={[styles.softButton, styles.buttonInRow, !!mutatingId && styles.buttonDisabled]}
+                onPress={() => {
+                  setDeletingCard(null);
+                  setMutationError(null);
+                }}
+              >
+                <Text style={styles.softButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!!mutatingId}
+                style={[styles.dangerButton, styles.buttonInRow, !!mutatingId && styles.buttonDisabled]}
+                onPress={handleConfirmDelete}
+              >
+                <Text style={styles.dangerButtonText}>{mutatingId ? 'Deleting…' : 'Delete'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
