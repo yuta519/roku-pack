@@ -80,6 +80,22 @@ test('accepts .5 and 5. style kg, and 1000 × 1000', () => {
   expect(result).toEqual({ ok: true, sets: [newSet(BENCH, 10, 0.5), newSet(BENCH, 12, 5), newSet(BENCH, 1000, 1000)] });
 });
 
+test('converts lb input to kg rounded to 1 decimal on save and converts last sets to lb', () => {
+  const result = readForm([exercise(BENCH, ['8', '135']), exercise('Pull-up', ['10', ''])], 'en-US', 'lb');
+  expect(result).toEqual({
+    ok: true,
+    sets: [newSet(BENCH, 8, 61.2), { exercise_id: 'Pull-up-id', exercise: 'Pull-up', category: 'other', reps: 10, weight_kg: 0 }],
+  });
+
+  expect(readForm([exercise(BENCH, ['8', '2205'])], 'en-US', 'lb')).toEqual({
+    ok: false,
+    error: 'Bench press, set 1: weight must be from 0 to 2204 lb.',
+  });
+
+  const filled = withLastSets(exercise(BENCH, ['', '']), [{ reps: 5, weight_kg: 61.2 }], 'lb');
+  expect(filled.sets).toEqual([{ reps: '5', kg: '134.9' }]);
+});
+
 test('Use replaces the card\'s sets with last time\'s sets, keeping the exercise', () => {
   const card = exercise('Bench press', ['5', '40']);
 

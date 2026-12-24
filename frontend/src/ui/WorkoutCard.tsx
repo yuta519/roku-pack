@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card } from '@/infra/api-client';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/domain/cards';
 import { useStyles, type Styles } from '@/ui/styles';
@@ -19,12 +20,13 @@ export function WorkoutCard(props: {
   picture?: string;
   waiting?: boolean;
   language?: SpeechLanguage;
+  weightUnit?: WeightUnit;
   converting?: boolean;
   onConvertVoiceNotes?: () => void;
 }) {
-  const { card, name, avatarName, picture, waiting, language, converting, onConvertVoiceNotes } = props;
+  const { card, name, avatarName, picture, waiting, language, weightUnit = 'kg', converting, onConvertVoiceNotes } = props;
   const styles = useStyles();
-  const stats = cardStats(card.sets);
+  const stats = cardStats(card.sets, weightUnit);
   const duration = workoutDuration(card.started_at, card.finished_at);
   const collapsibleNotes = card.sets.length > 0 && card.voice_notes.length > 0;
   const [notesOpen, setNotesOpen] = useState(false);
@@ -42,16 +44,16 @@ export function WorkoutCard(props: {
             {waiting && <Text style={styles.waitingText}> · waiting to sync</Text>}
           </Text>
         </View>
-        {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in kg</Text>}
+        {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in {weightUnit}</Text>}
       </View>
       {stats && (
         <View style={styles.statsRow}>
           <Stat value={String(stats.exercises)} label={stats.exercises === 1 ? 'exercise' : 'exercises'} styles={styles} />
           <Stat value={String(stats.sets)} label={stats.sets === 1 ? 'set' : 'sets'} styles={styles} />
-          <Stat value={stats.kg} label="kg" styles={styles} />
+          <Stat value={stats.kg} label={weightUnit} styles={styles} />
         </View>
       )}
-      {exerciseGroups(card.sets, language).map((group) => {
+      {exerciseGroups(card.sets, language, weightUnit).map((group) => {
         const hasMore = group.sets.length > MAX_VISIBLE_SETS;
         const expanded = !!expandedExercises[group.exercise_id];
         const visibleSets = hasMore && !expanded ? group.sets.slice(0, MAX_VISIBLE_SETS) : group.sets;
