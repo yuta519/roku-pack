@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 
-import { setLines } from '@/domain/cards';
+import { setLines } from '@/ui/cards';
 import type { SpeechLanguage } from '@/infra/speech';
 import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
 import { useStyles } from '@/ui/styles';

@@ -1,7 +1,7 @@
 import type { CardSet, WorkoutSet } from '@/infra/api-client';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
-import { parseKg, parseReps } from '@/domain/workout-form';
+import { parseKg, parseReps } from '@/features/log/workout-form';
 import type { SpeechLanguage } from '@/infra/speech';
 
 export type EditableSet = {
