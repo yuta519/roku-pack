@@ -48,6 +48,8 @@ function makeStyles(t: Theme) {
     buttonDisabled: { opacity: 0.4 },
     softButton: { backgroundColor: t.accentSoft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
     softButtonText: { color: t.accent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+    dangerButton: { backgroundColor: t.danger, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
+    dangerButtonText: { color: t.onAccent, fontSize: 16, fontWeight: '600', textAlign: 'center' },
 
     card: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 16, padding: 12, gap: 8 },
     exerciseRow: { flexDirection: 'row', alignItems: 'center' },
@@ -156,6 +158,8 @@ function makeStyles(t: Theme) {
 
     avatarImage: { backgroundColor: t.segmentBackground },
     backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+    modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: t.scrim },
+    modalCard: { width: '100%', maxWidth: 360, padding: 16, gap: 12 },
     menu: { position: 'absolute', minWidth: 220, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 12, gap: 4 },
     menuName: { fontSize: 16, fontWeight: '700', color: t.text },
     menuEmail: { fontSize: 13, color: t.muted, marginBottom: 4 },

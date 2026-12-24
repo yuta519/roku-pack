@@ -8,6 +8,10 @@ export const LISTENING_MESSAGE = 'Still listening — one moment';
 // Finish is enabled with something added, or with a draft the question can add.
 export const canFinish = (items: number, drafts: Drafts) => items > 0 || drafts.voice || drafts.form;
 
+// Discard asks for confirmation when the workout has saved items or unsaved drafts.
+export const needsDiscardConfirm = (items: number, drafts: Pick<Drafts, 'voice' | 'form'>) =>
+  items > 0 || drafts.voice || drafts.form;
+
 // What Log gives runFinish: the editors' live drafts, adding one, closing the Workout, and showing things.
 export type FinishSteps = {
   drafts(): Drafts;

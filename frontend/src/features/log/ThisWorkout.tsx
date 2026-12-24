@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
 
 import { setLines } from '@/domain/cards';
 import type { SpeechLanguage } from '@/infra/speech';
@@ -15,18 +15,19 @@ function itemText(item: WorkoutItem, language: SpeechLanguage): string {
     .join('\n');
 }
 
-// "This workout": what has been added (each removable), Finish, and Discard with a confirm.
+// "This workout": what has been added (each removable), Finish, and Discard (with a confirmation dialog when needed).
 // canFinish: something added, or an unsaved draft Finish can offer to add (the services still refuse an empty one).
 export function ThisWorkout(props: {
   workout: OpenWorkout;
   language: SpeechLanguage;
   busy: boolean;
   canFinish: boolean;
+  confirmDiscard: boolean;
   onRemove(itemId: string): void;
   onFinish(): void;
   onDiscard(): void;
 }) {
-  const { workout, language, busy, canFinish, onRemove, onFinish, onDiscard } = props;
+  const { workout, language, busy, canFinish, confirmDiscard, onRemove, onFinish, onDiscard } = props;
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
@@ -46,31 +47,39 @@ export function ThisWorkout(props: {
       <Pressable style={[styles.button, (!canFinish || busy) && styles.buttonDisabled]} disabled={!canFinish || busy} onPress={onFinish}>
         <Text style={styles.buttonText}>Finish</Text>
       </Pressable>
-      {confirming ? (
-        <View style={styles.modeContent}>
-          <Text style={styles.warning}>Discard this workout? Everything in it is deleted from this phone.</Text>
-          <View style={styles.buttonRow}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              style={[styles.softButton, styles.buttonInRow]}
-              onPress={() => {
-                setConfirming(false);
-                onDiscard();
-              }}
-            >
-              <Text style={styles.softButtonText}>Discard</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
-              <Text style={styles.softButtonText}>Keep it</Text>
-            </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        style={styles.textLinkButton}
+        onPress={() => (confirmDiscard ? setConfirming(true) : onDiscard())}
+      >
+        <Text style={styles.textLink}>Discard workout</Text>
+      </Pressable>
+      <Modal visible={confirming} transparent animationType="fade" onRequestClose={() => setConfirming(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable accessibilityLabel="Close discard confirmation" style={styles.backdrop} onPress={() => setConfirming(false)} />
+          <View style={[styles.card, styles.modalCard]}>
+            <Text style={styles.dayTitle}>Discard this workout?</Text>
+            <Text style={styles.note}>Everything in it is deleted from this phone.</Text>
+            <View style={styles.buttonRow}>
+              <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
+                <Text style={styles.softButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={[styles.dangerButton, styles.buttonInRow, busy && styles.buttonDisabled]}
+                onPress={() => {
+                  setConfirming(false);
+                  onDiscard();
+                }}
+              >
+                <Text style={styles.dangerButtonText}>Yes, discard</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
-      ) : (
-        <Pressable accessibilityRole="button" disabled={busy} style={styles.textLinkButton} onPress={() => setConfirming(true)}>
-          <Text style={styles.textLink}>Discard workout</Text>
-        </Pressable>
-      )}
+      </Modal>
     </View>
   );
 }

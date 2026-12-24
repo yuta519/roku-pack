@@ -20,7 +20,7 @@ import {
 import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
-import { canFinish, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
+import { canFinish, needsDiscardConfirm, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
 import { syncThenReadSheet } from '@/features/log/open-log';
 import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { Segmented } from '@/ui/Segmented';
@@ -474,6 +474,7 @@ export default function LogScreen() {
               language={preferences.language}
               busy={busyShown}
               canFinish={canFinish(workout.items.length, drafts)}
+              confirmDiscard={needsDiscardConfirm(workout.items.length, drafts)}
               onRemove={remove}
               onFinish={() => requestFinish()}
               onDiscard={discard}
