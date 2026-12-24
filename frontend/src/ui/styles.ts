@@ -211,6 +211,18 @@ function makeStyles(t: Theme) {
     commentSendButton: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' },
     commentSendText: { fontSize: 14, fontWeight: '700', color: t.onAccent },
     commentError: { fontSize: 13, color: t.danger },
+    notifRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface },
+    notifRowUnread: { backgroundColor: t.field, borderColor: t.accent },
+    notifDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: t.accent, marginTop: 6 },
+    notifBody: { flex: 1, gap: 2 },
+    notifMessage: { fontSize: 14, color: t.text },
+    notifMeta: { fontSize: 12, color: t.muted },
+    notifSection: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.border },
+    notifSectionTitle: { fontSize: 13, fontWeight: '700', color: t.muted },
+    prefRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
+    prefLabel: { fontSize: 15, color: t.text },
+    notifBadge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+    notifBadgeText: { fontSize: 12, fontWeight: '700', color: t.onAccent },
   });
 }
 
