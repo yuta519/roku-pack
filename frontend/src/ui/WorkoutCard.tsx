@@ -31,7 +31,12 @@ export function WorkoutCard(props: {
   const collapsibleNotes = card.sets.length > 0 && card.voice_notes.length > 0;
   const [notesOpen, setNotesOpen] = useState(false);
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
+  const [allExercisesOpen, setAllExercisesOpen] = useState(false);
   const showNotes = !collapsibleNotes || notesOpen;
+  const groups = exerciseGroups(card.sets, language, weightUnit);
+  const hasMoreExercises = groups.length > 1;
+  const visibleGroups = hasMoreExercises && !allExercisesOpen ? groups.slice(0, 1) : groups;
+  const remainingExercises = groups.length - 1;
   return (
     <View style={styles.card}>
       <View style={styles.feedHeader}>
@@ -53,7 +58,7 @@ export function WorkoutCard(props: {
           <Stat value={stats.kg} label={weightUnit} styles={styles} />
         </View>
       )}
-      {exerciseGroups(card.sets, language, weightUnit).map((group) => {
+      {visibleGroups.map((group) => {
         const hasMore = group.sets.length > MAX_VISIBLE_SETS;
         const expanded = !!expandedExercises[group.exercise_id];
         const visibleSets = hasMore && !expanded ? group.sets.slice(0, MAX_VISIBLE_SETS) : group.sets;
@@ -103,6 +108,20 @@ export function WorkoutCard(props: {
           </View>
         );
       })}
+      {hasMoreExercises && (
+        <Pressable
+          style={styles.textLinkButton}
+          onPress={() => setAllExercisesOpen((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: allExercisesOpen }}
+        >
+          <Text style={styles.textLink}>
+            {allExercisesOpen
+              ? 'Show less ▲'
+              : `Show ${remainingExercises} more ${remainingExercises === 1 ? 'exercise' : 'exercises'} ▼`}
+          </Text>
+        </Pressable>
+      )}
       {collapsibleNotes && (
         <Pressable
           style={styles.textLinkButton}
