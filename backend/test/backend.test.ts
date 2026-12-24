@@ -1303,7 +1303,7 @@ describe('in-app notifications and prefs', () => {
   });
 
   test('saveWorkout notifies other active members (never self) and respects friend_activity: false', () => {
-    const t = setup();
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
     t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
 
     const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
@@ -1374,7 +1374,7 @@ describe('in-app notifications and prefs', () => {
   });
 
   test('listNotifications returns latest items and accurate unread_count isolated per user', () => {
-    const t = setup();
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
     t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
     t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
     t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'great job' });
@@ -1389,7 +1389,7 @@ describe('in-app notifications and prefs', () => {
   });
 
   test('markNotificationsRead marks specified IDs or all for caller only', () => {
-    const t = setup();
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
     t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
     t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
     t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'awesome' });
