@@ -103,19 +103,7 @@ export function avatarColorIndex(name: string, count: number): number {
   return hash % count;
 }
 
-// A finished Workout still waiting to be sent, as History shows it.
-export function cardFromQueued(item: Extract<OutboxItem, { kind: 'workout' }>): WorkoutCard {
-  const { workout, exercises } = item;
-  return {
-    ...workout,
-    sets: workout.sets.map((s) => ({
-      ...s,
-      exercise: exercises[s.exercise_id]?.name ?? 'Exercise',
-      exercise_ja: exercises[s.exercise_id]?.name_ja,
-      category: exercises[s.exercise_id]?.category ?? 'other',
-    })),
-  };
-}
+export { cardFromQueued } from '@/infra/outbox';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
