@@ -5,6 +5,7 @@ import { FlatList, Modal, Pressable, Text, View } from 'react-native';
 import type { WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadLogPreferences } from '@/infra/log-preferences';
+import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useStyles } from '@/ui/styles';
@@ -37,6 +38,7 @@ export default function HistoryScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
@@ -45,7 +47,10 @@ export default function HistoryScreen() {
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    loadLogPreferences().then((p) => setLanguage(p.language));
+    loadLogPreferences().then((p) => {
+      setLanguage(p.language);
+      setWeightUnit(p.weightUnit);
+    });
     if (!getSignedInUser()) {
       router.replace('/');
       return;
@@ -212,6 +217,7 @@ export default function HistoryScreen() {
             picture={user?.picture}
             waiting={item.waiting}
             language={language}
+            weightUnit={weightUnit}
             converting={!!convertingIds[item.card.id]}
             busy={mutatingId === item.card.id}
             onConvertVoiceNotes={
