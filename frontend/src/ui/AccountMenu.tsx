@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DEFAULT_WEIGHT_UNIT, type WeightUnit } from '@/domain/user-preferences';
 import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
+import { loadUserPreferences, saveUserPreferences } from '@/infra/log-preferences';
 import { services } from '@/infra/services';
 import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
@@ -18,6 +20,7 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>(DEFAULT_WEIGHT_UNIT);
   const insets = useSafeAreaInsets();
   useSessionChange(() => {
     setUser(getSignedInUser());
@@ -44,7 +47,29 @@ export function AccountMenu() {
     };
   }, [user, open]);
 
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    loadUserPreferences()
+      .then((prefs) => {
+        if (active) setWeightUnit(prefs.weightUnit);
+      })
+      .catch(() => {
+        // Keep current weight unit if storage read fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, open]);
+
   if (!user) return null;
+
+  function changeWeightUnit(unit: WeightUnit) {
+    setWeightUnit(unit);
+    saveUserPreferences({ weightUnit: unit }).catch(() => {
+      // Fail silently; keep UI responsive.
+    });
+  }
 
   // Both forget this account on the phone (its waiting and open Workouts stay for it) and open Sign in.
   function leave(reason: 'switch' | 'signedOut') {
@@ -79,6 +104,22 @@ export function AccountMenu() {
               </View>
             ) : null}
           </Pressable>
+          <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}>
+            <Text style={styles.categoryLabel}>WEIGHT UNIT</Text>
+            <View style={styles.chips} accessibilityRole="radiogroup">
+              {(['kg', 'lb'] as const).map((unit) => (
+                <Pressable
+                  key={unit}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: weightUnit === unit }}
+                  style={[styles.chip, weightUnit === unit && styles.chipSelected]}
+                  onPress={() => changeWeightUnit(unit)}
+                >
+                  <Text style={[styles.chipText, weightUnit === unit && styles.chipTextSelected]}>{unit}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={() => leave('switch')}>
             <Text style={styles.menuButtonText}>Switch account</Text>
           </Pressable>
