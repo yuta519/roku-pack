@@ -10,8 +10,10 @@ import {
   type Exercise,
   type FeedItem,
   type History,
+  type ReactionEmoji,
   type Workout,
   type WorkoutCard,
+  type WorkoutComment,
   type WorkoutSet,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
@@ -488,6 +490,24 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
 
     async updateWorkoutSets(workoutId: string, sets: WorkoutSet[]): Promise<SyncResult> {
       const res = await runOnlineMutation((ctx) => api.updateWorkoutSets(workoutId, sets, ctx.token));
+      return res.result;
+    },
+
+    async toggleReaction(
+      workoutId: string,
+      emoji: ReactionEmoji,
+    ): Promise<{ result: SyncResult; active?: boolean; emoji?: ReactionEmoji | null }> {
+      const res = await runOnlineMutation((ctx) => api.toggleReaction(workoutId, emoji, ctx.token));
+      return { result: res.result, active: res.value?.active, emoji: res.value?.emoji };
+    },
+
+    async addComment(workoutId: string, body: string): Promise<{ result: SyncResult; comment?: WorkoutComment }> {
+      const res = await runOnlineMutation((ctx) => api.addComment(workoutId, body, ctx.token));
+      return { result: res.result, comment: res.value };
+    },
+
+    async deleteComment(commentId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteComment(commentId, ctx.token));
       return res.result;
     },
   };

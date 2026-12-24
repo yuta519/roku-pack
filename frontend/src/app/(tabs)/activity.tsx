@@ -2,7 +2,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
-import type { FeedItem } from '@/infra/api-client';
+import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
+import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadLogPreferences } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
@@ -79,6 +80,117 @@ export default function ActivityScreen() {
     refresh();
   });
 
+  const handleToggleReaction = useCallback(async (item: FeedItem, emoji: ReactionEmoji) => {
+    if (!canReactToWorkout(item.isYou)) return;
+    const generation = getSession()?.generation;
+    const previousKudos = item.kudos ?? [];
+    const author = getSignedInUser()?.name ?? 'You';
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, kudos: applyReactionToggle(entry.kudos ?? [], { emoji, author, created_at: new Date().toISOString() }) }
+          : entry,
+      ),
+    }));
+    try {
+      const res = await services.toggleReaction(item.id, emoji);
+      if (getSession()?.generation !== generation) return;
+      if (res.result !== 'done') {
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, kudos: previousKudos } : entry)),
+        }));
+        setResult(res.result);
+      }
+    } catch (error) {
+      if (error instanceof AccountChangedError) return;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, kudos: previousKudos } : entry)),
+      }));
+    }
+  }, []);
+
+  const handleAddComment = useCallback(async (item: FeedItem, body: string): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const previousComments = item.comments ?? [];
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: WorkoutComment = {
+      id: tempId,
+      workout_id: item.id,
+      author: getSignedInUser()?.name ?? 'You',
+      isYou: true,
+      body,
+      created_at: new Date().toISOString(),
+    };
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id ? { ...entry, comments: [...(entry.comments ?? []), optimistic] } : entry,
+      ),
+    }));
+    try {
+      const res = await services.addComment(item.id, body);
+      if (getSession()?.generation !== generation) return false;
+      if (res.result === 'done' && res.comment) {
+        const saved = res.comment;
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) =>
+            entry.id === item.id
+              ? { ...entry, comments: (entry.comments ?? []).map((c) => (c.id === tempId ? saved : c)) }
+              : entry,
+          ),
+        }));
+        return true;
+      }
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+      setResult(res.result);
+      return false;
+    } catch (error) {
+      if (error instanceof AccountChangedError) return false;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+      return false;
+    }
+  }, []);
+
+  const handleDeleteComment = useCallback(async (item: FeedItem, commentId: string) => {
+    const generation = getSession()?.generation;
+    const previousComments = item.comments ?? [];
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, comments: (entry.comments ?? []).filter((c) => c.id !== commentId) }
+          : entry,
+      ),
+    }));
+    try {
+      const res = await services.deleteComment(commentId);
+      if (getSession()?.generation !== generation) return;
+      if (res !== 'done') {
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+        }));
+        setResult(res);
+      }
+    } catch (error) {
+      if (error instanceof AccountChangedError) return;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       refresh();
@@ -118,7 +230,18 @@ export default function ActivityScreen() {
           result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
         }
         renderItem={({ item }) => (
-          <WorkoutCard card={item} name={item.isYou ? 'You' : item.author} avatarName={item.author} picture={item.isYou ? getSignedInUser()?.picture : undefined} language={language} weightUnit={weightUnit} />
+          <WorkoutCard
+            card={item}
+            name={item.isYou ? 'You' : item.author}
+            avatarName={item.author}
+            picture={item.isYou ? getSignedInUser()?.picture : undefined}
+            language={language}
+            weightUnit={weightUnit}
+            isOwnWorkout={item.isYou}
+            onToggleReaction={item.isYou ? undefined : (emoji) => handleToggleReaction(item, emoji)}
+            onAddComment={(body) => handleAddComment(item, body)}
+            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)}
+          />
         )}
         ListFooterComponent={
           feed.nextCursor ? (

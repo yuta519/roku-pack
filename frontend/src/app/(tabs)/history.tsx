@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import type { WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
+import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadLogPreferences } from '@/infra/log-preferences';
 import { detectWeightPrs } from '@/domain/progress';
@@ -174,6 +174,78 @@ export default function HistoryScreen() {
     }
   }, [deletingCard, load]);
 
+  const handleAddComment = useCallback(async (card: Card, body: string): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const previousComments = card.comments ?? [];
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: WorkoutComment = {
+      id: tempId,
+      workout_id: card.id,
+      author: getSignedInUser()?.name ?? 'You',
+      isYou: true,
+      body,
+      created_at: new Date().toISOString(),
+    };
+    setRows((current) =>
+      current.map((r) =>
+        r.card.id === card.id ? { ...r, card: { ...r.card, comments: [...(r.card.comments ?? []), optimistic] } } : r,
+      ),
+    );
+    try {
+      const res = await services.addComment(card.id, body);
+      if (getSession()?.generation !== generation) return false;
+      if (res.result === 'done' && res.comment) {
+        const saved = res.comment;
+        setRows((current) =>
+          current.map((r) =>
+            r.card.id === card.id
+              ? { ...r, card: { ...r.card, comments: (r.card.comments ?? []).map((c) => (c.id === tempId ? saved : c)) } }
+              : r,
+          ),
+        );
+        return true;
+      }
+      setRows((current) =>
+        current.map((r) => (r.card.id === card.id ? { ...r, card: { ...r.card, comments: previousComments } } : r)),
+      );
+      setResult(res.result);
+      return false;
+    } catch (error) {
+      if (error instanceof AccountChangedError) return false;
+      setRows((current) =>
+        current.map((r) => (r.card.id === card.id ? { ...r, card: { ...r.card, comments: previousComments } } : r)),
+      );
+      return false;
+    }
+  }, []);
+
+  const handleDeleteComment = useCallback(async (card: Card, commentId: string) => {
+    const generation = getSession()?.generation;
+    const previousComments = card.comments ?? [];
+    setRows((current) =>
+      current.map((r) =>
+        r.card.id === card.id
+          ? { ...r, card: { ...r.card, comments: (r.card.comments ?? []).filter((c) => c.id !== commentId) } }
+          : r,
+      ),
+    );
+    try {
+      const res = await services.deleteComment(commentId);
+      if (getSession()?.generation !== generation) return;
+      if (res !== 'done') {
+        setRows((current) =>
+          current.map((r) => (r.card.id === card.id ? { ...r, card: { ...r.card, comments: previousComments } } : r)),
+        );
+        setResult(res);
+      }
+    } catch (error) {
+      if (error instanceof AccountChangedError) return;
+      setRows((current) =>
+        current.map((r) => (r.card.id === card.id ? { ...r, card: { ...r.card, comments: previousComments } } : r)),
+      );
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       load();
@@ -261,6 +333,9 @@ export default function HistoryScreen() {
               busy={mutatingId === item.card.id}
               prExerciseIds={prsByWorkout.get(item.card.id)}
               aliases={aliases}
+              isOwnWorkout={true}
+              onAddComment={!item.waiting ? (body) => handleAddComment(item.card, body) : undefined}
+              onDeleteComment={!item.waiting ? (commentId) => handleDeleteComment(item.card, commentId) : undefined}
               onConvertVoiceNotes={
                 !item.waiting && item.card.voice_notes.length > 0 && item.card.sets.length === 0
                   ? () => convertVoiceNotes(item.card.id)

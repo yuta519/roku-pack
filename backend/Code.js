@@ -18,9 +18,12 @@ var TABS = {
   // position: the set's order in the whole workout (1..N).
   sets: ['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg'],
   voice_notes: ['id', 'workout_id', 'text', 'created_at'],
+  kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
+  comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
+var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
 var CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other'];
@@ -36,6 +39,8 @@ var LIMITS = {
   exerciseNameChars: 60,
   catalog: 1000,
   feedPage: 50,
+  commentChars: 280,
+  commentsPerWorkout: 50,
   bodyChars: 200000,
   // Times must be after this and at most a day ahead of now.
   earliestTime: Date.UTC(2020, 0, 1),
@@ -427,6 +432,10 @@ var ACTIONS = new Map([
         };
         deps.db.deleteRows('sets', ofThisWorkout);
         deps.db.deleteRows('voice_notes', ofThisWorkout);
+        deps.db.deleteRows('kudos', function (row) {
+          return cellText(row[0]) === workoutId;
+        });
+        deps.db.deleteRows('comments', ofThisWorkout);
         deps.db.deleteRows('workouts', function (row) {
           return cellText(row[WORKOUT.id]) === workoutId;
         });
@@ -482,7 +491,7 @@ var ACTIONS = new Map([
         return cellText(row[WORKOUT.userId]) === caller.me.userId;
       });
       return ok({
-        workouts: workoutCards(deps.db, own.map(workoutFromRow).sort(newestFirst)).map(function (c) {
+        workouts: workoutCards(deps.db, own.map(workoutFromRow).sort(newestFirst), caller).map(function (c) {
           return c.card;
         }),
       });
@@ -499,10 +508,7 @@ var ACTIONS = new Map([
       }
 
       // Only Workouts of current members (not paused); by display name, never by email or user_id.
-      var memberByUserId = new Map();
-      caller.members.forEach(function (member) {
-        if (member.email && member.userId && member.idOk) memberByUserId.set(member.userId, member);
-      });
+      var memberByUserId = activeMemberMap(caller.members);
       var posts = deps.db
         .readRows('workouts')
         .filter(function (row) {
@@ -518,13 +524,96 @@ var ACTIONS = new Map([
 
       var page = posts.slice(0, limit);
       return ok({
-        items: workoutCards(deps.db, page).map(function (c) {
+        items: workoutCards(deps.db, page, caller).map(function (c) {
           var item = c.card;
           item.author = memberByUserId.get(c.userId).name;
           item.isYou = c.userId === caller.me.userId;
           return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
+      });
+    },
+  ],
+  [
+    'toggleReaction',
+    function (body, caller, deps) {
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
+      if (typeof body.emoji !== 'string' || REACTION_EMOJIS.indexOf(body.emoji) === -1) return fail('bad_request');
+      var workoutId = body.workoutId;
+      var emoji = body.emoji;
+      return deps.lock.withLock(function () {
+        var target = findActiveWorkout(deps.db, workoutId, caller.members);
+        if (!target) return fail('not_found');
+        if (target.userId === caller.me.userId) return fail('bad_request');
+        deps.db.ensureTab('kudos', TABS.kudos);
+        var existing = deps.db.readRows('kudos').filter(function (row) {
+          return cellText(row[0]) === workoutId && cellText(row[1]) === caller.me.userId;
+        })[0];
+        deps.db.deleteRows('kudos', function (row) {
+          return cellText(row[0]) === workoutId && cellText(row[1]) === caller.me.userId;
+        });
+        if (existing && cellText(existing[2]) === emoji) {
+          deps.flush();
+          return ok({ active: false, emoji: null });
+        }
+        appendWithRoom(deps.db, 'kudos', [[asText(workoutId), asText(caller.me.userId), asText(emoji), asText(new Date(deps.nowMs()).toISOString())]]);
+        deps.flush();
+        return ok({ active: true, emoji: emoji });
+      });
+    },
+  ],
+  [
+    'addComment',
+    function (body, caller, deps) {
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
+      if (typeof body.body !== 'string') return fail('bad_request');
+      var text = body.body.trim();
+      if (!text || text.length > LIMITS.commentChars) return fail('bad_request');
+      var workoutId = body.workoutId;
+      return deps.lock.withLock(function () {
+        if (!findActiveWorkout(deps.db, workoutId, caller.members)) return fail('not_found');
+        deps.db.ensureTab('comments', TABS.comments);
+        var count = deps.db.readRows('comments').filter(function (row) {
+          return cellText(row[1]) === workoutId;
+        }).length;
+        if (count >= LIMITS.commentsPerWorkout) return fail('bad_request');
+        var commentId = deps.newId();
+        var createdAt = new Date(deps.nowMs()).toISOString();
+        appendWithRoom(deps.db, 'comments', [[asText(commentId), asText(workoutId), asText(caller.me.userId), asText(text), asText(createdAt)]]);
+        deps.flush();
+        return ok({
+          comment: {
+            id: commentId,
+            workout_id: workoutId,
+            author: caller.me.name,
+            isYou: true,
+            body: text,
+            created_at: createdAt,
+          },
+        });
+      });
+    },
+  ],
+  [
+    'deleteComment',
+    function (body, caller, deps) {
+      if (typeof body.commentId !== 'string' || !UUID.test(body.commentId)) return fail('bad_request');
+      var commentId = body.commentId;
+      return deps.lock.withLock(function () {
+        var existing = deps.db.readRows('comments').filter(function (row) {
+          return cellText(row[0]) === commentId;
+        })[0];
+        if (!existing) return fail('not_found');
+        var workoutId = cellText(existing[1]);
+        var authorId = cellText(existing[2]);
+        var isAuthor = authorId === caller.me.userId;
+        var isWorkoutOwner = !!findOwnWorkout(deps.db, workoutId, caller.me.userId);
+        if (!isAuthor && !isWorkoutOwner) return fail('not_found');
+        deps.db.deleteRows('comments', function (row) {
+          return cellText(row[0]) === commentId;
+        });
+        deps.flush();
+        return ok({ deleted: true });
       });
     },
   ],
@@ -575,19 +664,43 @@ function readExercises(db) {
   return exercises;
 }
 
+function activeMemberMap(members) {
+  var map = new Map();
+  (members || []).forEach(function (member) {
+    if (member.email && member.userId && member.idOk) map.set(member.userId, member);
+  });
+  return map;
+}
+
+function findActiveWorkout(db, workoutId, members) {
+  var memberByUserId = activeMemberMap(members);
+  var existing = db.readRows('workouts').filter(function (row) {
+    return cellText(row[WORKOUT.id]) === workoutId;
+  })[0];
+  if (!existing) return null;
+  var userId = cellText(existing[WORKOUT.userId]);
+  return memberByUserId.has(userId) ? { row: existing, userId: userId } : null;
+}
+
 // The cards of these Workouts, in the same order: sets by position (with the exercise's name), voice notes by
-// time. Sets and voice notes with no workouts row are left out.
-function workoutCards(db, workouts) {
+// time, plus kudos and comments. Sets and voice notes with no workouts row are left out.
+function workoutCards(db, workouts, caller) {
   var exerciseById = new Map(
     readExercises(db).map(function (e) {
       return [e.id, e];
     }),
   );
+  var memberByUserId = activeMemberMap(caller && caller.members);
+  var callerUserId = caller && caller.me ? caller.me.userId : '';
   var setsById = new Map();
   var notesById = new Map();
+  var kudosById = new Map();
+  var commentsById = new Map();
   workouts.forEach(function (w) {
     setsById.set(w.id, []);
     notesById.set(w.id, []);
+    kudosById.set(w.id, []);
+    commentsById.set(w.id, []);
   });
   db.readRows('sets').forEach(function (row) {
     var list = setsById.get(cellText(row[1]));
@@ -609,6 +722,33 @@ function workoutCards(db, workouts) {
     var list = notesById.get(cellText(row[1]));
     if (list) list.push({ text: cellText(row[2]), created_at: cellText(row[3]) });
   });
+  db.readRows('kudos').forEach(function (row) {
+    var list = kudosById.get(cellText(row[0]));
+    var memberId = cellText(row[1]);
+    var emoji = cellText(row[2]);
+    var member = memberByUserId.get(memberId);
+    if (!list || !member || REACTION_EMOJIS.indexOf(emoji) === -1) return;
+    list.push({
+      emoji: emoji,
+      author: member.name,
+      isYou: memberId === callerUserId,
+      created_at: cellText(row[3]),
+    });
+  });
+  db.readRows('comments').forEach(function (row) {
+    var list = commentsById.get(cellText(row[1]));
+    var memberId = cellText(row[2]);
+    var member = memberByUserId.get(memberId);
+    if (!list || !member) return;
+    list.push({
+      id: cellText(row[0]),
+      workout_id: cellText(row[1]),
+      author: member.name,
+      isYou: memberId === callerUserId,
+      body: cellText(row[3]),
+      created_at: cellText(row[4]),
+    });
+  });
   return workouts.map(function (w) {
     return {
       userId: w.userId,
@@ -621,6 +761,12 @@ function workoutCards(db, workouts) {
           return a.position - b.position;
         }),
         voice_notes: notesById.get(w.id).sort(function (a, b) {
+          return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
+        }),
+        kudos: kudosById.get(w.id).sort(function (a, b) {
+          return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
+        }),
+        comments: commentsById.get(w.id).sort(function (a, b) {
           return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
         }),
       },
