@@ -176,6 +176,17 @@ function makeStyles(t: Theme) {
     categoryBadge: { width: 40, height: 40, borderRadius: 10, backgroundColor: t.onAvatar, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     categoryIcon: { width: 34, height: 34 },
     exerciseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+    prBadge: { backgroundColor: t.accentSoft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+    prBadgeText: { fontSize: 11, fontWeight: '800', color: t.accent, letterSpacing: 0.4 },
+    progressStatsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, paddingTop: 4 },
+    progressStatCell: { minWidth: 96 },
+    progressRow: { borderTopWidth: 1, borderTopColor: t.border, paddingTop: 10, gap: 6 },
+    progressRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    progressDate: { fontSize: 14, fontWeight: '700', color: t.text },
+    progressValue: { fontSize: 14, fontWeight: '700', color: t.text, fontVariant: ['tabular-nums'] },
+    progressBarTrack: { height: 8, borderRadius: 4, backgroundColor: t.segmentBackground, overflow: 'hidden' },
+    progressBarFill: { height: 8, borderRadius: 4, backgroundColor: t.accent },
+    progressMeta: { fontSize: 12, color: t.muted, fontVariant: ['tabular-nums'] },
   });
 }
 

@@ -26,8 +26,10 @@ export function WorkoutCard(props: {
   busy?: boolean;
   onEditSets?: () => void;
   onDelete?: () => void;
+  prExerciseIds?: Set<string>;
+  aliases?: Record<string, string>;
 }) {
-  const { card, name, avatarName, picture, waiting, language, weightUnit = 'kg', converting, onConvertVoiceNotes, busy, onEditSets, onDelete } = props;
+  const { card, name, avatarName, picture, waiting, language, weightUnit = 'kg', converting, onConvertVoiceNotes, busy, onEditSets, onDelete, prExerciseIds, aliases } = props;
   const styles = useStyles();
   const stats = cardStats(card.sets, weightUnit);
   const duration = workoutDuration(card.started_at, card.finished_at);
@@ -66,6 +68,8 @@ export function WorkoutCard(props: {
         const expanded = !!expandedExercises[group.exercise_id];
         const visibleSets = hasMore && !expanded ? group.sets.slice(0, MAX_VISIBLE_SETS) : group.sets;
         const hiddenCount = group.sets.length - MAX_VISIBLE_SETS;
+        const canonicalExerciseId = aliases?.[group.exercise_id] ?? group.exercise_id;
+        const isPr = prExerciseIds?.has(canonicalExerciseId) ?? false;
         return (
           <View key={group.exercise_id} style={styles.exerciseSection}>
             <View style={styles.exerciseHeader}>
@@ -79,7 +83,12 @@ export function WorkoutCard(props: {
                         importantForAccessibility="no"
                       />
                     </View>
-              <Text style={[styles.setLine, styles.setLineExercise]}>{group.exercise}</Text>
+                    <Text style={[styles.setLine, styles.setLineExercise]}>{group.exercise}</Text>
+                    {isPr && (
+                      <View style={styles.prBadge}>
+                        <Text style={styles.prBadgeText}>PR</Text>
+                      </View>
+                    )}
                 </View>
               <Text style={styles.exerciseCount}>
                 {group.sets.length} {group.sets.length === 1 ? 'set' : 'sets'}
