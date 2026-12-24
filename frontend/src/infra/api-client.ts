@@ -1,19 +1,32 @@
 import type { Category } from '@/domain/categories';
+import type {
+  CardSet,
+  FeedItem,
+  Kudos,
+  ReactionEmoji,
+  VoiceNote,
+  Workout,
+  WorkoutCard,
+  WorkoutComment,
+  WorkoutSet,
+} from '@/domain/workout/types';
+
+export type {
+  CardSet,
+  FeedItem,
+  Kudos,
+  ReactionEmoji,
+  VoiceNote,
+  Workout,
+  WorkoutCard,
+  WorkoutComment,
+  WorkoutSet,
+};
 
 // Calls to the Roku Pack Apps Script web app (backend/Code.js).
 
 export type Exercise = { id: string; category: Category; name: string; name_ja?: string };
-// A set as sent: position is its order in the whole Workout (1..N).
-export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
-export type VoiceNote = { text: string; created_at: string };
-// A finished Workout, as sent with saveWorkout.
-export type Workout = { id: string; date: string; started_at: string; finished_at: string; sets: WorkoutSet[]; voice_notes: VoiceNote[] };
-
-// A Workout as History and Activity show it: each set with its exercise's name and category.
-export type CardSet = WorkoutSet & { exercise: string; exercise_ja?: string; category: string };
-export type WorkoutCard = Omit<Workout, 'sets'> & { sets: CardSet[] };
 export type History = { workouts: WorkoutCard[] };
-export type FeedItem = WorkoutCard & { author: string; isYou: boolean };
 export type FeedPage = { items: FeedItem[]; nextCursor: string | null };
 
 // The script refused the sign-in (missing, invalid or expired token).
@@ -40,6 +53,9 @@ export type ApiClient = {
   updateWorkoutSets(workoutId: string, sets: WorkoutSet[], idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
   feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
+  toggleReaction(workoutId: string, emoji: ReactionEmoji, idToken?: string): Promise<{ active: boolean; emoji: ReactionEmoji | null }>;
+  addComment(workoutId: string, body: string, idToken?: string): Promise<WorkoutComment>;
+  deleteComment(commentId: string, idToken?: string): Promise<void>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -119,6 +135,18 @@ export function createApiClient(options: {
     async feed(cursor, idToken) {
       const data = await call('feed', cursor ? { cursor } : {}, idToken);
       return { items: data.items ?? [], nextCursor: data.nextCursor ?? null };
+    },
+    async toggleReaction(workoutId, emoji, idToken) {
+      const data = await call('toggleReaction', { workoutId, emoji }, idToken);
+      return { active: Boolean(data.active), emoji: (data.emoji ?? null) as ReactionEmoji | null };
+    },
+    async addComment(workoutId, body, idToken) {
+      const data = await call('addComment', { workoutId, body }, idToken);
+      if (!data.comment || typeof data.comment.id !== 'string') throw new ApiError('bad_response');
+      return data.comment;
+    },
+    async deleteComment(commentId, idToken) {
+      await call('deleteComment', { commentId }, idToken);
     },
   };
 }
