@@ -63,8 +63,27 @@ function notifyIdleMinutes(minutes: number) {
   }
 }
 
+type LanguageListener = (language: SpeechLanguage) => void;
+const languageListeners = new Set<LanguageListener>();
+
+export function subscribeLanguage(listener: LanguageListener): () => void {
+  languageListeners.add(listener);
+  return () => {
+    languageListeners.delete(listener);
+  };
+}
+
+function notifyLanguage(language: SpeechLanguage) {
+  for (const listener of languageListeners) {
+    listener(language);
+  }
+}
+
 export const saveLogMode = (mode: LogMode) => AsyncStorage.setItem(MODE_KEY, mode);
-export const saveSpeechLanguage = (language: SpeechLanguage) => AsyncStorage.setItem(LANGUAGE_KEY, language);
+export async function saveSpeechLanguage(language: SpeechLanguage): Promise<void> {
+  await AsyncStorage.setItem(LANGUAGE_KEY, language);
+  notifyLanguage(language);
+}
 
 export async function saveIdleMinutes(minutes: number): Promise<void> {
   const normalized = parseIdleMinutes(minutes);

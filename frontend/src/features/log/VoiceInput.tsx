@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef, type MutableRefObject }
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { attachHoldPress } from '@/features/log/hold-press';
@@ -25,6 +26,7 @@ export function VoiceInput(props: {
 }) {
   const { language, visible, onSave, onEdit, handle, onDraftChange, draftKey, textDraftKey } = props;
   const styles = useStyles();
+  const { t } = useI18n();
   const theme = useTheme();
   // The live draft; `lines` is its copy for rendering.
   const draft = useRef(createDraftSnapshot<VoiceLine[]>([], (l) => !!joinLines(l))).current;
@@ -105,28 +107,30 @@ export function VoiceInput(props: {
           <View
             ref={micButton}
             role="button"
-            aria-label="Hold to talk"
+            aria-label={t('holdToTalk')}
             style={[styles.micButton, listening && styles.micButtonListening]}
           >
             <Text selectable={false} style={styles.micIcon}>
               🎙️
             </Text>
             <Text selectable={false} style={[styles.micText, listening && styles.micTextListening]}>
-              {listening ? 'Listening… release to stop' : 'Hold to talk'}
+              {listening ? t('listeningRelease') : t('holdToTalk')}
             </Text>
           </View>
         </View>
         <Text selectable={false} style={styles.micHint}>
-          Hold, speak one set, let go
+          {t('micHint')}
         </Text>
       </View>
       {message && <Text style={styles.warning}>{message}</Text>}
       <Pressable style={styles.textLinkButton} onPress={() => changeLines((current) => [...current, newLine('')])}>
-        <Text style={styles.textLink}>+ Type a line</Text>
+        <Text style={styles.textLink}>{t('typeALine')}</Text>
       </Pressable>
       {filledLines > 0 && (
         <Pressable style={styles.button} onPress={save}>
-          <Text style={styles.buttonText}>Add to workout ({filledLines} {filledLines === 1 ? 'line' : 'lines'})</Text>
+          <Text style={styles.buttonText}>
+            {t('addToWorkoutCount', { count: filledLines, unit: filledLines === 1 ? t('lineSingular') : t('linePlural') })}
+          </Text>
         </Pressable>
       )}
       {[...lines].reverse().map((line) => (
@@ -138,7 +142,7 @@ export function VoiceInput(props: {
           {line.text.trim().length > 0 && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Repeat line"
+              accessibilityLabel={t('repeatLine')}
               style={styles.repeatButton}
               onPress={() => changeLines((current) => duplicateLine(current, line.id))}
             >
@@ -146,7 +150,7 @@ export function VoiceInput(props: {
             </Pressable>
           )}
           <Pressable
-            accessibilityLabel="Remove line"
+            accessibilityLabel={t('removeLine')}
             style={styles.removeButton}
             onPress={() => changeLines((current) => current.filter((l) => l.id !== line.id))}
           >

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
 import { services } from '@/infra/services';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { NotificationsModal } from '@/ui/NotificationsModal';
@@ -15,6 +16,7 @@ import { useSessionChange } from '@/ui/use-session';
 // Settings, Switch account and Sign out.
 export function AccountMenu() {
   const styles = useStyles();
+  const { t } = useI18n();
   const [user, setUser] = useState(getSignedInUser);
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -58,12 +60,12 @@ export function AccountMenu() {
 
   return (
     <View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Account" style={styles.headerButton} onPress={() => setOpen((o) => !o)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('accountLabel')} style={styles.headerButton} onPress={() => setOpen((o) => !o)}>
         <Avatar name={user.name || user.email} picture={user.picture} size={36} />
       </Pressable>
       {/* Over the whole screen, so a tap outside the menu closes it. */}
       <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>
-        <Pressable accessibilityLabel="Close the account menu" style={styles.backdrop} onPress={() => setOpen(false)} />
+        <Pressable accessibilityLabel={t('closeAccountMenu')} style={styles.backdrop} onPress={() => setOpen(false)} />
         <View style={[styles.menu, { top: insets.top + 56, right: 16 }]}>
           <Text style={styles.menuName}>{user.name}</Text>
           <Text style={styles.menuEmail}>{user.email}</Text>
@@ -75,7 +77,7 @@ export function AccountMenu() {
               setNotifOpen(true);
             }}
           >
-            <Text style={styles.menuButtonText}>Notifications</Text>
+            <Text style={styles.menuButtonText}>{t('notifications')}</Text>
             {unreadCount > 0 ? (
               <View style={styles.notifBadge}>
                 <Text style={styles.notifBadgeText}>{unreadCount}</Text>
@@ -90,13 +92,13 @@ export function AccountMenu() {
               setSettingsOpen(true);
             }}
           >
-            <Text style={styles.menuButtonText}>Settings</Text>
+            <Text style={styles.menuButtonText}>{t('settings')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={() => leave('switch')}>
-            <Text style={styles.menuButtonText}>Switch account</Text>
+            <Text style={styles.menuButtonText}>{t('switchAccount')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={() => leave('signedOut')}>
-            <Text style={styles.menuButtonText}>Sign out</Text>
+            <Text style={styles.menuButtonText}>{t('signOut')}</Text>
           </Pressable>
         </View>
       </Modal>

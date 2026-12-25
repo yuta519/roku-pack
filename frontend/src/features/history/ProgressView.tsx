@@ -8,6 +8,7 @@ import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { exerciseIcon } from '@/ui/exercise-icons';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
 export function ProgressView(props: {
@@ -18,6 +19,7 @@ export function ProgressView(props: {
 }) {
   const { cards, aliases, language, weightUnit } = props;
   const styles = useStyles();
+  const { t } = useI18n();
 
   const exercises = useMemo(() => listHistoryExercises(cards, language, aliases), [cards, language, aliases]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function ProgressView(props: {
   if (exercises.length === 0) {
     return (
       <View style={styles.card}>
-        <Text style={styles.note}>No exercise sets logged yet.</Text>
+        <Text style={styles.note}>{t('noExerciseSetsYet')}</Text>
       </View>
     );
   }
@@ -86,7 +88,7 @@ export function ProgressView(props: {
                   {exerciseDisplayName({ name: progress.name, name_ja: progress.nameJa }, language)}
                 </Text>
               </View>
-              <Text style={styles.unitNote}>Weights in {weightUnit}</Text>
+              <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>
             </View>
 
             <View style={styles.progressStatsGrid}>
@@ -94,7 +96,7 @@ export function ProgressView(props: {
                 <Text style={styles.statNumber}>
                   {progress.prs.maxWeightKg > 0 ? displayWeight(progress.prs.maxWeightKg) : 'BW'}
                 </Text>
-                <Text style={styles.statLabel}>Best PR</Text>
+                <Text style={styles.statLabel}>{t('bestPr')}</Text>
               </View>
               <View style={styles.progressStatCell}>
                 <Text style={styles.statNumber}>
@@ -102,7 +104,7 @@ export function ProgressView(props: {
                     ? `${Math.round(toDisplayWeight(progress.prs.bestEst1rmKg, weightUnit))} ${weightUnit}`
                     : '—'}
                 </Text>
-                <Text style={styles.statLabel}>Est. 1RM</Text>
+                <Text style={styles.statLabel}>{t('est1rm')}</Text>
               </View>
               <View style={styles.progressStatCell}>
                 <Text style={styles.statNumber}>
@@ -110,17 +112,17 @@ export function ProgressView(props: {
                     ? `${Math.round(toDisplayWeight(progress.prs.bestSessionVolumeKg, weightUnit)).toLocaleString('en-US')} ${weightUnit}`
                     : '—'}
                 </Text>
-                <Text style={styles.statLabel}>Best Volume</Text>
+                <Text style={styles.statLabel}>{t('bestVolume')}</Text>
               </View>
               <View style={styles.progressStatCell}>
                 <Text style={styles.statNumber}>{progress.sessions.length}</Text>
-                <Text style={styles.statLabel}>{progress.sessions.length === 1 ? 'Session' : 'Sessions'}</Text>
+                <Text style={styles.statLabel}>{progress.sessions.length === 1 ? t('sessionSingular') : t('sessionPlural')}</Text>
               </View>
             </View>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.dayTitle}>Progression</Text>
+            <Text style={styles.dayTitle}>{t('progression')}</Text>
             {progress.sessions.map((session) => {
               const ratio =
                 progress.prs.maxWeightKg > 0
@@ -139,7 +141,7 @@ export function ProgressView(props: {
                       <Text style={styles.progressDate}>{formatShortDate(session.date)}</Text>
                       {session.isWeightPr && (
                         <View style={styles.prBadge}>
-                          <Text style={styles.prBadgeText}>PR</Text>
+                          <Text style={styles.prBadgeText}>{t('prBadge')}</Text>
                         </View>
                       )}
                     </View>
@@ -151,9 +153,12 @@ export function ProgressView(props: {
                     <View style={[styles.progressBarFill, { width: widthPct }]} />
                   </View>
                   <Text style={styles.progressMeta}>
-                    {session.setCount} {session.setCount === 1 ? 'set' : 'sets'}
-                    {session.est1rmKg > 0 ? ` · Est. 1RM ${est1rmDisplay} ${weightUnit}` : ''}
-                    {session.sessionVolumeKg > 0 ? ` · Vol ${volumeDisplay} ${weightUnit}` : ''}
+                    {t('setCountLabel', {
+                      count: session.setCount,
+                      unit: session.setCount === 1 ? t('setSingular') : t('setPlural'),
+                    })}
+                    {session.est1rmKg > 0 ? ` · ${t('est1rm')} ${est1rmDisplay} ${weightUnit}` : ''}
+                    {session.sessionVolumeKg > 0 ? ` · ${volumeDisplay} ${weightUnit}` : ''}
                   </Text>
                 </View>
               );

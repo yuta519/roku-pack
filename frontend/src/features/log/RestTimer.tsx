@@ -11,10 +11,12 @@ import {
   startRestTimer,
   tickRestTimer,
 } from '@/domain/rest-timer';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
 export function RestTimer() {
   const styles = useStyles();
+  const { t } = useI18n();
   const [timer, setTimer] = useState(() => createRestTimer(90));
   const [expanded, setExpanded] = useState(false);
 
@@ -30,12 +32,12 @@ export function RestTimer() {
   const showClock = expanded || timer.status !== 'idle';
   const primaryLabel =
     timer.status === 'running'
-      ? 'Pause'
+      ? t('restPause')
       : timer.status === 'paused'
-        ? 'Resume'
+        ? t('restResume')
         : timer.status === 'done'
-          ? 'Restart'
-          : 'Start';
+          ? t('restRestart')
+          : t('restStart');
 
   const handlePrimary = () => {
     const nowMs = Date.now();
@@ -51,10 +53,10 @@ export function RestTimer() {
         onPress={() => setExpanded((prev) => !prev)}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
-        accessibilityLabel="Toggle rest timer"
+        accessibilityLabel={t('restTimer')}
       >
         <Text style={[styles.restTimerLabel, isDone && styles.restTimerLabelDone]}>
-          {isDone ? '⏱ Rest done!' : '⏱ Rest timer'}
+          ⏱ {isDone ? t('restDone') : t('restTimer')}
         </Text>
         <View style={styles.restTimerHeaderRight}>
           {showClock && (
@@ -101,7 +103,7 @@ export function RestTimer() {
               style={[styles.softButton, styles.buttonInRow, timer.status === 'idle' && styles.buttonDisabled]}
               onPress={() => setTimer((current) => resetRestTimer(current))}
             >
-              <Text style={styles.softButtonText}>Reset</Text>
+              <Text style={styles.softButtonText}>{t('restReset')}</Text>
             </Pressable>
           </View>
         </>

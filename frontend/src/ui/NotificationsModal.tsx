@@ -4,6 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'rea
 import type { AppNotification } from '@/infra/api-client';
 import { services } from '@/infra/services';
 import { formatCardTime } from '@/ui/cards';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
 export function NotificationsModal(props: {
@@ -13,6 +14,7 @@ export function NotificationsModal(props: {
 }) {
   const { visible, onClose, onUnreadChange } = props;
   const styles = useStyles();
+  const { t } = useI18n();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -32,11 +34,11 @@ export function NotificationsModal(props: {
           setUnreadCount(notifRes.page.unread_count);
           onUnreadChange?.(notifRes.page.unread_count);
         } else {
-          setError('Could not load notifications.');
+          setError(t('notificationsLoadError'));
         }
       })
       .catch(() => {
-        if (active) setError('Could not load notifications.');
+        if (active) setError(t('notificationsLoadError'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -44,7 +46,7 @@ export function NotificationsModal(props: {
     return () => {
       active = false;
     };
-  }, [visible, onUnreadChange]);
+  }, [visible, onUnreadChange, t]);
 
   async function markOneRead(n: AppNotification) {
     if (n.read) return;
@@ -92,18 +94,18 @@ export function NotificationsModal(props: {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close notifications" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={onClose} />
         <View style={[styles.card, { width: '100%', maxWidth: 440, maxHeight: '85%' }]}>
           <View style={styles.calendarHeader}>
-            <Text style={styles.menuName}>Notifications</Text>
+            <Text style={styles.menuName}>{t('notifications')}</Text>
             <View style={styles.buttonRow}>
               {unreadCount > 0 ? (
                 <Pressable accessibilityRole="button" style={styles.softButton} onPress={markAllRead}>
-                  <Text style={styles.softButtonText}>Mark all read</Text>
+                  <Text style={styles.softButtonText}>{t('markAllRead')}</Text>
                 </Pressable>
               ) : null}
               <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
-                <Text style={styles.softButtonText}>Close</Text>
+                <Text style={styles.softButtonText}>{t('close')}</Text>
               </Pressable>
             </View>
           </View>
@@ -115,7 +117,7 @@ export function NotificationsModal(props: {
           ) : (
             <ScrollView contentContainerStyle={{ gap: 8 }}>
               {items.length === 0 ? (
-                <Text style={styles.notifMeta}>No notifications yet.</Text>
+                <Text style={styles.notifMeta}>{t('noNotifications')}</Text>
               ) : (
                 items.map((n) => (
                   <Pressable

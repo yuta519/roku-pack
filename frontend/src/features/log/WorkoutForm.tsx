@@ -23,6 +23,7 @@ import {
 import { exerciseDisplayName } from '@/domain/exercises';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { ExercisePicker, type AddExercise } from '@/features/log/ExercisePicker';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
@@ -47,6 +48,7 @@ export function WorkoutForm(props: {
   const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t, categoryLabel } = useI18n();
   // The live draft; `exercises` is its copy for rendering.
   const draft = useRef(createDraftSnapshot<FormExercise[]>([emptyExercise()], formHasDraft)).current;
   const [exercises, setExercisesState] = useState<FormExercise[]>(draft.get);
@@ -139,26 +141,26 @@ export function WorkoutForm(props: {
             <View style={styles.exerciseRow}>
               {picked ? (
                 <View style={styles.lastTimeText}>
-                  <Text style={styles.categoryLabel}>{categoryName(picked.category).toUpperCase()}</Text>
+                  <Text style={styles.categoryLabel}>{categoryLabel(picked.category).toUpperCase()}</Text>
                   <Text style={styles.exerciseName}>{exerciseDisplayName(picked, language)}</Text>
                 </View>
               ) : (
-                <Text style={[styles.exerciseName, styles.lastTimeText]}>Exercise {exerciseIndex + 1}</Text>
+                <Text style={[styles.exerciseName, styles.lastTimeText]}>{t('exerciseN', { n: exerciseIndex + 1 })}</Text>
               )}
               {picked && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Change exercise"
+                  accessibilityLabel={t('changeExercise')}
                   disabled={saving}
                   style={styles.useButton}
                   onPress={() => changeExercise(exerciseIndex, { ...exercise, exercise: null })}
                 >
-                  <Text style={styles.useLink}>Change</Text>
+                  <Text style={styles.useLink}>{t('change')}</Text>
                 </Pressable>
               )}
               {exercises.length > 1 && (
                 <Pressable
-                  accessibilityLabel="Remove exercise"
+                  accessibilityLabel={t('removeExercise')}
                   disabled={saving}
                   style={styles.removeButton}
                   onPress={() => change(exercises.filter((_, i) => i !== exerciseIndex))}
@@ -182,38 +184,38 @@ export function WorkoutForm(props: {
             {last && (
               <View style={styles.lastTimeRow}>
                 <Text style={[styles.lastTime, styles.lastTimeText]}>
-                  Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
+                  {t('lastTimeLabel', { date: formatShortDate(last.date) })} <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
                 </Text>
                 {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Undo, put my typed sets back"
+                    accessibilityLabel={t('undo')}
                     disabled={saving}
                     style={styles.useButton}
                     onPress={undoLast}
                   >
                     <Text style={styles.lastTime}>
-                      Replaced · <Text style={styles.useLink}>Undo</Text>
+                      {t('replaced')} · <Text style={styles.useLink}>{t('undo')}</Text>
                     </Text>
                   </Pressable>
                 ) : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Use last time's sets"
+                    accessibilityLabel={t('use')}
                     disabled={saving}
                     style={styles.useButton}
                     onPress={() => applyLast(exercise.id, last)}
                   >
-                    <Text style={styles.useLink}>Use</Text>
+                    <Text style={styles.useLink}>{t('use')}</Text>
                   </Pressable>
                 )}
               </View>
             )}
             <View style={styles.setRow}>
-              <Text style={[styles.setNumber, styles.setHeader]}>SET</Text>
-              <Text style={[styles.lastCell, styles.setHeader]}>LAST</Text>
+              <Text style={[styles.setNumber, styles.setHeader]}>{t('setHeader')}</Text>
+              <Text style={[styles.lastCell, styles.setHeader]}>{t('lastHeader')}</Text>
               <Text style={[styles.numberHeader, styles.setHeader]}>{weightUnit.toUpperCase()}</Text>
-              <Text style={[styles.numberHeader, styles.setHeader]}>REPS</Text>
+              <Text style={[styles.numberHeader, styles.setHeader]}>{t('repsHeader')}</Text>
               <View style={styles.removeSlot} />
             </View>
             {exercise.sets.map((set, setIndex) => (
@@ -236,7 +238,7 @@ export function WorkoutForm(props: {
                   style={styles.numberInput}
                   editable={!saving}
                   keyboardType="number-pad"
-                  placeholder="reps"
+                  placeholder={t('repsPlaceholder')}
                   placeholderTextColor={theme.placeholder}
                   value={set.reps}
                   onChangeText={(reps) => changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, reps }))}
@@ -244,7 +246,7 @@ export function WorkoutForm(props: {
                 <View style={styles.removeSlot}>
                   {exercise.sets.length > 1 && (
                     <Pressable
-                      accessibilityLabel="Remove set"
+                      accessibilityLabel={t('removeSet')}
                       disabled={saving}
                       style={styles.removeButton}
                       onPress={() =>
@@ -262,17 +264,17 @@ export function WorkoutForm(props: {
               disabled={saving}
               onPress={() => changeExercise(exerciseIndex, addSet(exercise))}
             >
-              <Text style={styles.softButtonText}>+ Set</Text>
+              <Text style={styles.softButtonText}>{t('addSet')}</Text>
             </Pressable>
           </View>
         );
       })}
       <Pressable style={styles.softButton} disabled={saving} onPress={() => change([...exercises, emptyExercise()])}>
-        <Text style={styles.softButtonText}>+ Exercise</Text>
+        <Text style={styles.softButtonText}>{t('addExercise')}</Text>
       </Pressable>
       {canAdd && (
         <Pressable style={[styles.button, saving && styles.buttonDisabled]} disabled={saving} onPress={save}>
-          <Text style={styles.buttonText}>Add to workout</Text>
+          <Text style={styles.buttonText}>{t('addToWorkout')}</Text>
         </Pressable>
       )}
       {error && <Text style={styles.warning}>{error}</Text>}

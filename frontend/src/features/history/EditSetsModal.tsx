@@ -6,6 +6,7 @@ import { buildUpdatedSets, toEditableSets, type EditableSet } from '@/domain/edi
 import { exerciseDisplayName } from '@/domain/exercises';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -21,6 +22,7 @@ export function EditSetsModal(props: {
   const { card, language, weightUnit = 'kg', busy, error, onCancel, onSave } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [drafts, setDrafts] = useState<EditableSet[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -50,13 +52,13 @@ export function EditSetsModal(props: {
   return (
     <Modal visible={!!card} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close edit sets" style={styles.backdrop} onPress={busy ? undefined : onCancel} />
+        <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={busy ? undefined : onCancel} />
         <View style={[styles.card, styles.modalCard]}>
-          <Text style={styles.dayTitle}>Edit sets</Text>
+          <Text style={styles.dayTitle}>{t('editSets')}</Text>
           <View style={styles.setRow}>
-            <Text style={[styles.setHeader, styles.itemText]}>SET</Text>
+            <Text style={[styles.setHeader, styles.itemText]}>{t('setHeader')}</Text>
             <Text style={[styles.setHeader, styles.numberHeader]}>{weightUnit.toUpperCase()}</Text>
-            <Text style={[styles.setHeader, styles.numberHeader]}>REPS</Text>
+            <Text style={[styles.setHeader, styles.numberHeader]}>{t('repsHeader')}</Text>
           </View>
           <ScrollView style={styles.dropdownList} contentContainerStyle={styles.modeContent}>
             {drafts.map((draft, index) => {
@@ -98,7 +100,7 @@ export function EditSetsModal(props: {
               style={[styles.softButton, styles.buttonInRow, busy && styles.buttonDisabled]}
               onPress={onCancel}
             >
-              <Text style={styles.softButtonText}>Cancel</Text>
+              <Text style={styles.softButtonText}>{t('cancel')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -106,7 +108,7 @@ export function EditSetsModal(props: {
               style={[styles.primarySmallButton, styles.buttonInRow, busy && styles.buttonDisabled]}
               onPress={handleSave}
             >
-              <Text style={styles.primarySmallButtonText}>{busy ? 'Saving…' : 'Save'}</Text>
+              <Text style={styles.primarySmallButtonText}>{busy ? t('saving') : t('save')}</Text>
             </Pressable>
           </View>
         </View>

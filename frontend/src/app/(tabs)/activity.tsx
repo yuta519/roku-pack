@@ -5,10 +5,11 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } fr
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadLogPreferences, subscribeWeightUnit } from '@/infra/log-preferences';
+import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -20,6 +21,7 @@ import { WorkoutCard } from '@/ui/WorkoutCard';
 export default function ActivityScreen() {
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
@@ -30,6 +32,7 @@ export default function ActivityScreen() {
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
+  useEffect(() => subscribeLanguage(setLanguage), []);
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
@@ -209,12 +212,12 @@ export default function ActivityScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="Activity"
+        title={t('tabActivity')}
         account
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh the feed"
+            accessibilityLabel={t('refresh')}
             disabled={refreshing}
             style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
             onPress={() => refresh({ recheck: true })}
@@ -222,10 +225,10 @@ export default function ActivityScreen() {
             {refreshing ? (
               <>
                 <ActivityIndicator size="small" color={theme.accent} />
-                <Text style={styles.headerButtonText}>Refreshing…</Text>
+                <Text style={styles.headerButtonText}>{t('refreshing')}</Text>
               </>
             ) : (
-              <Text style={styles.headerButtonText}>↻ Refresh</Text>
+              <Text style={styles.headerButtonText}>{t('refresh')}</Text>
             )}
           </Pressable>
         }
@@ -245,18 +248,18 @@ export default function ActivityScreen() {
         }
         ListHeaderComponent={
           <>
-            {result === 'offline' && <Text style={styles.status}>Offline · showing saved feed</Text>}
+            {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}
             <SyncProblem result={result} onSignedIn={() => refresh()} />
           </>
         }
         ListEmptyComponent={
           // A non-member sees only the message.
-          result === 'notMember' ? undefined : <Text style={styles.note}>{refreshing ? 'Loading…' : 'No workouts yet.'}</Text>
+          result === 'notMember' ? undefined : <Text style={styles.note}>{refreshing ? t('loading') : t('noWorkoutsYet')}</Text>
         }
         renderItem={({ item }) => (
           <WorkoutCard
             card={item}
-            name={item.isYou ? 'You' : item.author}
+            name={item.isYou ? t('you') : item.author}
             avatarName={item.author}
             picture={item.isYou ? getSignedInUser()?.picture : undefined}
             language={language}
@@ -271,7 +274,7 @@ export default function ActivityScreen() {
         ListFooterComponent={
           feed.nextCursor ? (
             <Pressable style={styles.softButton} disabled={loadingMore} onPress={loadMore}>
-              <Text style={styles.softButtonText}>{loadingMore ? 'Loading…' : 'Load more'}</Text>
+              <Text style={styles.softButtonText}>{loadingMore ? t('loading') : t('loadMore')}</Text>
             </Pressable>
           ) : undefined
         }

@@ -4,11 +4,12 @@ import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollVi
 
 import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadLogPreferences, subscribeWeightUnit } from '@/infra/log-preferences';
+import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import { detectWeightPrs } from '@/domain/progress';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -34,6 +35,7 @@ function historyRows(waiting: Card[], saved: Card[]): Row[] {
 export default function HistoryScreen() {
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [rows, setRows] = useState<Row[]>([]);
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SyncResult>('done');
@@ -49,6 +51,7 @@ export default function HistoryScreen() {
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
+  useEffect(() => subscribeLanguage(setLanguage), []);
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
@@ -275,7 +278,7 @@ export default function HistoryScreen() {
   const shown = selected ? rows.filter((row) => row.card.date === selected) : rows;
   const headerControls = (
     <>
-      {result === 'failed' ? <Text style={styles.warning}>Could not load your workouts.</Text> : <SyncProblem result={result} onSignedIn={load} />}
+      {result === 'failed' ? <Text style={styles.warning}>{t('historyLoadError')}</Text> : <SyncProblem result={result} onSignedIn={load} />}
       {convertNotice && <Text style={styles.warning}>{convertNotice}</Text>}
       {result !== 'notMember' && (
         <View style={styles.segmented}>
@@ -285,7 +288,7 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'workouts' }}
           >
-            <Text style={[styles.segmentText, tab === 'workouts' && styles.segmentTextSelected]}>Workouts</Text>
+            <Text style={[styles.segmentText, tab === 'workouts' && styles.segmentTextSelected]}>{t('segmentWorkouts')}</Text>
           </Pressable>
           <Pressable
             style={[styles.segment, tab === 'progress' && styles.segmentSelected]}
@@ -293,7 +296,7 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'progress' }}
           >
-            <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>Progress</Text>
+            <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>{t('segmentProgress')}</Text>
           </Pressable>
         </View>
       )}
@@ -302,12 +305,12 @@ export default function HistoryScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="History"
+        title={t('tabHistory')}
         account
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh workouts"
+            accessibilityLabel={t('refresh')}
             disabled={refreshing}
             style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
             onPress={handleRefresh}
@@ -315,10 +318,10 @@ export default function HistoryScreen() {
             {refreshing ? (
               <>
                 <ActivityIndicator size="small" color={theme.accent} />
-                <Text style={styles.headerButtonText}>Refreshing…</Text>
+                <Text style={styles.headerButtonText}>{t('refreshing')}</Text>
               </>
             ) : (
-              <Text style={styles.headerButtonText}>↻ Refresh</Text>
+              <Text style={styles.headerButtonText}>{t('refresh')}</Text>
             )}
           </Pressable>
         }
@@ -368,20 +371,20 @@ export default function HistoryScreen() {
               )}
               {selected && (
                 <Pressable style={styles.textLinkButton} onPress={() => setSelected(null)}>
-                  <Text style={styles.textLink}>{selected} — show all workouts</Text>
+                  <Text style={styles.textLink}>{t('showAllWorkouts', { date: selected })}</Text>
                 </Pressable>
               )}
             </>
           }
           ListEmptyComponent={
             result === 'notMember' ? undefined : (
-              <Text style={styles.note}>{refreshing ? 'Loading…' : selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
+              <Text style={styles.note}>{refreshing ? t('loading') : selected ? t('noWorkoutOnDay') : t('noWorkoutsYet')}</Text>
             )
           }
           renderItem={({ item }) => (
             <WorkoutCard
               card={item.card}
-              name="You"
+              name={t('you')}
               avatarName={user?.name || user?.email}
               picture={user?.picture}
               waiting={item.waiting}
@@ -442,15 +445,15 @@ export default function HistoryScreen() {
       >
         <View style={styles.modalOverlay}>
           <Pressable
-            accessibilityLabel="Close delete confirmation"
+            accessibilityLabel={t('close')}
             style={styles.backdrop}
             onPress={() => {
               if (!mutatingId) setDeletingCard(null);
             }}
           />
           <View style={[styles.card, styles.modalCard]}>
-            <Text style={styles.dayTitle}>Delete this workout?</Text>
-            <Text style={styles.note}>This removes the workout and its sets permanently.</Text>
+            <Text style={styles.dayTitle}>{t('deleteWorkoutTitle')}</Text>
+            <Text style={styles.note}>{t('deleteWorkoutBody')}</Text>
             {mutationError && <Text style={styles.warning}>{mutationError}</Text>}
             <View style={styles.buttonRow}>
               <Pressable
@@ -462,7 +465,7 @@ export default function HistoryScreen() {
                   setMutationError(null);
                 }}
               >
-                <Text style={styles.softButtonText}>Cancel</Text>
+                <Text style={styles.softButtonText}>{t('cancel')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -470,7 +473,7 @@ export default function HistoryScreen() {
                 style={[styles.dangerButton, styles.buttonInRow, !!mutatingId && styles.buttonDisabled]}
                 onPress={handleConfirmDelete}
               >
-                <Text style={styles.dangerButtonText}>{mutatingId ? 'Deleting…' : 'Delete'}</Text>
+                <Text style={styles.dangerButtonText}>{mutatingId ? t('deleting') : t('delete')}</Text>
               </Pressable>
             </View>
           </View>

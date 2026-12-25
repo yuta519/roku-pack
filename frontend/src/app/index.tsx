@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 
 import { getIdToken, getSession, getSignedInUser } from '@/infra/auth';
 import { services } from '@/infra/services';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -11,12 +12,13 @@ import { NotMember } from '@/ui/SyncProblem';
 
 export default function SignInScreen() {
   const styles = useStyles();
+  const { t } = useI18n();
   const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [notMember, setNotMember] = useState(false);
   // From the account menu: Switch account or Sign out.
   const { reason } = useLocalSearchParams<{ reason?: string }>();
-  const hint = reason === 'switch' ? 'Pick the account to use.' : reason === 'signedOut' ? 'Signed out.' : null;
+  const hint = reason === 'switch' ? t('signInSwitchHint') : reason === 'signedOut' ? t('signInSignedOutHint') : null;
 
   useEffect(() => {
     (async () => {
@@ -51,13 +53,13 @@ export default function SignInScreen() {
     else if (result === 'notMember') setNotMember(true);
     else {
       setNotMember(false);
-      setMessage(result === 'notConfigured' ? 'The app is not set up yet.' : 'Sign-in failed. Please try again.');
+      setMessage(result === 'notConfigured' ? t('appNotConfigured') : t('signInFailed'));
     }
   }
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Roku Pack" />
+      <ScreenHeader title={t('appTitle')} />
       {checked && (
         <View style={styles.center}>
           {notMember ? (

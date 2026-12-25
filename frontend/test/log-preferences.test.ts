@@ -9,6 +9,7 @@ import {
   saveUserPreferences,
   saveWeightUnit,
   subscribeIdleMinutes,
+  subscribeLanguage,
   subscribeWeightUnit,
 } from '@/infra/log-preferences';
 import { phoneSpeechLanguage } from '@/infra/speech';
@@ -77,4 +78,16 @@ test('loadUserPreferences and saveUserPreferences persist both weightUnit and id
 
   await saveUserPreferences({ idleMinutes: 0 });
   expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 0 });
+});
+
+test('subscribeLanguage notifies listeners on saveSpeechLanguage until unsubscribed', async () => {
+  const seen: string[] = [];
+  const unsubscribe = subscribeLanguage((lang) => seen.push(lang));
+
+  await saveSpeechLanguage('en-US');
+  await saveSpeechLanguage('ja-JP');
+  unsubscribe();
+  await saveSpeechLanguage('en-US');
+
+  expect(seen).toEqual(['en-US', 'ja-JP']);
 });
