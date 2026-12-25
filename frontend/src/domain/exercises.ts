@@ -1,5 +1,5 @@
 import type { Category } from '@/domain/categories';
-import type { Exercise } from '@/infra/api-client';
+import type { Exercise, WorkoutCard } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 
 // As the backend stores names: trimmed, inner spaces collapsed.
@@ -18,12 +18,48 @@ export const exerciseNames = (exercise: Exercise): string[] => [exercise.name, .
 export const findSameName = (catalog: Exercise[], category: Category, name: string) =>
   catalog.find((e) => e.category === category && exerciseNames(e).some((n) => nameKey(n) === nameKey(name)));
 
+const matchesQuery = (exercise: Exercise, query: string) =>
+  exerciseNames(exercise).some((n) => n.toLowerCase().includes(query));
+
 // A category's exercises by name; the search matches any part of either name, in any case.
 export function exercisesIn(catalog: Exercise[], category: Category, search: string): Exercise[] {
   const query = search.trim().toLowerCase();
   return catalog
-    .filter((e) => e.category === category && exerciseNames(e).some((n) => n.toLowerCase().includes(query)))
+    .filter((e) => e.category === category && matchesQuery(e, query))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Exercises across all categories matching EN or JA name, sorted by English name.
+export function searchAllExercises(catalog: Exercise[], query: string): Exercise[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return catalog.filter((e) => matchesQuery(e, q)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Up to `limit` most-recently-used exercises from workout history, resolved through `aliases` and `catalog`.
+export function recentExercises(
+  history: WorkoutCard[],
+  catalog: Exercise[],
+  aliases: Record<string, string> = {},
+  limit = 6,
+): Exercise[] {
+  if (limit <= 0 || history.length === 0 || catalog.length === 0) return [];
+  const byId = new Map(catalog.map((e) => [e.id, e]));
+  const sorted = [...history].sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0));
+  const seen = new Set<string>();
+  const recent: Exercise[] = [];
+  for (const card of sorted) {
+    for (const set of [...card.sets].sort((a, b) => a.position - b.position)) {
+      const id = aliases[set.exercise_id] ?? set.exercise_id;
+      if (seen.has(id)) continue;
+      const exercise = byId.get(id);
+      if (!exercise) continue;
+      seen.add(id);
+      recent.push(exercise);
+      if (recent.length >= limit) return recent;
+    }
+  }
+  return recent;
 }
 
 // The loaded catalog with the exercises still waiting to be sent.

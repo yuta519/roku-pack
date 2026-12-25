@@ -3,7 +3,7 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 
 import type { Exercise } from '@/infra/api-client';
 import { CATEGORIES, categoryName, type Category } from '@/domain/categories';
-import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn } from '@/domain/exercises';
+import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, searchAllExercises } from '@/domain/exercises';
 import type { SpeechLanguage } from '@/infra/speech';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 import { categoryIcon } from '@/ui/category-icons';
@@ -12,9 +12,10 @@ import { useTheme } from '@/ui/theme';
 
 export type AddExercise = (category: Category, name: string, nameJa?: string) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
 
-// Category first, then one of the group's exercises in it (searchable), or + Add exercise.
+// Quick-pick recent exercises, cross-category search when no category is chosen, or category-filtered dropdown + Add exercise.
 export function ExercisePicker(props: {
   catalog: Exercise[];
+  recent?: Exercise[];
   language: SpeechLanguage;
   category: Category | null;
   disabled: boolean;
@@ -22,7 +23,7 @@ export function ExercisePicker(props: {
   onPick(exercise: Exercise): void;
   onAdd: AddExercise;
 }) {
-  const { catalog, language, category, disabled, onCategory, onPick, onAdd } = props;
+  const { catalog, recent = [], language, category, disabled, onCategory, onPick, onAdd } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -35,6 +36,7 @@ export function ExercisePicker(props: {
   const [nameJa, setNameJa] = useState('');
 
   const matches = category ? exercisesIn(catalog, category, search) : [];
+  const allMatches = !category ? searchAllExercises(catalog, search) : [];
   const offer = category ? addExerciseOffer(catalog, category, search) : 'none';
   const close = category && confirming ? closeMatch(catalog, category, search) : undefined;
   const typed = search.trim().replace(/\s+/g, ' ');
@@ -54,6 +56,30 @@ export function ExercisePicker(props: {
 
   return (
     <View style={styles.modeContent}>
+      {recent.length > 0 && (
+        <View style={styles.recentSection}>
+          <Text style={styles.categoryLabel}>RECENT</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentChips} keyboardShouldPersistTaps="handled">
+            {recent.map((exercise) => (
+              <Pressable
+                key={exercise.id}
+                accessibilityRole="button"
+                disabled={disabled}
+                style={styles.recentChip}
+                onPress={() => {
+                  setOpen(false);
+                  setSearch('');
+                  setConfirming(false);
+                  setError(null);
+                  onPick(exercise);
+                }}
+              >
+                <Text style={styles.recentChipText}>{exerciseDisplayName(exercise, language)}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
       <View style={styles.chips} accessibilityRole="radiogroup">
         {CATEGORIES.map((c) => (
           <Pressable
@@ -184,7 +210,58 @@ export function ExercisePicker(props: {
           )}
         </>
       ) : (
-        <Text style={styles.note}>Pick a category.</Text>
+        <View style={styles.dropdownMenu}>
+          <TextInput
+            style={styles.searchInput}
+            editable={!disabled}
+            maxLength={WORKOUT_LIMITS.exerciseNameChars}
+            placeholder="Search all exercises..."
+            placeholderTextColor={theme.placeholder}
+            value={search}
+            onChangeText={(text) => {
+              setSearch(text);
+              setError(null);
+              setConfirming(false);
+            }}
+          />
+          {allMatches.length > 0 && (
+            <ScrollView style={styles.dropdownList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {allMatches.map((exercise) => (
+                <Pressable
+                  key={exercise.id}
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  style={styles.pickRow}
+                  onPress={() => {
+                    setSearch('');
+                    onPick(exercise);
+                  }}
+                >
+                  <View style={styles.pickRowContent}>
+                    <View style={styles.exerciseTitleRow}>
+                      <View style={styles.categoryBadge}>
+                        <Image
+                          source={categoryIcon(exercise.category)}
+                          style={styles.categoryIcon}
+                          resizeMode="contain"
+                          accessibilityElementsHidden
+                          importantForAccessibility="no"
+                        />
+                      </View>
+                      <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
+                    </View>
+                    <Text style={styles.categoryLabel}>{categoryName(exercise.category).toUpperCase()}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          {search.trim() ? (
+            allMatches.length === 0 && <Text style={styles.note}>No matching exercises. Pick a category to add one.</Text>
+          ) : (
+            <Text style={styles.note}>Pick a category or search across all exercises.</Text>
+          )}
+        </View>
       )}
     </View>
   );

@@ -10,14 +10,15 @@ import { categoryName, type Category } from '@/domain/categories';
 import { copyText } from '@/infra/clipboard';
 import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
-import { mergeCatalog } from '@/domain/exercises';
+import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
 import {
   DEFAULT_IDLE_MINUTES,
   IDLE_TIMEOUT_OPTIONS,
   evaluateIdleWorkout,
 } from '@/domain/idle-workout';
-import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
+import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, saveWeightUnit, type LogMode } from '@/infra/log-preferences';
+import type { WeightUnit } from '@/domain/weight-unit';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
 import { canFinish, needsDiscardConfirm, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
@@ -50,7 +51,7 @@ const failedText = (item: OutboxItem) =>
 
 export default function LogScreen() {
   const styles = useStyles();
-  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number } | null>(null);
+  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number; weightUnit: WeightUnit } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // The open Workout; undefined while it is being read.
   const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
@@ -139,6 +140,11 @@ export default function LogScreen() {
   const lastTime = useMemo(
     () => findLastTime([...(history.rows?.workouts ?? []), ...history.waiting], catalog.aliases),
     [history, catalog.aliases],
+  );
+
+  const recent = useMemo(
+    () => recentExercises([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
+    [history, catalog.exercises, catalog.aliases],
   );
 
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
@@ -309,6 +315,11 @@ export default function LogScreen() {
     saveIdleMinutes(idleMinutes);
   }
 
+  function changeWeightUnit(weightUnit: WeightUnit) {
+    setPreferences((current) => current && { ...current, weightUnit });
+    saveWeightUnit(weightUnit);
+  }
+
   const noteActivity = useCallback(() => {
     setMessage(null);
     setLastEditMs(Date.now());
@@ -441,7 +452,9 @@ export default function LogScreen() {
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm
                 catalog={catalog.exercises}
+                recent={recent}
                 language={preferences.language}
+                weightUnit={preferences.weightUnit}
                 aliases={catalog.aliases}
                 lastTime={lastTime}
                 onSave={addSets}
@@ -472,6 +485,7 @@ export default function LogScreen() {
             <ThisWorkout
               workout={workout}
               language={preferences.language}
+              weightUnit={preferences.weightUnit}
               busy={busyShown}
               canFinish={canFinish(workout.items.length, drafts)}
               confirmDiscard={needsDiscardConfirm(workout.items.length, drafts)}
@@ -517,6 +531,20 @@ export default function LogScreen() {
         )}
         {preferences && (
           <View style={styles.card}>
+            <Text style={styles.categoryLabel}>WEIGHT UNIT</Text>
+            <View style={styles.chips} accessibilityRole="radiogroup">
+              {(['kg', 'lb'] as const).map((unit) => (
+                <Pressable
+                  key={unit}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: preferences.weightUnit === unit }}
+                  style={[styles.chip, preferences.weightUnit === unit && styles.chipSelected]}
+                  onPress={() => changeWeightUnit(unit)}
+                >
+                  <Text style={[styles.chipText, preferences.weightUnit === unit && styles.chipTextSelected]}>{unit}</Text>
+                </Pressable>
+              ))}
+            </View>
             <Text style={styles.categoryLabel}>AUTO-FINISH IDLE WORKOUT</Text>
             <View style={styles.chips} accessibilityRole="radiogroup">
               {IDLE_TIMEOUT_OPTIONS.map((mins) => (

@@ -21,6 +21,7 @@ import {
   type Undo,
 } from '@/features/log/workout-form';
 import { exerciseDisplayName } from '@/domain/exercises';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import { ExercisePicker, type AddExercise } from '@/features/log/ExercisePicker';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
@@ -31,7 +32,9 @@ import type { DraftHandle } from '@/features/log/save-note';
 // exercise id; aliases maps ids made on the phone to canonical ones.
 export function WorkoutForm(props: {
   catalog: Exercise[];
+  recent?: Exercise[];
   language: SpeechLanguage;
+  weightUnit?: WeightUnit;
   aliases: Record<string, string>;
   lastTime: Map<string, LastTime>;
   onSave(sets: NewSet[]): Promise<boolean>;
@@ -41,7 +44,7 @@ export function WorkoutForm(props: {
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
 }) {
-  const { catalog, language, aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
+  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
   // The live draft; `exercises` is its copy for rendering.
@@ -68,7 +71,7 @@ export function WorkoutForm(props: {
 
   function applyLast(cardId: number, last: LastTime) {
     if (saving) return;
-    const result = applyLastTime(exercises, cardId, last.sets, Date.now());
+    const result = applyLastTime(exercises, cardId, last.sets, Date.now(), weightUnit);
     setExercises(() => result.exercises);
     setUndo(result.undo);
     setError(null);
@@ -100,7 +103,7 @@ export function WorkoutForm(props: {
 
   async function save(): Promise<boolean> {
     const saved = draft.get();
-    const result = readForm(saved, language);
+    const result = readForm(saved, language, weightUnit);
     if (!result.ok) {
       setError(result.error);
       return false;
@@ -120,7 +123,7 @@ export function WorkoutForm(props: {
 
   if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save };
   const hasDraft = formHasDraft(exercises);
-  const canAdd = readForm(exercises, language).ok;
+  const canAdd = readForm(exercises, language, weightUnit).ok;
   useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
   useEffect(() => () => {
     if (handle) handle.current = null;
@@ -167,6 +170,7 @@ export function WorkoutForm(props: {
             {!picked && (
               <ExercisePicker
                 catalog={catalog}
+                recent={recent}
                 language={language}
                 category={exercise.category}
                 disabled={saving}
@@ -178,7 +182,7 @@ export function WorkoutForm(props: {
             {last && (
               <View style={styles.lastTimeRow}>
                 <Text style={[styles.lastTime, styles.lastTimeText]}>
-                  Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets)}</Text>
+                  Last time, {formatShortDate(last.date)}: <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
                 </Text>
                 {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
                   <Pressable
@@ -208,7 +212,7 @@ export function WorkoutForm(props: {
             <View style={styles.setRow}>
               <Text style={[styles.setNumber, styles.setHeader]}>SET</Text>
               <Text style={[styles.lastCell, styles.setHeader]}>LAST</Text>
-              <Text style={[styles.numberHeader, styles.setHeader]}>KG</Text>
+              <Text style={[styles.numberHeader, styles.setHeader]}>{weightUnit.toUpperCase()}</Text>
               <Text style={[styles.numberHeader, styles.setHeader]}>REPS</Text>
               <View style={styles.removeSlot} />
             </View>
@@ -217,13 +221,13 @@ export function WorkoutForm(props: {
                 <Text style={styles.setNumber}>{setIndex + 1}</Text>
                 <Text style={styles.lastCell}>{(() => {
                     const past = last && lastSetNumbered(last, setIndex + 1);
-                    return past ? formatPastSet(past) : '';
+                    return past ? formatPastSet(past, weightUnit) : '';
                   })()}</Text>
                 <TextInput
                   style={styles.numberInput}
                   editable={!saving}
                   keyboardType="decimal-pad"
-                  placeholder="kg"
+                  placeholder={weightUnit}
                   placeholderTextColor={theme.placeholder}
                   value={set.kg}
                   onChangeText={(kg) => changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, kg }))}

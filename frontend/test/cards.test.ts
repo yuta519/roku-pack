@@ -23,6 +23,19 @@ test('set lines: grouped by exercise in workout order, sets in position order, a
   ]);
 });
 
+test('set lines: formats bodyweight as BW and converts to lb when selected', () => {
+  const mixed = [s('pu', 'Pull-up', 1, 12, 0), s('pu', 'Pull-up', 2, 10, 0), s('bp', 'Bench press', 3, 5, 61.2)];
+  expect(setLines(mixed, 'en-US', 'kg')).toEqual([
+    { exercise_id: 'pu', exercise: 'Pull-up', detail: 'BW × 12, × 10' },
+    { exercise_id: 'bp', exercise: 'Bench press', detail: '61.2 kg × 5' },
+  ]);
+  expect(setLines(mixed, 'en-US', 'lb')).toEqual([
+    { exercise_id: 'pu', exercise: 'Pull-up', detail: 'BW × 12, × 10' },
+    { exercise_id: 'bp', exercise: 'Bench press', detail: '134.9 lb × 5' },
+  ]);
+  expect(cardStats([s('bp', 'Bench press', 1, 5, 61.2)], 'lb')).toEqual({ exercises: 1, sets: 1, kg: '674.5' });
+});
+
 describe('exerciseGroups', () => {
   test('groups sets by exercise in workout order with 1-based setNumber', () => {
     expect(exerciseGroups(SETS)).toEqual([

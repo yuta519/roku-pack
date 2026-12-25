@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 
 import { setLines } from '@/ui/cards';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
 import { useStyles } from '@/ui/styles';
 
 // What one Save added, in one line per exercise.
-function itemText(item: WorkoutItem, language: SpeechLanguage): string {
+function itemText(item: WorkoutItem, language: SpeechLanguage, weightUnit: WeightUnit): string {
   if (item.kind === 'voice') return `🎙 ${item.text}`;
   const sets = item.sets.map((s, i) => ({ ...s, position: i + 1 }));
-  return setLines(sets, language)
+  return setLines(sets, language, weightUnit)
     .map((line) => `${line.exercise} ${line.detail}`)
     .join('\n');
 }
@@ -20,6 +21,7 @@ function itemText(item: WorkoutItem, language: SpeechLanguage): string {
 export function ThisWorkout(props: {
   workout: OpenWorkout;
   language: SpeechLanguage;
+  weightUnit?: WeightUnit;
   busy: boolean;
   canFinish: boolean;
   confirmDiscard: boolean;
@@ -27,7 +29,7 @@ export function ThisWorkout(props: {
   onFinish(): void;
   onDiscard(): void;
 }) {
-  const { workout, language, busy, canFinish, confirmDiscard, onRemove, onFinish, onDiscard } = props;
+  const { workout, language, weightUnit = 'kg', busy, canFinish, confirmDiscard, onRemove, onFinish, onDiscard } = props;
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
@@ -38,7 +40,7 @@ export function ThisWorkout(props: {
       {empty && <Text style={styles.note}>Nothing added yet. Each Add to workout shows here.</Text>}
       {workout.items.map((item) => (
         <View key={item.id} style={styles.itemRow}>
-          <Text style={styles.itemText}>{itemText(item, language)}</Text>
+          <Text style={styles.itemText}>{itemText(item, language, weightUnit)}</Text>
           <Pressable accessibilityLabel="Remove from this workout" disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
             <Text style={styles.removeText}>✕</Text>
           </Pressable>

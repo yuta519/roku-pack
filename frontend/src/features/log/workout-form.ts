@@ -4,6 +4,7 @@ import type { SpeechLanguage } from '@/infra/speech';
 import type { Category } from '@/domain/categories';
 import type { NewSet } from '@/domain/current-workout';
 import { WORKOUT_LIMITS } from '@/domain/limits';
+import { KG_PER_LB, toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
 
 // What the boxes hold, as typed.
 export type FormSet = { reps: string; kg: string };
@@ -17,9 +18,9 @@ let lastCardId = 0;
 export const emptyExercise = (): FormExercise => ({ id: ++lastCardId, category: null, exercise: null, sets: [{ reps: '', kg: '' }] });
 
 // "Use" on the last-time line: the card's sets become last time's sets.
-export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[]): FormExercise => ({
+export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[], unit: WeightUnit = 'kg'): FormExercise => ({
   ...exercise,
-  sets: sets.map((set) => ({ reps: String(set.reps), kg: String(set.weight_kg) })),
+  sets: sets.map((set) => ({ reps: String(set.reps), kg: String(toDisplayWeight(set.weight_kg, unit)) })),
 });
 
 // Whether "Use" would replace something the user typed.
@@ -37,10 +38,10 @@ export type Undo = { cardId: number; sets: FormSet[]; expiresAt: number } | null
 type PastSets = { reps: number; weight_kg: number }[];
 
 // "Use": the card's sets become last time's. Undo is offered only if the card had typed sets.
-export function applyLastTime(exercises: FormExercise[], cardId: number, last: PastSets, now: number) {
+export function applyLastTime(exercises: FormExercise[], cardId: number, last: PastSets, now: number, unit: WeightUnit = 'kg') {
   const card = exercises.find((e) => e.id === cardId);
   const undo: Undo = card && hasTypedSets(card) ? { cardId, sets: card.sets, expiresAt: now + UNDO_MS } : null;
-  return { exercises: exercises.map((e) => (e.id === cardId ? withLastSets(e, last) : e)), undo };
+  return { exercises: exercises.map((e) => (e.id === cardId ? withLastSets(e, last, unit) : e)), undo };
 }
 
 export const isUndoActive = (undo: Undo, now: number): undo is NonNullable<Undo> => undo !== null && now < undo.expiresAt;
@@ -76,18 +77,26 @@ export function parseReps(text: string): number | null {
   return Number.isSafeInteger(value) && value >= 1 && value <= MAX_REPS ? value : null;
 }
 
+// 0–1000 kg (converted from lb when unit is 'lb') with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
+export function parseWeightKg(text: string, unit: WeightUnit = 'kg'): number | null {
+  const raw = text.trim().replace(',', '.');
+  if (!raw) return 0;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(raw)) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return null;
+  const kg = toKg(value, unit);
+  return Number.isFinite(kg) && kg >= 0 && kg <= MAX_KG ? kg : null;
+}
+
 // 0–1000 with decimals ("60", "2,5", ".5", "5."); empty means bodyweight (0). Null if not valid.
 export function parseKg(text: string): number | null {
-  const kg = text.trim().replace(',', '.');
-  if (!kg) return 0;
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(kg)) return null;
-  const value = Number(kg);
-  return Number.isFinite(value) && value >= 0 && value <= MAX_KG ? value : null;
+  return parseWeightKg(text, 'kg');
 }
 
 // The sets of one form Save, in card order. Errors name the card and set as shown on screen.
-export function readForm(exercises: FormExercise[], language: SpeechLanguage = 'en-US'): FormResult {
+export function readForm(exercises: FormExercise[], language: SpeechLanguage = 'en-US', unit: WeightUnit = 'kg'): FormResult {
   const sets: NewSet[] = [];
+  const maxDisplay = unit === 'lb' ? Math.floor(MAX_KG / KG_PER_LB) : MAX_KG;
 
   for (const [cardIndex, card] of exercises.entries()) {
     const exercise = card.exercise;
@@ -100,8 +109,8 @@ export function readForm(exercises: FormExercise[], language: SpeechLanguage = '
       const reps = parseReps(set.reps);
       const place = `${exerciseDisplayName(exercise, language)}, set ${setIndex + 1}`;
       if (reps === null) return { ok: false, error: `${place}: reps must be a whole number from 1 to ${MAX_REPS}.` };
-      const kg = parseKg(set.kg);
-      if (kg === null) return { ok: false, error: `${place}: weight must be from 0 to ${MAX_KG} kg.` };
+      const kg = parseWeightKg(set.kg, unit);
+      if (kg === null) return { ok: false, error: `${place}: weight must be from 0 to ${maxDisplay} ${unit}.` };
       sets.push({ exercise_id: exercise.id, exercise: exercise.name, exercise_ja: exercise.name_ja, category: exercise.category, reps, weight_kg: kg });
       count += 1;
     }
