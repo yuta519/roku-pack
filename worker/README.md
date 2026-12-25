@@ -49,3 +49,21 @@ npm --prefix worker test
 
 - `GET /health` — Returns `{ ok: true, service: "roku-pack-relay", configured: { gasUrl, relaySecret } }`.
 - `POST /relay/ping` — Requires `Authorization: Bearer <RELAY_SHARED_SECRET>`. Returns `200 { ok: true, relay: "authenticated" }`, `401` if unauthorized, or `503` if `RELAY_SHARED_SECRET` is not configured.
+- `POST /mcp` — Stateless Streamable HTTP MCP endpoint (JSON-RPC 2.0) supporting `initialize`, `notifications/*`, `ping`, `tools/list`, and `tools/call` (`whoami`, `list_exercises`, `get_history`, `get_feed`, `add_exercise`, `save_workout`).
+
+## MCP Client Connection
+
+Pass your Roku Pack `rp1.` session token directly as the Bearer token, or configure `MCP_AUTH_TOKEN` + `ROKU_SESSION_TOKEN` secrets on the Worker for single-user static token mapping:
+
+```json
+{
+  "mcpServers": {
+    "roku-pack": {
+      "url": "https://<your-worker>.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-rp1-session-or-mcp-token>"
+      }
+    }
+  }
+}
+```
