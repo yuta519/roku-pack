@@ -14,10 +14,9 @@ import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
 import {
   DEFAULT_IDLE_MINUTES,
-  IDLE_TIMEOUT_OPTIONS,
   evaluateIdleWorkout,
 } from '@/domain/idle-workout';
-import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, saveWeightUnit, subscribeWeightUnit, type LogMode } from '@/infra/log-preferences';
+import { loadLogPreferences, saveLogMode, saveSpeechLanguage, subscribeIdleMinutes, subscribeWeightUnit, type LogMode } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
@@ -57,6 +56,14 @@ export default function LogScreen() {
     () =>
       subscribeWeightUnit((weightUnit) => {
         setPreferences((current) => (current ? { ...current, weightUnit } : current));
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      subscribeIdleMinutes((idleMinutes) => {
+        setPreferences((current) => (current ? { ...current, idleMinutes } : current));
       }),
     [],
   );
@@ -318,16 +325,6 @@ export default function LogScreen() {
     saveSpeechLanguage(language);
   }
 
-  function changeIdleMinutes(idleMinutes: number) {
-    setPreferences((current) => current && { ...current, idleMinutes });
-    saveIdleMinutes(idleMinutes);
-  }
-
-  function changeWeightUnit(weightUnit: WeightUnit) {
-    setPreferences((current) => current && { ...current, weightUnit });
-    saveWeightUnit(weightUnit);
-  }
-
   const noteActivity = useCallback(() => {
     setMessage(null);
     setLastEditMs(Date.now());
@@ -535,40 +532,6 @@ export default function LogScreen() {
                 </View>
               </View>
             ))}
-          </View>
-        )}
-        {preferences && (
-          <View style={styles.card}>
-            <Text style={styles.categoryLabel}>WEIGHT UNIT</Text>
-            <View style={styles.chips} accessibilityRole="radiogroup">
-              {(['kg', 'lb'] as const).map((unit) => (
-                <Pressable
-                  key={unit}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: preferences.weightUnit === unit }}
-                  style={[styles.chip, preferences.weightUnit === unit && styles.chipSelected]}
-                  onPress={() => changeWeightUnit(unit)}
-                >
-                  <Text style={[styles.chipText, preferences.weightUnit === unit && styles.chipTextSelected]}>{unit}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.categoryLabel}>AUTO-FINISH IDLE WORKOUT</Text>
-            <View style={styles.chips} accessibilityRole="radiogroup">
-              {IDLE_TIMEOUT_OPTIONS.map((mins) => (
-                <Pressable
-                  key={mins}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: preferences.idleMinutes === mins }}
-                  style={[styles.chip, preferences.idleMinutes === mins && styles.chipSelected]}
-                  onPress={() => changeIdleMinutes(mins)}
-                >
-                  <Text style={[styles.chipText, preferences.idleMinutes === mins && styles.chipTextSelected]}>
-                    {mins === 0 ? 'Off' : `${mins}m`}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
           </View>
         )}
       </ScrollView>

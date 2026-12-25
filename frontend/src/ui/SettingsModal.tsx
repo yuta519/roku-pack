@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 
+import { DEFAULT_IDLE_MINUTES, IDLE_TIMEOUT_OPTIONS } from '@/domain/idle-workout';
 import { DEFAULT_WEIGHT_UNIT, type WeightUnit } from '@/domain/user-preferences';
 import type { NotificationPrefs } from '@/infra/api-client';
 import { loadUserPreferences, saveUserPreferences } from '@/infra/log-preferences';
@@ -18,6 +19,7 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
   const { visible, onClose } = props;
   const styles = useStyles();
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(DEFAULT_WEIGHT_UNIT);
+  const [idleMinutes, setIdleMinutes] = useState<number>(DEFAULT_IDLE_MINUTES);
   const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
       .then(([userPrefs, notifRes]) => {
         if (!active) return;
         setWeightUnit(userPrefs.weightUnit);
+        setIdleMinutes(userPrefs.idleMinutes);
         if (notifRes.result === 'done' && notifRes.prefs) {
           setPrefs(notifRes.prefs);
         }
@@ -50,6 +53,13 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
     setWeightUnit(unit);
     saveUserPreferences({ weightUnit: unit }).catch(() => {
       setError('Could not save weight unit.');
+    });
+  }
+
+  function changeIdleMinutes(mins: number) {
+    setIdleMinutes(mins);
+    saveUserPreferences({ idleMinutes: mins }).catch(() => {
+      setError('Could not save idle timeout.');
     });
   }
 
@@ -102,6 +112,25 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                       onPress={() => changeWeightUnit(unit)}
                     >
                       <Text style={[styles.chipText, weightUnit === unit && styles.chipTextSelected]}>{unit}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={styles.notifSectionTitle}>Auto-finish idle workout</Text>
+                <View style={styles.chips} accessibilityRole="radiogroup">
+                  {IDLE_TIMEOUT_OPTIONS.map((mins) => (
+                    <Pressable
+                      key={mins}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: idleMinutes === mins }}
+                      style={[styles.chip, idleMinutes === mins && styles.chipSelected]}
+                      onPress={() => changeIdleMinutes(mins)}
+                    >
+                      <Text style={[styles.chipText, idleMinutes === mins && styles.chipTextSelected]}>
+                        {mins === 0 ? 'Off' : `${mins}m`}
+                      </Text>
                     </Pressable>
                   ))}
                 </View>
