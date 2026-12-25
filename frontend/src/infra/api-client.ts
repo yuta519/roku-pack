@@ -1,5 +1,7 @@
 import type { Category } from '@/domain/categories';
+import type { PetProfile } from '@/domain/pet/pet';
 import type {
+  AuthorPet,
   CardSet,
   FeedItem,
   Kudos,
@@ -12,6 +14,7 @@ import type {
 } from '@/domain/workout/types';
 
 export type {
+  AuthorPet,
   CardSet,
   FeedItem,
   Kudos,
@@ -85,6 +88,8 @@ export type ApiClient = {
   markNotificationsRead(opts: { ids?: string[]; all?: boolean }, idToken?: string): Promise<{ updated: number }>;
   getNotificationPrefs(idToken?: string): Promise<NotificationPrefs>;
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
+  getPet(idToken?: string): Promise<PetProfile | null>;
+  savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -197,6 +202,17 @@ export function createApiClient(options: {
       const data = await call('updateNotificationPrefs', prefs, idToken);
       if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
       return data.prefs as NotificationPrefs;
+    },
+    async getPet(idToken) {
+      const data = await call('getPet', {}, idToken);
+      if (data.pet === null || data.pet === undefined) return null;
+      if (typeof data.pet !== 'object') throw new ApiError('bad_response');
+      return data.pet as PetProfile;
+    },
+    async savePet(pet, idToken) {
+      const data = await call('savePet', pet, idToken);
+      if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
+      return data.pet as PetProfile;
     },
   };
 }

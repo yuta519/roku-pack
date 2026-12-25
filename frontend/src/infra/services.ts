@@ -20,6 +20,7 @@ import {
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
+import type { PetProfile } from '@/domain/pet/pet';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
@@ -549,6 +550,40 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async saveNotificationPrefs(prefs: NotificationPrefs): Promise<{ result: SyncResult; prefs?: NotificationPrefs }> {
       const res = await runOnlineMutation((ctx) => api.updateNotificationPrefs(prefs, ctx.token));
       return { result: res.result, prefs: res.value };
+    },
+
+    async loadPet(): Promise<{ result: SyncResult; pet: PetProfile | null }> {
+      const sub = getSession()?.sub;
+      const cacheKey = sub ? `roku-pack.pet.${sub}` : null;
+      const cached = cacheKey ? await readJson<PetProfile | null>(cacheKey, null) : null;
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', pet: cached };
+      if (!isOnline()) return { result: 'offline', pet: cached };
+      try {
+        const pet = await api.getPet(ctx.token);
+        ctx.check();
+        if (pet) {
+          await storage.setItem(`roku-pack.pet.${ctx.sub}`, JSON.stringify(pet));
+        } else {
+          await storage.removeItem(`roku-pack.pet.${ctx.sub}`);
+        }
+        return { result: 'done', pet };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, pet: cached };
+      }
+    },
+
+    async savePet(pet: PetProfile): Promise<{ result: SyncResult; pet?: PetProfile }> {
+      const sub = getSession()?.sub;
+      if (sub) {
+        await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(pet));
+      }
+      const res = await runOnlineMutation((ctx) => api.savePet(pet, ctx.token));
+      if (res.result === 'done' && res.value && sub) {
+        await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(res.value));
+      }
+      return { result: res.result, pet: res.value ?? (res.result === 'offline' ? pet : undefined) };
     },
   };
 }

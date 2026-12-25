@@ -741,7 +741,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -770,6 +770,7 @@ describe('the Apps Script entry points', () => {
       comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
       notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
       notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
+      pets: ['user_id', 'species', 'name', 'updated_at'],
     });
   });
 
@@ -1415,5 +1416,54 @@ describe('in-app notifications and prefs', () => {
     expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).unread_count).toBe(0);
     // B's notification remains unread.
     expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).unread_count).toBe(1);
+  });
+});
+
+describe('pets', () => {
+  test('getPet auto-creates pets tab and returns null when none saved', () => {
+    const t = setup();
+    expect(t.db.tabs.pets).toBeUndefined();
+    expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({ ok: true, pet: null });
+    expect(t.db.tabs.pets).toHaveLength(1);
+  });
+
+  test('savePet validates species and name, upserts per user, and persists', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'dragon', name: 'Roku' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: '   ' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'x'.repeat(25) })).toEqual({ ok: false, error: 'bad_request' });
+
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: '  Roku  ' })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Roku' },
+    });
+    expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Roku' },
+    });
+
+    // Updating replaces the existing row instead of duplicating.
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'cat', name: 'Mochi' })).toEqual({
+      ok: true,
+      pet: { species: 'cat', name: 'Mochi' },
+    });
+    expect(t.db.tabs.pets).toHaveLength(2);
+    expect(t.call({ action: 'getPet', idToken: TOKENS.b })).toEqual({ ok: true, pet: null });
+  });
+
+  test('feed attaches authorPet with computed level when author has a pet', () => {
+    const t = setup();
+    t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' });
+    // 1 workout with 10 sets => 50 + 50 = 100 XP => Level 2
+    const w = workout(ID.a1);
+    w.sets = Array.from({ length: 10 }, (_, i) => ({ exercise_id: ID.bench, position: i + 1, reps: 8, weight_kg: 60 }));
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: w });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+
+    const feed = t.call({ action: 'feed', idToken: TOKENS.b });
+    const itemA = feed.items.find((i: any) => i.id === ID.a1);
+    const itemB = feed.items.find((i: any) => i.id === ID.b1);
+    expect(itemA.authorPet).toEqual({ species: 'bear', name: 'Kuma', level: 2 });
+    expect(itemB.authorPet).toBeUndefined();
   });
 });
