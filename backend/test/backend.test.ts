@@ -652,6 +652,7 @@ describe('history', () => {
     const t = setup();
     t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) });
     t.db.tabs.exercises = t.db.tabs.exercises.filter((row) => row[0] !== ID.squat);
+    t.cache.remove('catalog:v1');
 
     expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets[1]).toMatchObject({ exercise_id: ID.squat, exercise: 'Exercise', category: 'other' });
   });
@@ -1465,5 +1466,64 @@ describe('pets', () => {
     const itemB = feed.items.find((i: any) => i.id === ID.b1);
     expect(itemA.authorPet).toEqual({ species: 'bear', name: 'Kuma', level: 2 });
     expect(itemB.authorPet).toBeUndefined();
+  });
+});
+
+describe('exercises catalog cache', () => {
+  test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {
+    const t = setup();
+    let exerciseReads = 0;
+    const db = {
+      ...t.db,
+      readRows: (tab: string) => {
+        if (tab === 'exercises') exerciseReads += 1;
+        return t.db.readRows(tab);
+      },
+    };
+
+    const first = t.call({ action: 'exercises', idToken: TOKENS.a }, { db });
+    expect(first.ok).toBe(true);
+    expect(first.exercises).toHaveLength(2);
+    expect(exerciseReads).toBe(1);
+    expect(t.cache.entries.has('catalog:v1')).toBe(true);
+
+    const second = t.call({ action: 'exercises', idToken: TOKENS.a }, { db });
+    expect(second).toEqual(first);
+    expect(exerciseReads).toBe(1);
+  });
+
+  test('addExercise invalidates the cached catalog so the next exercises call sees the new exercise', () => {
+    const t = setup();
+    const first = t.call({ action: 'exercises', idToken: TOKENS.a });
+    expect(first.exercises).toHaveLength(2);
+    expect(t.cache.entries.has('catalog:v1')).toBe(true);
+
+    const added = t.call({
+      action: 'addExercise',
+      idToken: TOKENS.a,
+      exercise: { id: ID.newEx, category: 'back', name: 'Barbell row' },
+    });
+    expect(added.ok).toBe(true);
+    expect(t.cache.entries.has('catalog:v1')).toBe(false);
+
+    const next = t.call({ action: 'exercises', idToken: TOKENS.a });
+    expect(next.exercises).toHaveLength(3);
+    expect(next.exercises.some((e: { id: string; name: string }) => e.id === ID.newEx && e.name === 'Barbell row')).toBe(true);
+  });
+
+  test('corrupt or oversized cache entries never break exercises reads', () => {
+    const t = setup();
+    t.cache.put('catalog:v1', '{not-valid-json');
+    const throwingCache = {
+      ...t.cache,
+      put: (key: string, value: string) => {
+        if (key === 'catalog:v1') throw new Error('Value too large');
+        t.cache.put(key, value);
+      },
+    };
+
+    const res = t.call({ action: 'exercises', idToken: TOKENS.a }, { cache: throwingCache });
+    expect(res.ok).toBe(true);
+    expect(res.exercises).toHaveLength(2);
   });
 });

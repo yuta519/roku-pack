@@ -95,6 +95,7 @@ export function createFakeCache() {
     entries,
     get: (key: string) => entries.get(key) ?? null,
     put: (key: string, value: string) => void entries.set(key, value),
+    remove: (key: string) => void entries.delete(key),
   };
 }
 

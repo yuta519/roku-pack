@@ -59,6 +59,8 @@ var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 var GOOGLE_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 // A good token check is reused for at most this long (and never past the token's expiry).
 var TOKEN_CACHE_SECONDS = 300;
+var CATALOG_CACHE_KEY = 'catalog:v1';
+var CATALOG_CACHE_SECONDS = 300;
 var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 var SESSION_PREFIX = 'rp1.';
 
@@ -363,7 +365,7 @@ var ACTIONS = new Map([
     'exercises',
     function (body, caller, deps) {
       return ok({
-        exercises: readExercises(deps.db).map(exerciseJson),
+        exercises: readExercisesCached(deps).map(exerciseJson),
       });
     },
   ],
@@ -394,6 +396,7 @@ var ACTIONS = new Map([
           [asText(exercise.id), asText(exercise.category), asText(exercise.name), asText(caller.me.userId), asText(new Date(deps.nowMs()).toISOString()), asText(exercise.name_ja)],
         ]);
         deps.flush();
+        invalidateExercisesCache(deps);
         return ok({ exercise: exerciseJson(exercise) });
       });
     },
@@ -406,7 +409,7 @@ var ACTIONS = new Map([
       // Parse voice notes into structured sets before taking the lock so network I/O never blocks other writers.
       var aiParsed = [];
       if (workout.voice_notes.length > 0 && deps.geminiApiKey && deps.fetchGemini) {
-        var initialCatalog = readExercises(deps.db);
+        var initialCatalog = readExercisesCached(deps);
         aiParsed = parseVoiceNotesWithGemini(workout.voice_notes, initialCatalog, deps);
       }
       return deps.lock.withLock(function () {
@@ -417,7 +420,7 @@ var ACTIONS = new Map([
           // A retry of the caller's own save writes nothing; another member's id is refused.
           return cellText(existing[WORKOUT.userId]) === caller.me.userId ? ok({ saved: false }) : fail('conflict');
         }
-        var catalog = readExercises(deps.db);
+        var catalog = readExercisesCached(deps);
         var known = new Set(
           catalog.map(function (e) {
             return e.id;
@@ -520,7 +523,7 @@ var ACTIONS = new Map([
       return deps.lock.withLock(function () {
         if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
         var known = new Set(
-          readExercises(deps.db).map(function (e) {
+          readExercisesCached(deps).map(function (e) {
             return e.id;
           }),
         );
@@ -556,7 +559,7 @@ var ACTIONS = new Map([
         return cellText(row[WORKOUT.userId]) === caller.me.userId;
       });
       return ok({
-        workouts: workoutCards(deps.db, own.map(workoutFromRow).sort(newestFirst), caller).map(function (c) {
+        workouts: workoutCards(deps.db, own.map(workoutFromRow).sort(newestFirst), caller, deps).map(function (c) {
           return c.card;
         }),
       });
@@ -590,7 +593,7 @@ var ACTIONS = new Map([
       var page = posts.slice(0, limit);
       var authorPetByUserId = memberPetsMap(deps.db, memberByUserId);
       return ok({
-        items: workoutCards(deps.db, page, caller).map(function (c) {
+        items: workoutCards(deps.db, page, caller, deps).map(function (c) {
           var item = c.card;
           item.author = memberByUserId.get(c.userId).name;
           item.isYou = c.userId === caller.me.userId;
@@ -968,6 +971,39 @@ function readExercises(db) {
   return exercises;
 }
 
+function readExercisesCached(deps) {
+  if (deps && deps.cache && typeof deps.cache.get === 'function') {
+    try {
+      var cached = deps.cache.get(CATALOG_CACHE_KEY);
+      if (cached) {
+        var parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      // Corrupt cache falls back to reading the sheet.
+    }
+  }
+  var list = readExercises(deps.db);
+  if (deps && deps.cache && typeof deps.cache.put === 'function') {
+    try {
+      deps.cache.put(CATALOG_CACHE_KEY, JSON.stringify(list), CATALOG_CACHE_SECONDS);
+    } catch (e) {
+      // Guard CacheService 100KB value limit so caching never breaks reads.
+    }
+  }
+  return list;
+}
+
+function invalidateExercisesCache(deps) {
+  if (deps && deps.cache && typeof deps.cache.remove === 'function') {
+    try {
+      deps.cache.remove(CATALOG_CACHE_KEY);
+    } catch (e) {
+      // Best-effort invalidation.
+    }
+  }
+}
+
 function activeMemberMap(members) {
   var map = new Map();
   (members || []).forEach(function (member) {
@@ -988,9 +1024,9 @@ function findActiveWorkout(db, workoutId, members) {
 
 // The cards of these Workouts, in the same order: sets by position (with the exercise's name), voice notes by
 // time, plus kudos and comments. Sets and voice notes with no workouts row are left out.
-function workoutCards(db, workouts, caller) {
+function workoutCards(db, workouts, caller, deps) {
   var exerciseById = new Map(
-    readExercises(db).map(function (e) {
+    (deps ? readExercisesCached(deps) : readExercises(db)).map(function (e) {
       return [e.id, e];
     }),
   );
@@ -1308,7 +1344,7 @@ function convertWorkoutVoiceNotes(workoutId, userId, deps) {
     return 0;
   }
 
-  var initialCatalog = readExercises(deps.db);
+  var initialCatalog = readExercisesCached(deps);
   var aiParsed = parseVoiceNotesWithGemini(voiceNotes, initialCatalog, deps);
   if (aiParsed.length === 0) return 0;
 
@@ -1318,7 +1354,7 @@ function convertWorkoutVoiceNotes(workoutId, userId, deps) {
     });
     if (setsNow.length > 0) return 0;
 
-    var catalog = readExercises(deps.db);
+    var catalog = readExercisesCached(deps);
     var added = resolveParsedSets(aiParsed, catalog, userId, 0, deps);
     if (aiParsed.length > 0 && added.length === 0) {
       logVoiceIssue('convert', { workoutId: workoutId, reason: 'no_catalog_match', parsedCount: aiParsed.length });
