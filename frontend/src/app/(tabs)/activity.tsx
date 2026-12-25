@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useSessionChange } from '@/ui/use-session';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { WorkoutCard } from '@/ui/WorkoutCard';
+import { UserProfileModal } from '@/ui/UserProfileModal';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
@@ -30,7 +31,8 @@ export default function ActivityScreen() {
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
-
+  const [selectedMember, setSelectedMember] = useState<{ author: string; isYou: boolean } | null>(null);
+  
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
 
@@ -88,7 +90,7 @@ export default function ActivityScreen() {
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
-    setResult('done');
+    setResult('done'); setSelectedMember(null);
     refresh();
   });
 
@@ -268,7 +270,7 @@ export default function ActivityScreen() {
             authorPet={item.authorPet}
             onToggleReaction={item.isYou ? undefined : (emoji) => handleToggleReaction(item, emoji)}
             onAddComment={(body) => handleAddComment(item, body)}
-            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)}
+            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)} onPressAuthor={() => setSelectedMember({ author: item.author, isYou: item.isYou })}
           />
         )}
         ListFooterComponent={
@@ -278,7 +280,7 @@ export default function ActivityScreen() {
             </Pressable>
           ) : undefined
         }
-      />
+      /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} onClose={() => setSelectedMember(null)} />)}
     </View>
   );
 }

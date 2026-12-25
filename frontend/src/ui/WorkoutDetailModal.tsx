@@ -34,6 +34,7 @@ export type WorkoutCardProps = {
   onDeleteComment?: (commentId: string) => void;
   socialDisabled?: boolean;
   authorPet?: AuthorPet;
+  onPressAuthor?: () => void;
 };
 
 export type WorkoutDetailModalProps = WorkoutCardProps & {

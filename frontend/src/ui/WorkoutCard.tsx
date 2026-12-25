@@ -35,6 +35,7 @@ export function WorkoutCard(props: WorkoutCardProps) {
     onAddComment,
     socialDisabled,
     authorPet,
+    onPressAuthor,
   } = props;
 
   const styles = useStyles();
@@ -87,27 +88,44 @@ export function WorkoutCard(props: WorkoutCardProps) {
     setDetailState({ visible: true, focusComment });
   }
 
+  const authorHeader = (
+    <>
+      <Avatar name={avatarName ?? name} picture={picture} />
+      <View style={styles.feedHeaderMain}>
+        <View style={styles.authorRow}>
+          <Text style={styles.author}>{name}</Text>
+          {authorPet && (
+            <View style={styles.petMiniBadge}>
+              <Text style={styles.petMiniBadgeText}>
+                {PET_STARTERS[authorPet.species].emoji} {authorPet.name} · Lv.{authorPet.level}
+              </Text>
+            </View>
+          )}
+        </View>
+        <Text style={styles.feedTime}>
+          {formatCardTime(card.started_at, new Date())}
+          {duration && ` · ${duration}`}
+          {waiting && <Text style={styles.waitingText}> · {t('waitingToSync')}</Text>}
+        </Text>
+      </View>
+    </>
+  );
+
   return (
     <View style={styles.card}>
       <View style={[styles.feedHeader, { zIndex: 10 }]}>
-        <Avatar name={avatarName ?? name} picture={picture} />
-        <View style={styles.feedHeaderMain}>
-          <View style={styles.authorRow}>
-            <Text style={styles.author}>{name}</Text>
-            {authorPet && (
-              <View style={styles.petMiniBadge}>
-                <Text style={styles.petMiniBadgeText}>
-                  {PET_STARTERS[authorPet.species].emoji} {authorPet.name} · Lv.{authorPet.level}
-                </Text>
-              </View>
-            )}
-          </View>
-          <Text style={styles.feedTime}>
-            {formatCardTime(card.started_at, new Date())}
-            {duration && ` · ${duration}`}
-            {waiting && <Text style={styles.waitingText}> · {t('waitingToSync')}</Text>}
-          </Text>
-        </View>
+        {onPressAuthor ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`View ${name}'s profile`}
+            onPress={onPressAuthor}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}
+          >
+            {authorHeader}
+          </Pressable>
+        ) : (
+          authorHeader
+        )}
         {card.sets.length > 0 && <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>}
         {hasOverflowActions && (
           <Pressable
