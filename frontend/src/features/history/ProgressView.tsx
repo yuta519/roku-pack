@@ -7,7 +7,7 @@ import { computeExerciseProgress, listHistoryExercises } from '@/domain/progress
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
-import { categoryIcon } from '@/ui/category-icons';
+import { exerciseIcon } from '@/ui/exercise-icons';
 import { useStyles } from '@/ui/styles';
 
 export function ProgressView(props: {
@@ -75,7 +75,7 @@ export function ProgressView(props: {
               <View style={styles.exerciseTitleRow}>
                 <View style={styles.categoryBadge}>
                   <Image
-                    source={categoryIcon(progress.category)}
+                    source={exerciseIcon(progress.name, progress.category)}
                     style={styles.categoryIcon}
                     resizeMode="contain"
                     accessibilityElementsHidden
