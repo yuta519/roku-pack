@@ -26,10 +26,11 @@ export function ThisWorkout(props: {
   canFinish: boolean;
   confirmDiscard: boolean;
   onRemove(itemId: string): void;
+  onRepeat?(itemId: string): void;
   onFinish(): void;
   onDiscard(): void;
 }) {
-  const { workout, language, weightUnit = 'kg', busy, canFinish, confirmDiscard, onRemove, onFinish, onDiscard } = props;
+  const { workout, language, weightUnit = 'kg', busy, canFinish, confirmDiscard, onRemove, onRepeat, onFinish, onDiscard } = props;
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
@@ -41,6 +42,17 @@ export function ThisWorkout(props: {
       {workout.items.map((item) => (
         <View key={item.id} style={styles.itemRow}>
           <Text style={styles.itemText}>{itemText(item, language, weightUnit)}</Text>
+          {onRepeat && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Repeat entry"
+              disabled={busy}
+              style={styles.repeatButton}
+              onPress={() => onRepeat(item.id)}
+            >
+              <Text style={styles.repeatText}>🔁</Text>
+            </Pressable>
+          )}
           <Pressable accessibilityLabel="Remove from this workout" disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
             <Text style={styles.removeText}>✕</Text>
           </Pressable>

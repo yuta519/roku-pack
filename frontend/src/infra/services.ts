@@ -26,6 +26,7 @@ import {
   addSets,
   addVoiceNote,
   addVoiceNotes,
+  duplicateItem,
   finishWorkout,
   removeItem,
   startWorkout,
@@ -397,6 +398,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     addVoiceNote: (text: string) => addToWorkout((w) => addVoiceNote(w, text, new Date())),
     addVoiceNotes: (texts: string[]) => addToWorkout((w) => addVoiceNotes(w, texts, new Date())),
     addSets: (sets: NewSet[]) => addToWorkout((w) => addSets(w, sets, new Date())),
+    repeatWorkoutItem: (itemId: string) => addToWorkout((w) => duplicateItem(w, itemId, new Date())),
 
     async removeWorkoutItem(itemId: string): Promise<OpenWorkout | null> {
       const result = await changeWorkout((current) => ({ workout: current && removeItem(current, itemId) }));

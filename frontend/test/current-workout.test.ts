@@ -2,6 +2,7 @@ import {
   addSets,
   addVoiceNote,
   addVoiceNotes,
+  duplicateItem,
   finishWorkout,
   isStale,
   minutesSince,
@@ -117,6 +118,51 @@ test('the same limits as the backend: 100 sets, 20 voice notes of up to 2,000 ch
 test('a blank voice note or an empty form Save adds nothing', () => {
   expect(addVoiceNote(startWorkout(START), '  ', at(1)).ok).toBe(false);
   expect(addSets(startWorkout(START), [], at(1)).ok).toBe(false);
+});
+
+describe('duplicateItem', () => {
+  test('duplicates a voice item with a new id and timestamp', () => {
+    let w = startWorkout(START, 'w-1');
+    w = added(w, addVoiceNote(w, 'bench 60 for 8', at(5)));
+
+    const res = duplicateItem(w, w.items[0].id, at(10));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.workout.items).toHaveLength(2);
+    expect(res.workout.items[1]).toMatchObject({ kind: 'voice', text: 'bench 60 for 8', created_at: '2026-12-15T13:10:00-05:00' });
+    expect(res.workout.items[1].id).not.toBe(w.items[0].id);
+  });
+
+  test('duplicates a sets item with cloned set objects and a new id', () => {
+    let w = startWorkout(START, 'w-1');
+    w = added(w, addSets(w, [set(BENCH, 10, 60), set(BENCH, 8, 60)], at(5)));
+
+    const res = duplicateItem(w, w.items[0].id, at(12));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.workout.items).toHaveLength(2);
+    expect(res.workout.items[1]).toMatchObject({
+      kind: 'sets',
+      sets: [set(BENCH, 10, 60), set(BENCH, 8, 60)],
+      created_at: '2026-12-15T13:12:00-05:00',
+    });
+    expect(res.workout.items[1].id).not.toBe(w.items[0].id);
+  });
+
+  test('enforces workout limits when duplicating', () => {
+    let w = startWorkout(START);
+    w = added(w, addSets(w, Array.from({ length: 100 }, () => set(BENCH, 1, 1)), at(1)));
+    expect(duplicateItem(w, w.items[0].id, at(2))).toEqual({ ok: false, error: 'Too many sets: at most 100 in one workout.' });
+
+    let v = startWorkout(START);
+    for (let i = 0; i < 20; i++) v = added(v, addVoiceNote(v, 'x', at(i)));
+    expect(duplicateItem(v, v.items[0].id, at(21))).toEqual({ ok: false, error: 'Too many voice notes: at most 20 in one workout.' });
+  });
+
+  test('returns error when itemId is not found', () => {
+    const w = startWorkout(START, 'w-1');
+    expect(duplicateItem(w, 'missing-id', at(5))).toEqual({ ok: false, error: 'Nothing to repeat.' });
+  });
 });
 
 test('one line, one item: lines added together stay separate voice notes', () => {

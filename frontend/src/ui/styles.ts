@@ -40,6 +40,8 @@ function makeStyles(t: Theme) {
     lineInput: { flex: 1, fontSize: 17, color: t.text, paddingVertical: 10 },
     removeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     removeText: { fontSize: 18, color: t.muted },
+    repeatButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    repeatText: { fontSize: 18, color: t.accent },
     textLink: { color: t.accent, fontSize: 16, fontWeight: '600' },
     textLinkButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
 

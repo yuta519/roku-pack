@@ -10,7 +10,7 @@ import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from '@/features/log
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
 import { TextNoteInput } from '@/features/log/TextNoteInput';
-import { joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
+import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
 
 export function VoiceInput(props: {
   language: SpeechLanguage;
@@ -135,6 +135,16 @@ export function VoiceInput(props: {
             text={line.text}
             onChangeText={(text) => changeLines((current) => current.map((l) => (l.id === line.id ? { ...l, text } : l)))}
           />
+          {line.text.trim().length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Repeat line"
+              style={styles.repeatButton}
+              onPress={() => changeLines((current) => duplicateLine(current, line.id))}
+            >
+              <Text style={styles.repeatText}>🔁</Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityLabel="Remove line"
             style={styles.removeButton}
