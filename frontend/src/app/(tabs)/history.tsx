@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
@@ -10,6 +10,7 @@ import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { useSessionChange } from '@/ui/use-session';
@@ -32,9 +33,12 @@ function historyRows(waiting: Card[], saved: Card[]): Row[] {
 
 export default function HistoryScreen() {
   const styles = useStyles();
+  const theme = useTheme();
   const [rows, setRows] = useState<Row[]>([]);
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SyncResult>('done');
+  const [refreshing, setRefreshing] = useState(false);
+  const loadingRef = useRef(false);
   const [tab, setTab] = useState<'workouts' | 'progress'>('workouts');
   // The calendar is the default view; tapping a day filters the list below to that day.
   const now = new Date();
@@ -61,6 +65,9 @@ export default function HistoryScreen() {
       router.replace('/');
       return;
     }
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setRefreshing(true);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
     try {
@@ -72,8 +79,15 @@ export default function HistoryScreen() {
       setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
+    } finally {
+      loadingRef.current = false;
+      setRefreshing(false);
     }
   }, []);
+
+  const handleRefresh = useCallback(() => {
+    load();
+  }, [load]);
 
   // Another account, a sign-out or a denial: clear at once, then load for the new session.
   useSessionChange(() => {
@@ -287,9 +301,41 @@ export default function HistoryScreen() {
   );
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="History" account />
+      <ScreenHeader
+        title="History"
+        account
+        right={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh workouts"
+            disabled={refreshing}
+            style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+            onPress={handleRefresh}
+          >
+            {refreshing ? (
+              <>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={styles.headerButtonText}>Refreshing…</Text>
+              </>
+            ) : (
+              <Text style={styles.headerButtonText}>↻ Refresh</Text>
+            )}
+          </Pressable>
+        }
+      />
       {tab === 'progress' && result !== 'notMember' ? (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={theme.accent}
+              colors={[theme.accent]}
+            />
+          }
+        >
           {headerControls}
           <ProgressView cards={cards} aliases={aliases} language={language} weightUnit={weightUnit} />
         </ScrollView>
@@ -299,6 +345,14 @@ export default function HistoryScreen() {
           contentContainerStyle={styles.scrollContent}
           data={shown}
           keyExtractor={(row) => row.card.id}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={theme.accent}
+              colors={[theme.accent]}
+            />
+          }
           ListHeaderComponent={
             <>
               {headerControls}
@@ -320,7 +374,9 @@ export default function HistoryScreen() {
             </>
           }
           ListEmptyComponent={
-            result === 'notMember' ? undefined : <Text style={styles.note}>{selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
+            result === 'notMember' ? undefined : (
+              <Text style={styles.note}>{refreshing ? 'Loading…' : selected ? 'No workout on this day.' : 'No workouts yet.'}</Text>
+            )
           }
           renderItem={({ item }) => (
             <WorkoutCard
