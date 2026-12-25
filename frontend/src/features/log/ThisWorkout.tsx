@@ -5,6 +5,7 @@ import { setLines } from '@/ui/cards';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
 // What one Save added, in one line per exercise.
@@ -32,20 +33,21 @@ export function ThisWorkout(props: {
 }) {
   const { workout, language, weightUnit = 'kg', busy, canFinish, confirmDiscard, onRemove, onRepeat, onFinish, onDiscard } = props;
   const styles = useStyles();
+  const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
   const empty = workout.items.length === 0;
 
   return (
     <View style={styles.card}>
-      <Text style={styles.dayTitle}>This workout</Text>
-      {empty && <Text style={styles.note}>Nothing added yet. Each Add to workout shows here.</Text>}
+      <Text style={styles.dayTitle}>{t('thisWorkout')}</Text>
+      {empty && <Text style={styles.note}>{t('nothingAddedYet')}</Text>}
       {workout.items.map((item) => (
         <View key={item.id} style={styles.itemRow}>
           <Text style={styles.itemText}>{itemText(item, language, weightUnit)}</Text>
           {onRepeat && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Repeat entry"
+              accessibilityLabel={t('repeatEntry')}
               disabled={busy}
               style={styles.repeatButton}
               onPress={() => onRepeat(item.id)}
@@ -53,13 +55,13 @@ export function ThisWorkout(props: {
               <Text style={styles.repeatText}>🔁</Text>
             </Pressable>
           )}
-          <Pressable accessibilityLabel="Remove from this workout" disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
+          <Pressable accessibilityLabel={t('removeFromWorkout')} disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
             <Text style={styles.removeText}>✕</Text>
           </Pressable>
         </View>
       ))}
       <Pressable style={[styles.button, (!canFinish || busy) && styles.buttonDisabled]} disabled={!canFinish || busy} onPress={onFinish}>
-        <Text style={styles.buttonText}>Finish</Text>
+        <Text style={styles.buttonText}>{t('finish')}</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -67,17 +69,17 @@ export function ThisWorkout(props: {
         style={styles.textLinkButton}
         onPress={() => (confirmDiscard ? setConfirming(true) : onDiscard())}
       >
-        <Text style={styles.textLink}>Discard workout</Text>
+        <Text style={styles.textLink}>{t('discardWorkout')}</Text>
       </Pressable>
       <Modal visible={confirming} transparent animationType="fade" onRequestClose={() => setConfirming(false)}>
         <View style={styles.modalOverlay}>
-          <Pressable accessibilityLabel="Close discard confirmation" style={styles.backdrop} onPress={() => setConfirming(false)} />
+          <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={() => setConfirming(false)} />
           <View style={[styles.card, styles.modalCard]}>
-            <Text style={styles.dayTitle}>Discard this workout?</Text>
-            <Text style={styles.note}>Everything in it is deleted from this phone.</Text>
+            <Text style={styles.dayTitle}>{t('discardTitle')}</Text>
+            <Text style={styles.note}>{t('discardBody')}</Text>
             <View style={styles.buttonRow}>
               <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
-                <Text style={styles.softButtonText}>Cancel</Text>
+                <Text style={styles.softButtonText}>{t('cancel')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -88,7 +90,7 @@ export function ThisWorkout(props: {
                   onDiscard();
                 }}
               >
-                <Text style={styles.dangerButtonText}>Yes, discard</Text>
+                <Text style={styles.dangerButtonText}>{t('yesDiscard')}</Text>
               </Pressable>
             </View>
           </View>

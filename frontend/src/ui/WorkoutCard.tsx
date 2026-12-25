@@ -4,6 +4,7 @@ import { Image, Pressable, Text, View } from 'react-native';
 import { PET_STARTERS } from '@/domain/pet/pet';
 import { canReactToWorkout, DEFAULT_REACTION, REACTION_EMOJIS, summarizeKudos } from '@/domain/workout/kudos';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui/cards';
+import { useI18n } from '@/ui/i18n';
 import { useStyles, type Styles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { exerciseIcon } from '@/ui/exercise-icons';
@@ -37,6 +38,7 @@ export function WorkoutCard(props: WorkoutCardProps) {
   } = props;
 
   const styles = useStyles();
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailState, setDetailState] = useState<{ visible: boolean; focusComment: boolean }>({
@@ -60,14 +62,24 @@ export function WorkoutCard(props: WorkoutCardProps) {
   const extraSets = firstGroup ? Math.max(0, firstGroup.sets.length - MAX_VISIBLE_SETS) : 0;
   const hintParts: string[] = [];
   if (groups.length > 1) {
-    hintParts.push(`View all ${groups.length} exercises`);
+    hintParts.push(t('viewAllExercises', { count: groups.length }));
   } else if (extraSets > 0) {
-    hintParts.push(`+${extraSets} more ${extraSets === 1 ? 'set' : 'sets'}`);
+    hintParts.push(t('moreSetsHint', { count: extraSets, unit: extraSets === 1 ? t('setSingular') : t('setPlural') }));
   }
   if (card.sets.length > 0 && card.voice_notes.length > 0) {
-    hintParts.push(`🎙 ${card.voice_notes.length} ${card.voice_notes.length === 1 ? 'voice note' : 'voice notes'}`);
+    hintParts.push(
+      t('voiceNotesHint', {
+        count: card.voice_notes.length,
+        unit: card.voice_notes.length === 1 ? t('voiceNoteSingular') : t('voiceNotePlural'),
+      }),
+    );
   } else if (card.sets.length === 0 && card.voice_notes.length > 1) {
-    hintParts.push(`🎙 ${card.voice_notes.length} voice notes`);
+    hintParts.push(
+      t('voiceNotesHint', {
+        count: card.voice_notes.length,
+        unit: t('voiceNotePlural'),
+      }),
+    );
   }
 
   function openDetail(focusComment: boolean) {
@@ -93,17 +105,17 @@ export function WorkoutCard(props: WorkoutCardProps) {
           <Text style={styles.feedTime}>
             {formatCardTime(card.started_at, new Date())}
             {duration && ` · ${duration}`}
-            {waiting && <Text style={styles.waitingText}> · waiting to sync</Text>}
+            {waiting && <Text style={styles.waitingText}> · {t('waitingToSync')}</Text>}
           </Text>
         </View>
-        {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in {weightUnit}</Text>}
+        {card.sets.length > 0 && <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>}
         {hasOverflowActions && (
           <Pressable
             style={styles.iconButton}
             onPress={() => setMenuOpen((prev) => !prev)}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Workout options"
+            accessibilityLabel={t('workoutOptions')}
             accessibilityState={{ expanded: menuOpen }}
           >
             <Text style={styles.iconButtonText}>⋯</Text>
@@ -120,9 +132,9 @@ export function WorkoutCard(props: WorkoutCardProps) {
                 }}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel="Edit sets"
+                accessibilityLabel={t('editSets')}
               >
-                <Text style={styles.overflowMenuText}>Edit sets</Text>
+                <Text style={styles.overflowMenuText}>{t('editSets')}</Text>
               </Pressable>
             )}
             {onDelete && (
@@ -134,9 +146,9 @@ export function WorkoutCard(props: WorkoutCardProps) {
                 }}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel="Delete workout"
+                accessibilityLabel={t('delete')}
               >
-                <Text style={styles.overflowMenuDangerText}>Delete</Text>
+                <Text style={styles.overflowMenuDangerText}>{t('delete')}</Text>
               </Pressable>
             )}
           </View>
@@ -151,8 +163,8 @@ export function WorkoutCard(props: WorkoutCardProps) {
       >
         {stats && (
           <View style={styles.statsRow}>
-            <Stat value={String(stats.exercises)} label={stats.exercises === 1 ? 'exercise' : 'exercises'} styles={styles} />
-            <Stat value={String(stats.sets)} label={stats.sets === 1 ? 'set' : 'sets'} styles={styles} />
+            <Stat value={String(stats.exercises)} label={stats.exercises === 1 ? t('exerciseSingular') : t('exercisePlural')} styles={styles} />
+            <Stat value={String(stats.sets)} label={stats.sets === 1 ? t('setSingular') : t('setPlural')} styles={styles} />
             <Stat value={stats.kg} label={weightUnit} styles={styles} />
           </View>
         )}
@@ -173,17 +185,20 @@ export function WorkoutCard(props: WorkoutCardProps) {
                 <Text style={[styles.setLine, styles.setLineExercise]}>{firstGroup.exercise}</Text>
                 {(prExerciseIds?.has(aliases?.[firstGroup.exercise_id] ?? firstGroup.exercise_id) ?? false) && (
                   <View style={styles.prBadge}>
-                    <Text style={styles.prBadgeText}>PR</Text>
+                    <Text style={styles.prBadgeText}>{t('prBadge')}</Text>
                   </View>
                 )}
               </View>
               <Text style={styles.exerciseCount}>
-                {firstGroup.sets.length} {firstGroup.sets.length === 1 ? 'set' : 'sets'}
+                {t('setCountLabel', {
+                  count: firstGroup.sets.length,
+                  unit: firstGroup.sets.length === 1 ? t('setSingular') : t('setPlural'),
+                })}
               </Text>
             </View>
             {firstGroup.sets.slice(0, MAX_VISIBLE_SETS).map((set) => (
               <View key={set.setNumber} style={styles.cardSetRow}>
-                <Text style={styles.setRowLabel}>Set {set.setNumber}</Text>
+                <Text style={styles.setRowLabel}>{t('setLabel', { n: set.setNumber })}</Text>
                 <Text style={styles.setRowValue}>{set.value}</Text>
               </View>
             ))}
@@ -205,9 +220,9 @@ export function WorkoutCard(props: WorkoutCardProps) {
           onPress={onConvertVoiceNotes}
           disabled={converting}
           accessibilityRole="button"
-          accessibilityLabel="Convert to sets"
+          accessibilityLabel={t('convertToSets')}
         >
-          <Text style={styles.softButtonText}>{converting ? 'Converting…' : 'Convert to sets'}</Text>
+          <Text style={styles.softButtonText}>{converting ? t('converting') : t('convertToSets')}</Text>
         </Pressable>
       )}
 

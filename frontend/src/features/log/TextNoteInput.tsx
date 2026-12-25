@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
@@ -12,6 +13,7 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
   const { onSave, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   // The live draft; `text` is its copy for rendering.
   const draft = useRef(createDraftSnapshot('', (t) => !!t.trim())).current;
   const [text, setTextState] = useState(draft.get);
@@ -46,7 +48,7 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
         multiline
         autoFocus
         maxLength={MAX_NOTE_LENGTH}
-        placeholder="e.g. bench 60 kilo 10 reps then 8"
+        placeholder={t('textNotePlaceholder')}
         placeholderTextColor={theme.placeholder}
         value={text}
         onChangeText={(value) => {
@@ -55,7 +57,7 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
         }}
       />
       <Pressable style={[styles.button, !text.trim() && styles.buttonDisabled]} disabled={!text.trim()} onPress={save}>
-        <Text style={styles.buttonText}>Add to workout</Text>
+        <Text style={styles.buttonText}>{t('addToWorkout')}</Text>
       </Pressable>
     </>
   );

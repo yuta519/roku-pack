@@ -1,10 +1,11 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { monthCells, monthTitle, shiftMonth } from '@/features/history/calendar';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { localDate } from '@/domain/time';
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
 // One month of workout days: a day with a workout is filled (active), the rest are plain.
 // Tapping an active day selects it; tapping it again clears the selection.
@@ -17,6 +18,7 @@ export function MonthCalendar(props: {
   onSelect(date: string | null): void;
 }) {
   const styles = useStyles();
+  const { t } = useI18n();
   const cells = monthCells(props.year, props.month, props.activeDates, localDate(new Date()));
   const move = (delta: number) => {
     const next = shiftMonth(props.year, props.month, delta);
@@ -25,18 +27,18 @@ export function MonthCalendar(props: {
   return (
     <View style={styles.card}>
       <View style={styles.calendarHeader}>
-        <Pressable accessibilityLabel="Previous month" style={styles.calendarNav} onPress={() => move(-1)}>
+        <Pressable accessibilityLabel={t('previousMonth')} style={styles.calendarNav} onPress={() => move(-1)}>
           <Text style={styles.calendarNavText}>‹</Text>
         </Pressable>
         <Text style={styles.calendarTitle}>{monthTitle(props.year, props.month)}</Text>
-        <Pressable accessibilityLabel="Next month" style={styles.calendarNav} onPress={() => move(1)}>
+        <Pressable accessibilityLabel={t('nextMonth')} style={styles.calendarNav} onPress={() => move(1)}>
           <Text style={styles.calendarNavText}>›</Text>
         </Pressable>
       </View>
       <View style={styles.calendarRow}>
-        {WEEKDAYS.map((day) => (
-          <Text key={day} style={styles.calendarWeekday}>
-            {day}
+        {WEEKDAY_KEYS.map((key) => (
+          <Text key={key} style={styles.calendarWeekday}>
+            {t(key)}
           </Text>
         ))}
       </View>

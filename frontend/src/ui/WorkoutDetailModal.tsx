@@ -7,6 +7,7 @@ import { canReactToWorkout, DEFAULT_REACTION, REACTION_EMOJIS, summarizeKudos } 
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui/cards';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { Avatar } from '@/ui/Avatar';
@@ -69,6 +70,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
 
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -113,7 +115,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 <Text style={styles.feedTime}>
                   {formatCardTime(card.started_at, new Date())}
                   {duration && ` · ${duration}`}
-                  {waiting && <Text style={styles.waitingText}> · waiting to sync</Text>}
+                  {waiting && <Text style={styles.waitingText}> · {t('waitingToSync')}</Text>}
                 </Text>
               </View>
             </View>
@@ -124,7 +126,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                   onPress={() => setMenuOpen((prev) => !prev)}
                   disabled={busy}
                   accessibilityRole="button"
-                  accessibilityLabel="Workout options"
+                  accessibilityLabel={t('workoutOptions')}
                   accessibilityState={{ expanded: menuOpen }}
                 >
                   <Text style={styles.iconButtonText}>⋯</Text>
@@ -134,7 +136,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 style={styles.iconButton}
                 onPress={onClose}
                 accessibilityRole="button"
-                accessibilityLabel="Close"
+                accessibilityLabel={t('close')}
               >
                 <Text style={styles.iconButtonText}>✕</Text>
               </Pressable>
@@ -147,9 +149,9 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                     onPress={() => handleMenuAction(onEditSets)}
                     disabled={busy}
                     accessibilityRole="button"
-                    accessibilityLabel="Edit sets"
+                    accessibilityLabel={t('editSets')}
                   >
-                    <Text style={styles.overflowMenuText}>Edit sets</Text>
+                    <Text style={styles.overflowMenuText}>{t('editSets')}</Text>
                   </Pressable>
                 )}
                 {onDelete && (
@@ -158,9 +160,9 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                     onPress={() => handleMenuAction(onDelete)}
                     disabled={busy}
                     accessibilityRole="button"
-                    accessibilityLabel="Delete workout"
+                    accessibilityLabel={t('delete')}
                   >
-                    <Text style={styles.overflowMenuDangerText}>Delete</Text>
+                    <Text style={styles.overflowMenuDangerText}>{t('delete')}</Text>
                   </Pressable>
                 )}
               </View>
@@ -168,16 +170,16 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
           </View>
 
           <ScrollView style={styles.detailModalScroll} contentContainerStyle={styles.detailModalBody}>
-            {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in {weightUnit}</Text>}
+            {card.sets.length > 0 && <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>}
             {stats && (
               <View style={styles.statsRow}>
                 <View>
                   <Text style={styles.statNumber}>{String(stats.exercises)}</Text>
-                  <Text style={styles.statLabel}>{stats.exercises === 1 ? 'exercise' : 'exercises'}</Text>
+                  <Text style={styles.statLabel}>{stats.exercises === 1 ? t('exerciseSingular') : t('exercisePlural')}</Text>
                 </View>
                 <View>
                   <Text style={styles.statNumber}>{String(stats.sets)}</Text>
-                  <Text style={styles.statLabel}>{stats.sets === 1 ? 'set' : 'sets'}</Text>
+                  <Text style={styles.statLabel}>{stats.sets === 1 ? t('setSingular') : t('setPlural')}</Text>
                 </View>
                 <View>
                   <Text style={styles.statNumber}>{stats.kg}</Text>
@@ -205,17 +207,20 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                       <Text style={[styles.setLine, styles.setLineExercise]}>{group.exercise}</Text>
                       {isPr && (
                         <View style={styles.prBadge}>
-                          <Text style={styles.prBadgeText}>PR</Text>
+                          <Text style={styles.prBadgeText}>{t('prBadge')}</Text>
                         </View>
                       )}
                     </View>
                     <Text style={styles.exerciseCount}>
-                      {group.sets.length} {group.sets.length === 1 ? 'set' : 'sets'}
+                      {t('setCountLabel', {
+                        count: group.sets.length,
+                        unit: group.sets.length === 1 ? t('setSingular') : t('setPlural'),
+                      })}
                     </Text>
                   </View>
                   {group.sets.map((set) => (
                     <View key={set.setNumber} style={styles.cardSetRow}>
-                      <Text style={styles.setRowLabel}>Set {set.setNumber}</Text>
+                      <Text style={styles.setRowLabel}>{t('setLabel', { n: set.setNumber })}</Text>
                       <Text style={styles.setRowValue}>{set.value}</Text>
                     </View>
                   ))}
@@ -231,7 +236,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 accessibilityState={{ expanded: notesOpen }}
               >
                 <Text style={styles.textLink}>
-                  {notesOpen ? 'Hide voice notes ▲' : `Voice notes (${card.voice_notes.length}) ▼`}
+                  {notesOpen ? t('hideVoiceNotes') : t('voiceNotesToggle', { count: card.voice_notes.length })}
                 </Text>
               </Pressable>
             )}
@@ -247,9 +252,9 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 onPress={onConvertVoiceNotes}
                 disabled={converting}
                 accessibilityRole="button"
-                accessibilityLabel="Convert to sets"
+                accessibilityLabel={t('convertToSets')}
               >
-                <Text style={styles.softButtonText}>{converting ? 'Converting…' : 'Convert to sets'}</Text>
+                <Text style={styles.softButtonText}>{converting ? t('converting') : t('convertToSets')}</Text>
               </Pressable>
             )}
 
@@ -355,7 +360,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 {comments.map((comment) => (
                   <View key={comment.id} style={styles.commentRow}>
                     <View style={styles.commentBodyWrap}>
-                      <Text style={styles.commentAuthor}>{comment.isYou ? 'You' : comment.author}</Text>
+                      <Text style={styles.commentAuthor}>{comment.isYou ? t('you') : comment.author}</Text>
                       <Text style={styles.commentText}>{comment.body}</Text>
                     </View>
                     {onDeleteComment && canDeleteComment(comment, isOwnWorkout) && (
@@ -385,18 +390,18 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                     setCommentDraft(text);
                     if (commentError) setCommentError(null);
                   }}
-                  placeholder="Add a comment…"
+                  placeholder={t('addCommentPlaceholder')}
                   placeholderTextColor={theme.placeholder}
                   maxLength={MAX_COMMENT_CHARS}
                   autoFocus={focusComment}
                   editable={!socialDisabled && !submittingComment}
-                  accessibilityLabel="Add a comment"
+                  accessibilityLabel={t('addCommentPlaceholder')}
                 />
                 <Pressable
                   style={[styles.commentSendButton, (socialDisabled || submittingComment) && styles.buttonDisabled]}
                   disabled={socialDisabled || submittingComment}
                   accessibilityRole="button"
-                  accessibilityLabel="Post comment"
+                  accessibilityLabel={t('post')}
                   onPress={async () => {
                     const validation = validateCommentBody(commentDraft);
                     if (!validation.ok) {
@@ -413,7 +418,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                     }
                   }}
                 >
-                  <Text style={styles.commentSendText}>{submittingComment ? '…' : 'Post'}</Text>
+                  <Text style={styles.commentSendText}>{submittingComment ? '…' : t('post')}</Text>
                 </Pressable>
               </View>
               {commentError && <Text style={styles.commentError}>{commentError}</Text>}

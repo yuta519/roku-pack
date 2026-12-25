@@ -9,8 +9,15 @@ import {
   type PetProfile,
   type PetSpecies,
 } from '@/domain/pet/pet';
+import { useI18n, type I18nKey } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
+
+const SPECIES_KEYS: Record<PetSpecies, I18nKey> = {
+  shiba: 'petShiba',
+  bear: 'petBear',
+  cat: 'petCat',
+};
 
 export function PetPickerModal(props: {
   visible: boolean;
@@ -23,6 +30,7 @@ export function PetPickerModal(props: {
   const { visible, initialPet, saving, error: externalError, onSave, onClose } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [species, setSpecies] = useState<PetSpecies>(initialPet?.species ?? 'shiba');
   const [name, setName] = useState(initialPet?.name ?? PET_STARTERS.shiba.defaultName);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -59,16 +67,16 @@ export function PetPickerModal(props: {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close partner picker" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={onClose} />
         <View style={[styles.card, { width: '100%', maxWidth: 420 }]}>
           <View style={styles.calendarHeader}>
-            <Text style={styles.menuName}>{initialPet ? 'Edit partner' : 'Choose partner'}</Text>
+            <Text style={styles.menuName}>{initialPet ? t('editPartnerTitle') : t('choosePartnerButton')}</Text>
             <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
-              <Text style={styles.softButtonText}>Close</Text>
+              <Text style={styles.softButtonText}>{t('close')}</Text>
             </Pressable>
           </View>
 
-          <Text style={styles.notifSectionTitle}>Species</Text>
+          <Text style={styles.notifSectionTitle}>{t('petSpecies')}</Text>
           <View style={styles.petStarterRow} accessibilityRole="radiogroup">
             {PET_SPECIES_LIST.map((sp) => {
               const starter = PET_STARTERS[sp];
@@ -84,14 +92,14 @@ export function PetPickerModal(props: {
                 >
                   <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
                   <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
-                    {starter.label}
+                    {t(SPECIES_KEYS[sp])}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
 
-          <Text style={styles.notifSectionTitle}>Name</Text>
+          <Text style={styles.notifSectionTitle}>{t('petName')}</Text>
           <TextInput
             style={styles.searchInput}
             value={name}
@@ -103,7 +111,7 @@ export function PetPickerModal(props: {
             placeholderTextColor={theme.placeholder}
             maxLength={MAX_PET_NAME_CHARS}
             editable={!saving}
-            accessibilityLabel="Pet name"
+            accessibilityLabel={t('petName')}
           />
 
           {errorMessage ? <Text style={styles.commentError}>{errorMessage}</Text> : null}
@@ -114,7 +122,7 @@ export function PetPickerModal(props: {
             style={[styles.button, saving && styles.buttonDisabled]}
             onPress={handleSave}
           >
-            <Text style={styles.buttonText}>{saving ? 'Saving…' : 'Save partner'}</Text>
+            <Text style={styles.buttonText}>{saving ? t('saving') : t('savePartner')}</Text>
           </Pressable>
         </View>
       </View>
