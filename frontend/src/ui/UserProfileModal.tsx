@@ -98,4 +98,4 @@ export function UserProfileModal(props: {
       </View>
     </Modal>
   );
-}import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+}
