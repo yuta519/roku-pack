@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
@@ -10,6 +10,7 @@ import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useSessionChange } from '@/ui/use-session';
 import { SyncProblem } from '@/ui/SyncProblem';
@@ -18,9 +19,12 @@ import { WorkoutCard } from '@/ui/WorkoutCard';
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
   const styles = useStyles();
+  const theme = useTheme();
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [result, setResult] = useState<SyncResult>('done');
-  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const refreshingRef = useRef(false);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
@@ -37,9 +41,11 @@ export default function ActivityScreen() {
       router.replace('/');
       return;
     }
+    if (refreshingRef.current) return;
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
-    setLoading(true);
+    refreshingRef.current = true;
+    setRefreshing(true);
     try {
       const loaded = await services.refreshFeed(options);
       if (getSession()?.generation !== generation) return;
@@ -48,14 +54,15 @@ export default function ActivityScreen() {
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     } finally {
-      setLoading(false);
+      refreshingRef.current = false;
+      setRefreshing(false);
     }
   }, []);
 
   async function loadMore() {
-    if (!feed.nextCursor || loading) return;
+    if (!feed.nextCursor || loadingMore || refreshing) return;
     const generation = getSession()?.generation;
-    setLoading(true);
+    setLoadingMore(true);
     try {
       const more = await services.loadMoreFeed(feed.nextCursor);
       if (getSession()?.generation !== generation) return;
@@ -71,7 +78,7 @@ export default function ActivityScreen() {
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     } finally {
-      setLoading(false);
+      setLoadingMore(false);
     }
   }
 
@@ -208,11 +215,18 @@ export default function ActivityScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Refresh the feed"
-            disabled={loading}
-            style={styles.headerButton}
+            disabled={refreshing}
+            style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
             onPress={() => refresh({ recheck: true })}
           >
-            <Text style={styles.headerButtonText}>↻ Refresh</Text>
+            {refreshing ? (
+              <>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={styles.headerButtonText}>Refreshing…</Text>
+              </>
+            ) : (
+              <Text style={styles.headerButtonText}>↻ Refresh</Text>
+            )}
           </Pressable>
         }
       />
@@ -221,6 +235,14 @@ export default function ActivityScreen() {
         contentContainerStyle={styles.scrollContent}
         data={feed.items}
         keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => refresh({ recheck: true })}
+            tintColor={theme.accent}
+            colors={[theme.accent]}
+          />
+        }
         ListHeaderComponent={
           <>
             {result === 'offline' && <Text style={styles.status}>Offline · showing saved feed</Text>}
@@ -229,7 +251,7 @@ export default function ActivityScreen() {
         }
         ListEmptyComponent={
           // A non-member sees only the message.
-          result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
+          result === 'notMember' ? undefined : <Text style={styles.note}>{refreshing ? 'Loading…' : 'No workouts yet.'}</Text>
         }
         renderItem={({ item }) => (
           <WorkoutCard
@@ -248,8 +270,8 @@ export default function ActivityScreen() {
         )}
         ListFooterComponent={
           feed.nextCursor ? (
-            <Pressable style={styles.softButton} disabled={loading} onPress={loadMore}>
-              <Text style={styles.softButtonText}>{loading ? 'Loading…' : 'Load more'}</Text>
+            <Pressable style={styles.softButton} disabled={loadingMore} onPress={loadMore}>
+              <Text style={styles.softButtonText}>{loadingMore ? 'Loading…' : 'Load more'}</Text>
             </Pressable>
           ) : undefined
         }
