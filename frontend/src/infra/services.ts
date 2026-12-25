@@ -552,10 +552,14 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       return { result: res.result, prefs: res.value };
     },
 
-    async loadPet(): Promise<{ result: SyncResult; pet: PetProfile | null }> {
+    async getCachedPet(): Promise<PetProfile | null> {
       const sub = getSession()?.sub;
-      const cacheKey = sub ? `roku-pack.pet.${sub}` : null;
-      const cached = cacheKey ? await readJson<PetProfile | null>(cacheKey, null) : null;
+      if (!sub) return null;
+      return readJson<PetProfile | null>(`roku-pack.pet.${sub}`, null);
+    },
+
+    async loadPet(): Promise<{ result: SyncResult; pet: PetProfile | null }> {
+      const cached = await this.getCachedPet();
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', pet: cached };
       if (!isOnline()) return { result: 'offline', pet: cached };

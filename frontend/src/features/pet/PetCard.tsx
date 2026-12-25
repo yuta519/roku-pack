@@ -4,7 +4,7 @@ import { PET_STAGE_META, PET_STARTERS, type PetProfile, type PetState } from '@/
 import { useStyles } from '@/ui/styles';
 
 export function PetCard(props: {
-  pet: PetProfile | null;
+  pet: PetProfile | null | undefined;
   state: PetState;
   loading?: boolean;
   onPressPick: () => void;
@@ -12,7 +12,9 @@ export function PetCard(props: {
   const { pet, state, loading, onPressPick } = props;
   const styles = useStyles();
 
-  if (!pet) {
+  if (pet === undefined) return null;
+
+  if (pet === null) {
     return (
       <View style={styles.card}>
         <View style={styles.petHeaderRow}>

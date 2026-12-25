@@ -82,7 +82,7 @@ export default function LogScreen() {
   // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
   const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
-  const [pet, setPet] = useState<PetProfile | null>(null);
+  const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
   const [petLoading, setPetLoading] = useState(false);
   const [petPickerOpen, setPetPickerOpen] = useState(false);
   const [petSaving, setPetSaving] = useState(false);
@@ -216,9 +216,16 @@ export default function LogScreen() {
       router.replace('/');
       return;
     }
+    const generation = getSession()?.generation;
+    services.getCachedPet().then((cached) => {
+      if (getSession()?.generation === generation && cached !== null) {
+        setPet(cached);
+      }
+    });
+    void refreshPet();
     await forThisSession(services.openWorkout, setWorkout);
     await syncThenReadSheet(sync, async () => {
-      await Promise.all([refreshHistory(), refreshCatalog(), refreshPet()]);
+      await Promise.all([refreshHistory(), refreshCatalog()]);
     });
   }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshPet]);
 
@@ -246,6 +253,7 @@ export default function LogScreen() {
     draftOwner.current.sessionChanged(getSession()?.sub ?? null);
     setDraftKey(draftOwner.current.key());
     setWorkout(undefined);
+    setPet(undefined);
     setHistory({ rows: null, waiting: [] });
     setCatalog({ exercises: [], aliases: {} });
     setWaiting([]);
@@ -597,7 +605,7 @@ export default function LogScreen() {
       </ScrollView>
       <PetPickerModal
         visible={petPickerOpen}
-        initialPet={pet}
+        initialPet={pet ?? null}
         saving={petSaving}
         error={petError}
         onSave={handleSavePet}

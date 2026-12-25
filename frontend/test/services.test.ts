@@ -772,3 +772,22 @@ test('deleteWorkout and updateWorkoutSets handle offline, needsSignIn, failed, a
   const afterDelete = await t.services.loadHistory();
   expect(afterDelete.rows!.workouts).toEqual([]);
 });
+
+test('getCachedPet returns saved pet immediately from storage and null when absent or signed out', async () => {
+  const first = setup();
+  expect(await first.services.getCachedPet()).toBeNull();
+
+  await first.services.savePet({ species: 'shiba', name: 'Roku' });
+  expect(await first.services.getCachedPet()).toEqual({ species: 'shiba', name: 'Roku' });
+
+  // A fresh app run reads the cached pet directly from storage even while offline.
+  const second = first.restart();
+  jest.mocked(isOnline).mockReturnValue(false);
+  expect(await second.getCachedPet()).toEqual({ species: 'shiba', name: 'Roku' });
+
+  // Switching to another account or signing out does not leak the previous user's pet.
+  session.signIn(B, TOKEN_B);
+  expect(await second.getCachedPet()).toBeNull();
+  session.current = null;
+  expect(await second.getCachedPet()).toBeNull();
+});
