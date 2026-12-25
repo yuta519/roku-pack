@@ -74,16 +74,22 @@ export function exerciseGroups(
   sets: CardSet[],
   language: SpeechLanguage = 'en-US',
   unit: WeightUnit = 'kg',
-): { exercise_id: string; exercise: string; category: string; sets: { setNumber: number; reps: number; weight_kg: number; value: string }[] }[] {
-  const groups = new Map<string, { exercise: string; category: string; sets: CardSet[] }>();
+): { exercise_id: string; exercise: string; exerciseName: string; category: string; sets: { setNumber: number; reps: number; weight_kg: number; value: string }[] }[] {
+  const groups = new Map<string, { exercise: string; exerciseName: string; category: string; sets: CardSet[] }>();
   for (const s of [...sets].sort((a, b) => a.position - b.position)) {
-    const group = groups.get(s.exercise_id) ?? { exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language), category: s.category, sets: [] };
+    const group = groups.get(s.exercise_id) ?? {
+      exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language),
+      exerciseName: s.exercise,
+      category: s.category,
+      sets: [],
+    };
     group.sets.push(s);
     groups.set(s.exercise_id, group);
   }
   return [...groups].map(([exercise_id, group]) => ({
     exercise_id,
     exercise: group.exercise,
+    exerciseName: group.exerciseName,
     category: group.category,
     sets: group.sets.map((s, index) => ({
       setNumber: index + 1,

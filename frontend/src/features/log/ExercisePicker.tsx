@@ -6,7 +6,7 @@ import { CATEGORIES, categoryName, type Category } from '@/domain/categories';
 import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, searchAllExercises } from '@/domain/exercises';
 import type { SpeechLanguage } from '@/infra/speech';
 import { WORKOUT_LIMITS } from '@/domain/limits';
-import { categoryIcon } from '@/ui/category-icons';
+import { exerciseIcon } from '@/ui/exercise-icons';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -143,7 +143,7 @@ export function ExercisePicker(props: {
                             <View style={styles.exerciseTitleRow}>
                               <View style={styles.categoryBadge}>
                                 <Image
-                                  source={categoryIcon(exercise.category)}
+                                  source={exerciseIcon(exercise.name, exercise.category)}
                                   style={styles.categoryIcon}
                                   resizeMode="contain"
                                   accessibilityElementsHidden
@@ -241,7 +241,7 @@ export function ExercisePicker(props: {
                     <View style={styles.exerciseTitleRow}>
                       <View style={styles.categoryBadge}>
                         <Image
-                          source={categoryIcon(exercise.category)}
+                          source={exerciseIcon(exercise.name, exercise.category)}
                           style={styles.categoryIcon}
                           resizeMode="contain"
                           accessibilityElementsHidden

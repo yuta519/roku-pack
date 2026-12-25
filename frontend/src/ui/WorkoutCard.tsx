@@ -10,7 +10,7 @@ import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui
 import { useStyles, type Styles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { Avatar } from '@/ui/Avatar';
-import { categoryIcon } from '@/ui/category-icons';
+import { exerciseIcon } from '@/ui/exercise-icons';
 
 const MAX_VISIBLE_SETS = 4;
 
@@ -115,7 +115,7 @@ export function WorkoutCard(props: {
                   <View style={styles.exerciseTitleRow}>
                     <View style={styles.categoryBadge}>
                       <Image
-                        source={categoryIcon(group.category)}
+                        source={exerciseIcon(group.exerciseName, group.category)}
                         style={styles.categoryIcon}
                         resizeMode="contain"
                         accessibilityElementsHidden
