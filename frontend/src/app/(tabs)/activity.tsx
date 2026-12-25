@@ -1,11 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadLogPreferences } from '@/infra/log-preferences';
+import { loadLogPreferences, subscribeWeightUnit } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
@@ -24,6 +24,8 @@ export default function ActivityScreen() {
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+
+  useEffect(() => subscribeWeightUnit(setWeightUnit), []);
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {

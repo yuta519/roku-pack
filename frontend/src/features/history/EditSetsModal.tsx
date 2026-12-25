@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import type { WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
 import { buildUpdatedSets, toEditableSets, type EditableSet } from '@/domain/edit-sets';
 import { exerciseDisplayName } from '@/domain/exercises';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -11,12 +12,13 @@ import { useTheme } from '@/ui/theme';
 export function EditSetsModal(props: {
   card: Card | null;
   language: SpeechLanguage;
+  weightUnit?: WeightUnit;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
   onSave: (sets: WorkoutSet[]) => void;
 }) {
-  const { card, language, busy, error, onCancel, onSave } = props;
+  const { card, language, weightUnit = 'kg', busy, error, onCancel, onSave } = props;
   const styles = useStyles();
   const theme = useTheme();
   const [drafts, setDrafts] = useState<EditableSet[]>([]);
@@ -24,10 +26,10 @@ export function EditSetsModal(props: {
 
   useEffect(() => {
     if (card) {
-      setDrafts(toEditableSets(card.sets));
+      setDrafts(toEditableSets(card.sets, weightUnit));
       setValidationError(null);
     }
-  }, [card]);
+  }, [card, weightUnit]);
 
   function updateField(index: number, field: 'reps' | 'kg', value: string) {
     setValidationError(null);
@@ -35,7 +37,7 @@ export function EditSetsModal(props: {
   }
 
   function handleSave() {
-    const parsed = buildUpdatedSets(drafts, language);
+    const parsed = buildUpdatedSets(drafts, language, weightUnit);
     if (!parsed.ok) {
       setValidationError(parsed.error);
       return;
@@ -53,7 +55,7 @@ export function EditSetsModal(props: {
           <Text style={styles.dayTitle}>Edit sets</Text>
           <View style={styles.setRow}>
             <Text style={[styles.setHeader, styles.itemText]}>SET</Text>
-            <Text style={[styles.setHeader, styles.numberHeader]}>KG</Text>
+            <Text style={[styles.setHeader, styles.numberHeader]}>{weightUnit.toUpperCase()}</Text>
             <Text style={[styles.setHeader, styles.numberHeader]}>REPS</Text>
           </View>
           <ScrollView style={styles.dropdownList} contentContainerStyle={styles.modeContent}>
@@ -72,7 +74,7 @@ export function EditSetsModal(props: {
                     editable={!busy}
                     placeholder="0"
                     placeholderTextColor={theme.placeholder}
-                    accessibilityLabel={`Set ${index + 1} weight in kg`}
+                    accessibilityLabel={`Set ${index + 1} weight in ${weightUnit}`}
                   />
                   <TextInput
                     style={styles.numberInput}

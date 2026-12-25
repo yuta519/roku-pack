@@ -34,10 +34,29 @@ export async function loadLogPreferences(): Promise<{ mode: LogMode; language: S
   };
 }
 
+type WeightUnitListener = (unit: WeightUnit) => void;
+const weightUnitListeners = new Set<WeightUnitListener>();
+
+export function subscribeWeightUnit(listener: WeightUnitListener): () => void {
+  weightUnitListeners.add(listener);
+  return () => {
+    weightUnitListeners.delete(listener);
+  };
+}
+
+function notifyWeightUnit(unit: WeightUnit) {
+  for (const listener of weightUnitListeners) {
+    listener(unit);
+  }
+}
+
 export const saveLogMode = (mode: LogMode) => AsyncStorage.setItem(MODE_KEY, mode);
 export const saveSpeechLanguage = (language: SpeechLanguage) => AsyncStorage.setItem(LANGUAGE_KEY, language);
 export const saveIdleMinutes = (minutes: number) => AsyncStorage.setItem(IDLE_MINUTES_KEY, String(minutes));
-export const saveWeightUnit = (unit: WeightUnit) => AsyncStorage.setItem(USER_PREFERENCES_KEYS.weightUnit, unit);
+export async function saveWeightUnit(unit: WeightUnit): Promise<void> {
+  await AsyncStorage.setItem(USER_PREFERENCES_KEYS.weightUnit, unit);
+  notifyWeightUnit(unit);
+}
 
 export async function loadUserPreferences(): Promise<UserPreferences> {
   const weightUnit = await AsyncStorage.getItem(USER_PREFERENCES_KEYS.weightUnit);
@@ -46,6 +65,6 @@ export async function loadUserPreferences(): Promise<UserPreferences> {
 
 export async function saveUserPreferences(prefs: Partial<UserPreferences>): Promise<void> {
   if (prefs.weightUnit !== undefined) {
-    await AsyncStorage.setItem(USER_PREFERENCES_KEYS.weightUnit, prefs.weightUnit);
+    await saveWeightUnit(prefs.weightUnit);
   }
 }

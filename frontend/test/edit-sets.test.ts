@@ -43,3 +43,21 @@ test('buildUpdatedSets rejects invalid reps or weight with localized exercise la
     error: `Bench press set 1: weight must be 0–${WORKOUT_LIMITS.kg} kg.`,
   });
 });
+
+test('toEditableSets and buildUpdatedSets convert to and from lb when weightUnit is lb', () => {
+  const editable = toEditableSets(
+    [{ exercise_id: 'ex1', exercise: 'Bench press', category: 'chest', position: 1, reps: 5, weight_kg: 61.2 }],
+    'lb',
+  );
+  expect(editable[0].kg).toBe('134.9');
+
+  const updated = buildUpdatedSets(
+    [{ exercise_id: 'ex1', exercise: 'Bench press', reps: '5', kg: '135' }],
+    'en-US',
+    'lb',
+  );
+  expect(updated).toEqual({
+    ok: true,
+    sets: [{ exercise_id: 'ex1', position: 1, reps: 5, weight_kg: 61.2 }],
+  });
+});

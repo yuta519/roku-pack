@@ -1,10 +1,10 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadLogPreferences } from '@/infra/log-preferences';
+import { loadLogPreferences, subscribeWeightUnit } from '@/infra/log-preferences';
 import { detectWeightPrs } from '@/domain/progress';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
@@ -43,6 +43,8 @@ export default function HistoryScreen() {
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+
+  useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
@@ -364,6 +366,7 @@ export default function HistoryScreen() {
       <EditSetsModal
         card={editingCard}
         language={language}
+        weightUnit={weightUnit}
         busy={!!editingCard && mutatingId === editingCard.id}
         error={mutationError}
         onCancel={() => {
