@@ -16,6 +16,7 @@ import { useStyles } from '@/ui/styles';
 export function RestTimer() {
   const styles = useStyles();
   const [timer, setTimer] = useState(() => createRestTimer(90));
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (timer.status !== 'running') return;
@@ -26,6 +27,7 @@ export function RestTimer() {
   }, [timer.status]);
 
   const isDone = timer.status === 'done';
+  const showClock = expanded || timer.status !== 'idle';
   const primaryLabel =
     timer.status === 'running'
       ? 'Pause'
@@ -44,51 +46,66 @@ export function RestTimer() {
 
   return (
     <View style={[styles.restTimerCard, isDone && styles.restTimerCardDone]}>
-      <View style={styles.restTimerHeader}>
+      <Pressable
+        style={styles.restTimerHeader}
+        onPress={() => setExpanded((prev) => !prev)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel="Toggle rest timer"
+      >
         <Text style={[styles.restTimerLabel, isDone && styles.restTimerLabelDone]}>
-          {isDone ? 'Rest done!' : 'Rest timer'}
+          {isDone ? '⏱ Rest done!' : '⏱ Rest timer'}
         </Text>
-        <Text style={[styles.restTimerClock, isDone && styles.restTimerClockDone]}>
-          {formatRestSeconds(timer.remainingSec)}
-        </Text>
-      </View>
+        <View style={styles.restTimerHeaderRight}>
+          {showClock && (
+            <Text style={[styles.restTimerClock, isDone && styles.restTimerClockDone]}>
+              {formatRestSeconds(timer.remainingSec)}
+            </Text>
+          )}
+          <Text style={styles.restTimerChevron}>{expanded ? '▲' : '▼'}</Text>
+        </View>
+      </Pressable>
 
-      <View style={styles.restTimerPresets}>
-        {REST_PRESETS.map((sec) => {
-          const selected = timer.durationSec === sec;
-          return (
+      {expanded && (
+        <>
+          <View style={styles.restTimerPresets}>
+            {REST_PRESETS.map((sec) => {
+              const selected = timer.durationSec === sec;
+              return (
+                <Pressable
+                  key={sec}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={[styles.restPresetChip, selected && styles.restPresetChipSelected]}
+                  onPress={() => setTimer((current) => resetRestTimer(current, sec))}
+                >
+                  <Text style={[styles.restPresetText, selected && styles.restPresetTextSelected]}>
+                    {formatPresetLabel(sec)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.buttonRow}>
             <Pressable
-              key={sec}
               accessibilityRole="button"
-              accessibilityState={{ selected }}
-              style={[styles.restPresetChip, selected && styles.restPresetChipSelected]}
-              onPress={() => setTimer((current) => resetRestTimer(current, sec))}
+              style={[styles.primarySmallButton, styles.buttonInRow]}
+              onPress={handlePrimary}
             >
-              <Text style={[styles.restPresetText, selected && styles.restPresetTextSelected]}>
-                {formatPresetLabel(sec)}
-              </Text>
+              <Text style={styles.primarySmallButtonText}>{primaryLabel}</Text>
             </Pressable>
-          );
-        })}
-      </View>
-
-      <View style={styles.buttonRow}>
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.primarySmallButton, styles.buttonInRow]}
-          onPress={handlePrimary}
-        >
-          <Text style={styles.primarySmallButtonText}>{primaryLabel}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={timer.status === 'idle'}
-          style={[styles.softButton, styles.buttonInRow, timer.status === 'idle' && styles.buttonDisabled]}
-          onPress={() => setTimer((current) => resetRestTimer(current))}
-        >
-          <Text style={styles.softButtonText}>Reset</Text>
-        </Pressable>
-      </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={timer.status === 'idle'}
+              style={[styles.softButton, styles.buttonInRow, timer.status === 'idle' && styles.buttonDisabled]}
+              onPress={() => setTimer((current) => resetRestTimer(current))}
+            >
+              <Text style={styles.softButtonText}>Reset</Text>
+            </Pressable>
+          </View>
+        </>
+      )}
     </View>
   );
 }
