@@ -28,6 +28,7 @@ import { syncThenReadSheet } from '@/features/log/open-log';
 import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { Segmented } from '@/ui/Segmented';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
+import { RestTimer } from '@/features/log/RestTimer';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
@@ -499,6 +500,7 @@ export default function LogScreen() {
           <>
             {!stale && <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>}
             <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
+            <RestTimer key={workout.id} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
