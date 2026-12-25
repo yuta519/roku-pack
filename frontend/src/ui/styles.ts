@@ -264,6 +264,19 @@ function makeStyles(t: Theme) {
     authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
     petMiniBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: t.accentSoft },
     petMiniBadgeText: { fontSize: 11, fontWeight: '700', color: t.accent },
+
+    restTimerCard: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 14, padding: 12, gap: 8 },
+    restTimerCardDone: { backgroundColor: t.accentSoft, borderColor: t.accent },
+    restTimerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    restTimerLabel: { fontSize: 14, fontWeight: '700', color: t.muted },
+    restTimerLabelDone: { color: t.accent },
+    restTimerClock: { fontSize: 24, fontWeight: '800', color: t.text, fontVariant: ['tabular-nums'] },
+    restTimerClockDone: { color: t.accent },
+    restTimerPresets: { flexDirection: 'row', gap: 6 },
+    restPresetChip: { flex: 1, minHeight: 36, borderRadius: 999, backgroundColor: t.segmentBackground, alignItems: 'center', justifyContent: 'center' },
+    restPresetChipSelected: { backgroundColor: t.accent },
+    restPresetText: { fontSize: 13, fontWeight: '700', color: t.text },
+    restPresetTextSelected: { color: t.onAccent },
   });
 }
 
