@@ -56,3 +56,25 @@ test('ignores unknown stored values', async () => {
 
   expect(await loadLogPreferences()).toEqual({ mode: 'voice', language: 'ja-JP', idleMinutes: 30, weightUnit: 'kg' });
 });
+
+test('subscribeIdleMinutes notifies listeners on saveIdleMinutes and saveUserPreferences until unsubscribed', async () => {
+  const seen: number[] = [];
+  const unsubscribe = subscribeIdleMinutes((mins) => seen.push(mins));
+
+  await saveIdleMinutes(15);
+  await saveUserPreferences({ idleMinutes: 0 });
+  unsubscribe();
+  await saveIdleMinutes(60);
+
+  expect(seen).toEqual([15, 0]);
+});
+
+test('loadUserPreferences and saveUserPreferences persist both weightUnit and idleMinutes', async () => {
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'kg', idleMinutes: 30 });
+
+  await saveUserPreferences({ weightUnit: 'lb', idleMinutes: 60 });
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 60 });
+
+  await saveUserPreferences({ idleMinutes: 0 });
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 0 });
+});
