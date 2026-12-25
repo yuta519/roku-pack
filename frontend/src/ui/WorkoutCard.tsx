@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
+import { PET_STARTERS } from '@/domain/pet/pet';
 import { canReactToWorkout, DEFAULT_REACTION, REACTION_EMOJIS, summarizeKudos } from '@/domain/workout/kudos';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui/cards';
 import { useStyles, type Styles } from '@/ui/styles';
@@ -32,6 +33,7 @@ export function WorkoutCard(props: WorkoutCardProps) {
     onToggleReaction,
     onAddComment,
     socialDisabled,
+    authorPet,
   } = props;
 
   const styles = useStyles();
@@ -78,7 +80,16 @@ export function WorkoutCard(props: WorkoutCardProps) {
       <View style={[styles.feedHeader, { zIndex: 10 }]}>
         <Avatar name={avatarName ?? name} picture={picture} />
         <View style={styles.feedHeaderMain}>
-          <Text style={styles.author}>{name}</Text>
+          <View style={styles.authorRow}>
+            <Text style={styles.author}>{name}</Text>
+            {authorPet && (
+              <View style={styles.petMiniBadge}>
+                <Text style={styles.petMiniBadgeText}>
+                  {PET_STARTERS[authorPet.species].emoji} {authorPet.name} · Lv.{authorPet.level}
+                </Text>
+              </View>
+            )}
+          </View>
           <Text style={styles.feedTime}>
             {formatCardTime(card.started_at, new Date())}
             {duration && ` · ${duration}`}

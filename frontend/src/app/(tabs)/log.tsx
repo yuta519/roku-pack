@@ -12,6 +12,9 @@ import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
+import { computePetState, type PetProfile } from '@/domain/pet/pet';
+import { PetCard } from '@/features/pet/PetCard';
+import { PetPickerModal } from '@/features/pet/PetPickerModal';
 import {
   DEFAULT_IDLE_MINUTES,
   evaluateIdleWorkout,
@@ -78,6 +81,11 @@ export default function LogScreen() {
   // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
   const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
+  const [pet, setPet] = useState<PetProfile | null>(null);
+  const [petLoading, setPetLoading] = useState(false);
+  const [petPickerOpen, setPetPickerOpen] = useState(false);
+  const [petSaving, setPetSaving] = useState(false);
+  const [petError, setPetError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
@@ -162,6 +170,45 @@ export default function LogScreen() {
     [history, catalog.exercises, catalog.aliases],
   );
 
+  const petState = useMemo(
+    () => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]),
+    [history],
+  );
+
+  const refreshPet = useCallback(async () => {
+    const generation = getSession()?.generation;
+    setPetLoading(true);
+    try {
+      const loaded = await services.loadPet();
+      if (getSession()?.generation !== generation) return;
+      if (loaded.result === 'done' || loaded.pet !== null) {
+        setPet(loaded.pet);
+      }
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) throw error;
+    } finally {
+      setPetLoading(false);
+    }
+  }, []);
+
+  async function handleSavePet(nextPet: PetProfile) {
+    setPetSaving(true);
+    setPetError(null);
+    try {
+      const res = await services.savePet(nextPet);
+      if (res.pet) {
+        setPet(res.pet);
+        setPetPickerOpen(false);
+      } else {
+        setPetError('Could not save partner.');
+      }
+    } catch {
+      setPetError('Could not save partner.');
+    } finally {
+      setPetSaving(false);
+    }
+  }
+
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
   const open = useCallback(async () => {
     if (!getSignedInUser() || (await services.isMarkedNotMember())) {
@@ -170,9 +217,9 @@ export default function LogScreen() {
     }
     await forThisSession(services.openWorkout, setWorkout);
     await syncThenReadSheet(sync, async () => {
-      await Promise.all([refreshHistory(), refreshCatalog()]);
+      await Promise.all([refreshHistory(), refreshCatalog(), refreshPet()]);
     });
-  }, [forThisSession, sync, refreshHistory, refreshCatalog]);
+  }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshPet]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
@@ -394,10 +441,21 @@ export default function LogScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {workout === null && (
-          <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
-            <Text style={styles.startButtonText}>Start workout</Text>
-            <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
-          </Pressable>
+          <>
+            <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
+              <Text style={styles.startButtonText}>Start workout</Text>
+              <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
+            </Pressable>
+            <PetCard
+              pet={pet}
+              state={petState}
+              loading={petLoading}
+              onPressPick={() => {
+                setPetError(null);
+                setPetPickerOpen(true);
+              }}
+            />
+          </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
           <View style={styles.card}>
@@ -535,6 +593,14 @@ export default function LogScreen() {
           </View>
         )}
       </ScrollView>
+      <PetPickerModal
+        visible={petPickerOpen}
+        initialPet={pet}
+        saving={petSaving}
+        error={petError}
+        onSave={handleSavePet}
+        onClose={() => setPetPickerOpen(false)}
+      />
     </View>
   );
 }

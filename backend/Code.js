@@ -22,11 +22,13 @@ var TABS = {
   comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
   notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
   notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
+  pets: ['user_id', 'species', 'name', 'updated_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
+var PET_SPECIES = ['shiba', 'bear', 'cat'];
 var MAX_NOTIFICATIONS_RETURN = 50;
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
@@ -41,6 +43,7 @@ var LIMITS = {
   reps: 1000,
   kg: 1000,
   exerciseNameChars: 60,
+  petNameChars: 24,
   catalog: 1000,
   feedPage: 50,
   commentChars: 280,
@@ -585,11 +588,15 @@ var ACTIONS = new Map([
       }
 
       var page = posts.slice(0, limit);
+      var authorPetByUserId = memberPetsMap(deps.db, memberByUserId);
       return ok({
         items: workoutCards(deps.db, page, caller).map(function (c) {
           var item = c.card;
           item.author = memberByUserId.get(c.userId).name;
           item.isYou = c.userId === caller.me.userId;
+          if (authorPetByUserId.has(c.userId)) {
+            item.authorPet = authorPetByUserId.get(c.userId);
+          }
           return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
@@ -816,8 +823,105 @@ var ACTIONS = new Map([
       });
     },
   ],
+  [
+    'getPet',
+    function (_body, caller, deps) {
+      deps.db.ensureTab('pets', TABS.pets);
+      var rows = deps.db.readRows('pets');
+      for (var i = 0; i < rows.length; i++) {
+        if (cellText(rows[i][0]) === caller.me.userId) {
+          var species = cellText(rows[i][1]);
+          var name = cellText(rows[i][2]);
+          if (PET_SPECIES.indexOf(species) !== -1 && name) {
+            return ok({ pet: { species: species, name: name } });
+          }
+        }
+      }
+      return ok({ pet: null });
+    },
+  ],
+  [
+    'savePet',
+    function (body, caller, deps) {
+      var species = typeof body.species === 'string' ? body.species.trim() : '';
+      var name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (PET_SPECIES.indexOf(species) === -1 || name.length < 1 || name.length > LIMITS.petNameChars) {
+        return fail('bad_request');
+      }
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('pets', TABS.pets);
+        deps.db.deleteRows('pets', function (row) {
+          return cellText(row[0]) === caller.me.userId;
+        });
+        appendWithRoom(deps.db, 'pets', [[
+          asText(caller.me.userId),
+          asText(species),
+          asText(name),
+          asText(new Date(deps.nowMs()).toISOString()),
+        ]]);
+        deps.flush();
+        return ok({ pet: { species: species, name: name } });
+      });
+    },
+  ],
   
 ]);
+
+function petWorkoutXp(setCount) {
+  return setCount > 0 ? 50 + Math.min(150, setCount * 5) : 15;
+}
+
+function petLevelFromXp(xp) {
+  var level = 1;
+  var remaining = Math.max(0, Math.floor(xp));
+  while (true) {
+    var needed = 100 + (level - 1) * 50;
+    if (remaining < needed) return level;
+    remaining -= needed;
+    level += 1;
+  }
+}
+
+function memberPetsMap(db, memberByUserId) {
+  var pets = new Map();
+  var petRows = db.readRows('pets');
+  for (var i = 0; i < petRows.length; i++) {
+    var userId = cellText(petRows[i][0]);
+    var species = cellText(petRows[i][1]);
+    var name = cellText(petRows[i][2]);
+    if (memberByUserId.has(userId) && PET_SPECIES.indexOf(species) !== -1 && name) {
+      pets.set(userId, { species: species, name: name });
+    }
+  }
+  if (pets.size === 0) return new Map();
+
+  var setCountByWorkout = new Map();
+  var setRows = db.readRows('sets');
+  for (var s = 0; s < setRows.length; s++) {
+    var wid = cellText(setRows[s][1]);
+    setCountByWorkout.set(wid, (setCountByWorkout.get(wid) || 0) + 1);
+  }
+
+  var xpByUser = new Map();
+  var workoutRows = db.readRows('workouts');
+  for (var w = 0; w < workoutRows.length; w++) {
+    var uid = cellText(workoutRows[w][WORKOUT.userId]);
+    if (!pets.has(uid)) continue;
+    var workoutId = cellText(workoutRows[w][WORKOUT.id]);
+    var xp = petWorkoutXp(setCountByWorkout.get(workoutId) || 0);
+    xpByUser.set(uid, (xpByUser.get(uid) || 0) + xp);
+  }
+
+  var result = new Map();
+  pets.forEach(function (pet, uid) {
+    result.set(uid, {
+      species: pet.species,
+      name: pet.name,
+      level: petLevelFromXp(xpByUser.get(uid) || 0),
+    });
+  });
+  return result;
+}
 
 // Newest start first; ties by id, so paging never repeats or skips a Workout.
 function newestFirst(a, b) {

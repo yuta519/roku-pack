@@ -1,4 +1,11 @@
 // Core workout, feed, kudos, and comment domain types.
+import type { PetSpecies } from '@/domain/pet/pet';
+
+export type AuthorPet = {
+  species: PetSpecies;
+  name: string;
+  level: number;
+};
 
 export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
 export type VoiceNote = { text: string; created_at: string };
@@ -38,4 +45,4 @@ export type WorkoutCard = Omit<Workout, 'sets'> & {
   kudos?: Kudos[];
   comments?: WorkoutComment[];
 };
-export type FeedItem = WorkoutCard & { author: string; isYou: boolean };
+export type FeedItem = WorkoutCard & { author: string; isYou: boolean; authorPet?: AuthorPet };

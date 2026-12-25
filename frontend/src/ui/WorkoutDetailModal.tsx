@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import type { ReactionEmoji, WorkoutCard as Card } from '@/domain/workout/types';
+import type { AuthorPet, ReactionEmoji, WorkoutCard as Card } from '@/domain/workout/types';
 import { canDeleteComment, MAX_COMMENT_CHARS, validateCommentBody } from '@/domain/workout/comments';
 import { canReactToWorkout, DEFAULT_REACTION, REACTION_EMOJIS, summarizeKudos } from '@/domain/workout/kudos';
 import type { WeightUnit } from '@/domain/weight-unit';
@@ -32,6 +32,7 @@ export type WorkoutCardProps = {
   onAddComment?: (body: string) => Promise<boolean> | boolean | void;
   onDeleteComment?: (commentId: string) => void;
   socialDisabled?: boolean;
+  authorPet?: AuthorPet;
 };
 
 export type WorkoutDetailModalProps = WorkoutCardProps & {

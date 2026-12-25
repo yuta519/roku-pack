@@ -240,6 +240,7 @@ export default function ActivityScreen() {
             language={language}
             weightUnit={weightUnit}
             isOwnWorkout={item.isYou}
+            authorPet={item.authorPet}
             onToggleReaction={item.isYou ? undefined : (emoji) => handleToggleReaction(item, emoji)}
             onAddComment={(body) => handleAddComment(item, body)}
             onDeleteComment={(commentId) => handleDeleteComment(item, commentId)}
