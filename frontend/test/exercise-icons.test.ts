@@ -2,8 +2,10 @@ import { categoryIcon } from '@/ui/category-icons';
 import { exerciseIcon } from '@/ui/exercise-icons';
 
 describe('exerciseIcon', () => {
-  test('returns dedicated icons for all 20 new per-exercise pictograms', () => {
+  test('returns dedicated icons for all 30 new per-exercise pictograms', () => {
     const newExercises = [
+      'ab wheel rollout',
+      'barbell row',
       'bulgarian split squat',
       'cable fly',
       'calf raise',
@@ -13,17 +15,25 @@ describe('exerciseIcon', () => {
       'dip',
       'dumbbell curl',
       'dumbbell fly',
+      'dumbbell row',
       'dumbbell shoulder press',
+      'face pull',
       'hammer curl',
+      'hanging leg raise',
       'incline bench press',
       'incline dumbbell press',
       'lat pulldown',
+      'lateral raise',
       'leg curl',
       'leg extension',
       'leg press',
       'pec fly',
       'push-up',
+      'rear delt fly',
       'romanian deadlift',
+      'seated cable row',
+      'skull crusher',
+      'triceps pushdown',
     ];
 
     for (const name of newExercises) {
