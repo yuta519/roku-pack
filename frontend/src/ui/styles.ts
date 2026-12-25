@@ -223,6 +223,23 @@ function makeStyles(t: Theme) {
     prefLabel: { fontSize: 15, color: t.text },
     notifBadge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
     notifBadgeText: { fontSize: 12, fontWeight: '700', color: t.onAccent },
+
+    detailModalCard: { width: '100%', maxWidth: 460, maxHeight: '88%', padding: 14, gap: 10 },
+    detailModalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, zIndex: 10 },
+    detailModalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    detailModalBody: { gap: 10, paddingBottom: 4 },
+    detailModalScroll: { flexShrink: 1 },
+    detailModalFooter: { borderTopWidth: 1, borderTopColor: t.border, paddingTop: 10, gap: 6 },
+    iconButton: { minWidth: 36, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+    iconButtonText: { fontSize: 18, fontWeight: '700', color: t.muted },
+    overflowMenu: { position: 'absolute', top: 44, right: 0, zIndex: 20, minWidth: 150, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 6, gap: 2 },
+    overflowMenuItem: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 8 },
+    overflowMenuText: { fontSize: 15, fontWeight: '600', color: t.text },
+    overflowMenuDangerText: { fontSize: 15, fontWeight: '600', color: t.danger },
+    cardPreviewHint: { fontSize: 13, fontWeight: '600', color: t.accent, paddingTop: 2 },
+    footerActionBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTopWidth: 1, borderTopColor: t.border, paddingTop: 10 },
+    commentButton: { minHeight: 36, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: t.field, borderWidth: 1, borderColor: t.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    commentButtonText: { fontSize: 14, fontWeight: '600', color: t.text },
   });
 }
 
