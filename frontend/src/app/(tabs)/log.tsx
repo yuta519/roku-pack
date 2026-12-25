@@ -17,7 +17,7 @@ import {
   IDLE_TIMEOUT_OPTIONS,
   evaluateIdleWorkout,
 } from '@/domain/idle-workout';
-import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, saveWeightUnit, type LogMode } from '@/infra/log-preferences';
+import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, saveWeightUnit, subscribeWeightUnit, type LogMode } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
@@ -52,6 +52,14 @@ const failedText = (item: OutboxItem) =>
 export default function LogScreen() {
   const styles = useStyles();
   const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number; weightUnit: WeightUnit } | null>(null);
+
+  useEffect(
+    () =>
+      subscribeWeightUnit((weightUnit) => {
+        setPreferences((current) => (current ? { ...current, weightUnit } : current));
+      }),
+    [],
+  );
   const [message, setMessage] = useState<string | null>(null);
   // The open Workout; undefined while it is being read.
   const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
