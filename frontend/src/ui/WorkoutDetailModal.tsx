@@ -166,7 +166,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
             )}
           </View>
 
-          <ScrollView contentContainerStyle={styles.detailModalBody}>
+          <ScrollView style={styles.detailModalScroll} contentContainerStyle={styles.detailModalBody}>
             {card.sets.length > 0 && <Text style={styles.unitNote}>Weights in {weightUnit}</Text>}
             {stats && (
               <View style={styles.statsRow}>

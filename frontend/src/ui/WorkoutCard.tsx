@@ -311,12 +311,14 @@ export function WorkoutCard(props: WorkoutCardProps) {
         </>
       )}
 
-      <WorkoutDetailModal
-        {...props}
-        visible={detailState.visible}
-        focusComment={detailState.focusComment}
-        onClose={() => setDetailState({ visible: false, focusComment: false })}
-      />
+      {detailState.visible && (
+        <WorkoutDetailModal
+          {...props}
+          visible={detailState.visible}
+          focusComment={detailState.focusComment}
+          onClose={() => setDetailState({ visible: false, focusComment: false })}
+        />
+      )}
     </View>
   );
 }

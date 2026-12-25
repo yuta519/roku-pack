@@ -228,6 +228,7 @@ function makeStyles(t: Theme) {
     detailModalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, zIndex: 10 },
     detailModalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     detailModalBody: { gap: 10, paddingBottom: 4 },
+    detailModalScroll: { flexShrink: 1 },
     detailModalFooter: { borderTopWidth: 1, borderTopColor: t.border, paddingTop: 10, gap: 6 },
     iconButton: { minWidth: 36, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
     iconButtonText: { fontSize: 18, fontWeight: '700', color: t.muted },
