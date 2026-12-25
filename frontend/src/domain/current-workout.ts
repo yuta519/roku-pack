@@ -57,6 +57,13 @@ export function addSets(w: OpenWorkout, sets: NewSet[], now: Date): Added {
 
 export const removeItem = (w: OpenWorkout, itemId: string): OpenWorkout => ({ ...w, items: w.items.filter((i) => i.id !== itemId) });
 
+export function duplicateItem(w: OpenWorkout, itemId: string, now: Date): Added {
+  const item = w.items.find((i) => i.id === itemId);
+  if (!item) return { ok: false, error: 'Nothing to repeat.' };
+  if (item.kind === 'voice') return addVoiceNote(w, item.text, now);
+  return addSets(w, item.sets.map((s) => ({ ...s })), now);
+}
+
 export const minutesSince = (w: OpenWorkout, nowMs: number) => Math.max(0, Math.floor((nowMs - Date.parse(w.started_at)) / 60_000));
 
 // Started more than 12 hours ago: Log asks "Finish or discard?".

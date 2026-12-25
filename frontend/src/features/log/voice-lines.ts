@@ -15,3 +15,10 @@ export function removeSubmittedLines(current: VoiceLine[], submitted: VoiceLine[
   const submittedText = new Map(submitted.map((line) => [line.id, line.text.trim()]));
   return current.filter((line) => submittedText.get(line.id) !== line.text.trim());
 }
+
+// Appends a copy of the line (with a fresh id) to the end so VoiceInput's reversed list shows it at the top.
+export function duplicateLine(lines: VoiceLine[], lineId: number): VoiceLine[] {
+  const target = lines.find((line) => line.id === lineId);
+  if (!target || !target.text.trim()) return lines;
+  return [...lines, newLine(target.text)];
+}

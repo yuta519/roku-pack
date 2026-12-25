@@ -292,6 +292,10 @@ export default function LogScreen() {
     const left = await services.removeWorkoutItem(itemId);
     return left && { ok: true, workout: left };
   });
+  const repeat = (itemId: string) => {
+    noteActivity();
+    return change(() => services.repeatWorkoutItem(itemId), 'Added to this workout');
+  };
 
   // Called straight from the Finish tap: queued on the phone, then sent.
   async function finish() {
@@ -555,6 +559,7 @@ export default function LogScreen() {
               canFinish={canFinish(workout.items.length, drafts)}
               confirmDiscard={needsDiscardConfirm(workout.items.length, drafts)}
               onRemove={remove}
+              onRepeat={repeat}
               onFinish={() => requestFinish()}
               onDiscard={discard}
             />
