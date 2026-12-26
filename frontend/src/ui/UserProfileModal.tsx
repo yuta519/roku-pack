@@ -1,4 +1,4 @@
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { summarizeMemberProfile } from '@/domain/member-profile';
 import type { WeightUnit } from '@/domain/weight-unit';
@@ -6,6 +6,7 @@ import type { FeedItem } from '@/domain/workout/types';
 import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
 import { Avatar } from '@/ui/Avatar';
 import { formatCardTime, workoutDuration } from '@/ui/cards';
+import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 
 export function UserProfileModal(props: {
@@ -56,13 +57,26 @@ export function UserProfileModal(props: {
                     </Text>
                   </Pressable>
                 )}
-                {profile.authorPet && (
-                  <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
-                    <Text style={styles.petMiniBadgeText}>
-                      {petStarter ? `${petStarter.emoji} ` : ''}{profile.authorPet.name} · Lv.{profile.authorPet.level}
-                    </Text>
-                  </View>
-                )}
+                {profile.authorPet && (() => {
+                  const avatar = partnerAvatar(profile.authorPet.species);
+                  return (
+                    <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
+                      {avatar && (
+                        <Image
+                          source={avatar}
+                          style={styles.petMiniAvatar}
+                          resizeMode="cover"
+                          accessibilityElementsHidden
+                          importantForAccessibility="no"
+                        />
+                      )}
+                      <Text style={styles.petMiniBadgeText}>
+                        {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
+                        {profile.authorPet.name} · Lv.{profile.authorPet.level}
+                      </Text>
+                    </View>
+                  );
+                })()}
                 {profile.lastActive && (
                   <Text style={styles.feedTime}>Last active: {formatCardTime(profile.lastActive, new Date())}</Text>
                 )}

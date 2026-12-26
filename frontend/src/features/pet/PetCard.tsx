@@ -1,7 +1,8 @@
-import { Pressable, Text, View } from 'react-native';
+import { Image, Pressable, Text, View } from 'react-native';
 
 import { PET_STARTERS, type PetMood, type PetProfile, type PetStage, type PetState } from '@/domain/pet/pet';
 import { useI18n, type I18nKey } from '@/ui/i18n';
+import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 
 const STAGE_KEYS: Record<PetStage, I18nKey> = {
@@ -34,11 +35,22 @@ export function PetCard(props: {
   if (pet === undefined) return null;
 
   if (pet === null) {
+    const defaultAvatar = partnerAvatar('shiba');
     return (
       <View style={styles.card}>
         <View style={styles.petHeaderRow}>
           <View style={styles.petAvatarBadge}>
-            <Text style={styles.petEmoji}>🐕</Text>
+            {defaultAvatar ? (
+              <Image
+                source={defaultAvatar}
+                style={styles.petAvatarImage}
+                resizeMode="cover"
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+            ) : (
+              <Text style={styles.petEmoji}>🐕</Text>
+            )}
           </View>
           <View style={styles.petHeaderMain}>
             <Text style={styles.dayTitle}>{t('choosePartnerTitle')}</Text>
@@ -58,13 +70,24 @@ export function PetCard(props: {
   }
 
   const starter = PET_STARTERS[pet.species];
+  const avatar = partnerAvatar(pet.species);
   const pct = state.xpToNext > 0 ? Math.min(100, Math.round((state.xpInLevel / state.xpToNext) * 100)) : 0;
 
   return (
     <View style={styles.card}>
       <View style={styles.petHeaderRow}>
         <View style={styles.petAvatarBadge}>
-          <Text style={styles.petEmoji}>{starter.emoji}</Text>
+          {avatar ? (
+            <Image
+              source={avatar}
+              style={styles.petAvatarImage}
+              resizeMode="cover"
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
+          ) : (
+            <Text style={styles.petEmoji}>{starter.emoji}</Text>
+          )}
         </View>
         <View style={styles.petHeaderMain}>
           <View style={styles.petNameRow}>
