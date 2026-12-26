@@ -1,6 +1,7 @@
 import {
   PET_STARTERS,
   computePetState,
+  isPetSpecies,
   levelFromXp,
   stageForLevel,
   validatePetName,
@@ -25,6 +26,15 @@ describe('pet domain', () => {
     expect(PET_STARTERS.shiba).toMatchObject({ species: 'shiba', defaultName: 'Roku', emoji: '🐕' });
     expect(PET_STARTERS.bear).toMatchObject({ species: 'bear', defaultName: 'Kuma', emoji: '🐻' });
     expect(PET_STARTERS.cat).toMatchObject({ species: 'cat', defaultName: 'Mochi', emoji: '🐱' });
+  });
+
+  test('isPetSpecies accepts valid starter species and rejects missing/unknown values', () => {
+    expect(isPetSpecies('shiba')).toBe(true);
+    expect(isPetSpecies('bear')).toBe(true);
+    expect(isPetSpecies('cat')).toBe(true);
+    expect(isPetSpecies(undefined)).toBe(false);
+    expect(isPetSpecies('')).toBe(false);
+    expect(isPetSpecies('dragon')).toBe(false);
   });
 
   test('validatePetName trims and enforces 1..24 characters', () => {
