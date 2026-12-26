@@ -6,10 +6,12 @@ import {
   saveIdleMinutes,
   saveLogMode,
   saveSpeechLanguage,
+  saveThemePreference,
   saveUserPreferences,
   saveWeightUnit,
   subscribeIdleMinutes,
   subscribeLanguage,
+  subscribeThemePreference,
   subscribeWeightUnit,
 } from '@/infra/log-preferences';
 import { phoneSpeechLanguage } from '@/infra/speech';
@@ -70,14 +72,27 @@ test('subscribeIdleMinutes notifies listeners on saveIdleMinutes and saveUserPre
   expect(seen).toEqual([15, 0]);
 });
 
-test('loadUserPreferences and saveUserPreferences persist both weightUnit and idleMinutes', async () => {
-  expect(await loadUserPreferences()).toEqual({ weightUnit: 'kg', idleMinutes: 30 });
+test('loadUserPreferences and saveUserPreferences persist weightUnit, idleMinutes, and theme', async () => {
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'kg', idleMinutes: 30, theme: 'system' });
 
-  await saveUserPreferences({ weightUnit: 'lb', idleMinutes: 60 });
-  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 60 });
+  await saveUserPreferences({ weightUnit: 'lb', idleMinutes: 60, theme: 'dark' });
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 60, theme: 'dark' });
 
   await saveUserPreferences({ idleMinutes: 0 });
-  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 0 });
+  expect(await loadUserPreferences()).toEqual({ weightUnit: 'lb', idleMinutes: 0, theme: 'dark' });
+});
+
+test('subscribeThemePreference notifies listeners on saveThemePreference and saveUserPreferences until unsubscribed', async () => {
+  const seen: string[] = [];
+  const unsubscribe = subscribeThemePreference((theme) => seen.push(theme));
+
+  await saveThemePreference('dark');
+  await saveUserPreferences({ theme: 'light' });
+  await saveThemePreference('system');
+  unsubscribe();
+  await saveThemePreference('dark');
+
+  expect(seen).toEqual(['dark', 'light', 'system']);
 });
 
 test('subscribeLanguage notifies listeners on saveSpeechLanguage until unsubscribed', async () => {

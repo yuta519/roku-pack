@@ -1,4 +1,8 @@
+import { useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
+
+import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from '@/domain/user-preferences';
+import { loadUserPreferences, subscribeThemePreference } from '@/infra/log-preferences';
 
 // The only place colours are written. Light = warm maple, dark = dark gym (approved mockups, version 1.2),
 // adjusted to reach WCAG AA contrast (checked in test/theme.test.ts).
@@ -54,5 +58,52 @@ export const darkTheme: Theme = {
 
 export const themeFor = (scheme: string | null | undefined): Theme => (scheme === 'dark' ? darkTheme : lightTheme);
 
-// Follows the phone's light/dark setting, live.
-export const useTheme = () => themeFor(useColorScheme());
+export const resolveTheme = (preference: ThemePreference, systemScheme: string | null | undefined): Theme =>
+  preference === 'system' ? themeFor(systemScheme) : themeFor(preference);
+
+let cachedThemePref: ThemePreference = DEFAULT_THEME_PREFERENCE;
+let hydrationPromise: Promise<ThemePreference> | null = null;
+
+function ensureHydrated(): Promise<ThemePreference> {
+  if (!hydrationPromise) {
+    const pending = loadUserPreferences()
+      .then((prefs) => {
+        if (hydrationPromise === pending) {
+          cachedThemePref = prefs.theme;
+        }
+        return cachedThemePref;
+      })
+      .catch(() => {
+        if (hydrationPromise === pending) {
+          hydrationPromise = null;
+        }
+        return cachedThemePref;
+      });
+    hydrationPromise = pending;
+  }
+  return hydrationPromise;
+}
+
+// Follows the user's theme override (or the phone's light/dark setting when 'system'), live.
+export const useTheme = (): Theme => {
+  const systemScheme = useColorScheme();
+  const [preference, setPreference] = useState<ThemePreference>(cachedThemePref);
+
+  useEffect(() => {
+    let active = true;
+    ensureHydrated().then((p) => {
+      if (active) setPreference(p);
+    });
+    const unsubscribe = subscribeThemePreference((next) => {
+      cachedThemePref = next;
+      hydrationPromise = Promise.resolve(next);
+      setPreference(next);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  return resolveTheme(preference, systemScheme);
+};

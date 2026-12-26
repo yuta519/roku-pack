@@ -2,7 +2,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { darkTheme, lightTheme, themeFor } from '@/ui/theme';
+import { darkTheme, lightTheme, resolveTheme, themeFor } from '@/ui/theme';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 
 test('light is warm maple and dark is dark gym', () => {
   expect(lightTheme).toMatchObject({ background: '#fbf7f2', accent: '#c62d25' });
@@ -13,6 +17,15 @@ test('follows the phone setting; no setting means light', () => {
   expect(themeFor('dark')).toBe(darkTheme);
   expect(themeFor('light')).toBe(lightTheme);
   expect(themeFor(null)).toBe(lightTheme);
+});
+
+test('resolveTheme respects explicit override or falls back to system scheme', () => {
+  expect(resolveTheme('system', 'dark')).toBe(darkTheme);
+  expect(resolveTheme('system', 'light')).toBe(lightTheme);
+  expect(resolveTheme('system', null)).toBe(lightTheme);
+  expect(resolveTheme('light', 'dark')).toBe(lightTheme);
+  expect(resolveTheme('dark', 'light')).toBe(darkTheme);
+  expect(resolveTheme('dark', null)).toBe(darkTheme);
 });
 
 test('both themes name the same colours', () => {
