@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -772,6 +772,7 @@ describe('the Apps Script entry points', () => {
       notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
       notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
       pets: ['user_id', 'species', 'name', 'updated_at'],
+      badge_unlocks: ['user_id', 'kind', 'item_id', 'unlocked_at'],
     });
   });
 
