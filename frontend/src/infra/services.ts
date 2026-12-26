@@ -22,6 +22,8 @@ import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateS
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { PetProfile } from '@/domain/pet/pet';
+import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
+import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
@@ -630,6 +632,35 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const result = await handleError(error, ctx);
         return { result, unlocks: cached };
       }
+    },
+
+    async loadMyProfile(): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+      const cached = await loadEditableProfile();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', profile: cached };
+      if (!isOnline()) return { result: 'offline', profile: cached };
+      try {
+        const res = await api.getMemberProfile(undefined, ctx.token);
+        ctx.check();
+        if (res.isSelf) {
+          const clean = await saveEditableProfile(sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>));
+          return { result: 'done', profile: clean };
+        }
+        return { result: 'done', profile: cached };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, profile: cached };
+      }
+    },
+
+    async saveMyProfile(profile: EditableMemberProfile): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+      const localSaved = await saveEditableProfile(profile);
+      const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const synced = await saveEditableProfile(res.value);
+        return { result: 'done', profile: synced };
+      }
+      return { result: res.result, profile: localSaved };
     },
   };
 }
