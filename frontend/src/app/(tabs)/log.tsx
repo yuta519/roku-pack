@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
@@ -126,6 +126,7 @@ export default function LogScreen() {
   const voiceDraft = useRef<DraftHandle | null>(null);
   const formDraft = useRef<DraftHandle | null>(null);
   const [askDrafts, setAskDrafts] = useState(false);
+  const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
   // Which editors hold unsaved input, as they report it; enables Finish on an empty Workout.
   const [drafts, setDrafts] = useState({ voice: false, form: false });
   const voiceDraftChanged = useCallback((voice: boolean) => setDrafts((d) => (d.voice === voice ? d : { ...d, voice })), []);
@@ -323,6 +324,7 @@ export default function LogScreen() {
     setResult('done');
     setMessage(null);
     setAskDrafts(false);
+    setConfirmFinishOpen(false);
     setDrafts({ voice: false, form: false });
     setFocusCategory(null);
     setSkippedExerciseIds([]);
@@ -403,8 +405,12 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
   // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
   // While speech is still being finalised, it waits ("Still listening — one moment").
   // The editors' handles read their live drafts, not the last render.
-  const requestFinish = (choice?: FinishChoice) =>
-    runFinish(
+  const requestFinish = (choice?: FinishChoice) => {
+    if (!choice && !voiceDraft.current?.hasDraft() && !formDraft.current?.hasDraft() && !voiceDraft.current?.listening?.()) {
+      setConfirmFinishOpen(true);
+      return Promise.resolve();
+    }
+    return runFinish(
       {
         drafts: () => ({
           voice: !!voiceDraft.current?.hasDraft(),
@@ -418,6 +424,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
       },
       choice,
     );
+  };
 
   async function discard() {
     const generation = getSession()?.generation;
@@ -468,6 +475,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
   });
 
   useEffect(() => {
+    setConfirmFinishOpen(false);
     setFocusCategory(null);
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
@@ -556,7 +564,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 accessibilityRole="button"
                 disabled={busyShown}
                 style={[styles.softButton, styles.buttonInRow]}
-                onPress={() => (workout.items.length > 0 ? requestFinish() : discard())}
+                onPress={() => (workout.items.length > 0 ? finish() : discard())}
               >
                 <Text style={styles.softButtonText}>{t('finishWorkout')}</Text>
               </Pressable>
@@ -726,6 +734,49 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
         onSave={handleSavePet}
         onClose={() => setPetPickerOpen(false)}
       />
+      <Modal visible={confirmFinishOpen} transparent animationType="fade" onRequestClose={() => setConfirmFinishOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable accessibilityLabel={t('keepTraining')} style={styles.backdrop} onPress={() => setConfirmFinishOpen(false)} />
+          <View style={[styles.card, styles.modalCard]}>
+            <Text style={styles.dayTitle}>{t('confirmFinishTitle')}</Text>
+            <Text style={styles.note}>
+              {(() => {
+                if (!workout) return '';
+                let sets = 0;
+                let notes = 0;
+                for (const item of workout.items) {
+                  if (item.kind === 'sets') sets += item.sets.length;
+                  else if (item.kind === 'voice') notes += 1;
+                }
+                if (sets + notes === 0) return t('confirmFinishEmptyBody');
+                const duration = formatMinutes(minutesSince(workout, now));
+                return notes > 0
+                  ? t('confirmFinishBodyWithNotes', { duration, sets, notes })
+                  : t('confirmFinishBody', { duration, sets });
+              })()}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busyShown}
+              style={[styles.button, busyShown && styles.buttonDisabled]}
+              onPress={() => {
+                setConfirmFinishOpen(false);
+                void finish();
+              }}
+            >
+              <Text style={styles.buttonText}>{t('confirmFinishAction')}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busyShown}
+              style={[styles.softButton, busyShown && styles.buttonDisabled]}
+              onPress={() => setConfirmFinishOpen(false)}
+            >
+              <Text style={styles.softButtonText}>{t('keepTraining')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

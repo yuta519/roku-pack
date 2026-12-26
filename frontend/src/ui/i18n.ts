@@ -140,6 +140,12 @@ export const EN = {
   unsavedPrompt: 'Add the unsaved items to this workout first?',
   addAndFinish: 'Add and finish',
   finishWithoutThem: 'Finish without them',
+  confirmFinishTitle: 'Finish workout?',
+  confirmFinishEmptyBody: 'No sets or voice notes have been added yet. Finish anyway?',
+  confirmFinishBody: '{duration} · {sets} sets',
+  confirmFinishBodyWithNotes: '{duration} · {sets} sets · {notes} voice notes',
+  confirmFinishAction: 'Finish & post',
+  keepTraining: 'Keep training',
 
   // Voice & Text Note Input
   holdToTalk: 'Hold to talk',
@@ -457,6 +463,12 @@ export const JA: Record<I18nKey, string> = {
   unsavedPrompt: '未保存の項目を先にワークアウトに追加しますか？',
   addAndFinish: '追加して完了',
   finishWithoutThem: '追加せずに完了',
+  confirmFinishTitle: 'ワークアウトを完了しますか？',
+  confirmFinishEmptyBody: 'セットや音声メモがまだ追加されていません。このまま完了しますか？',
+  confirmFinishBody: '{duration} · {sets}セット',
+  confirmFinishBodyWithNotes: '{duration} · {sets}セット · 音声メモ{notes}件',
+  confirmFinishAction: '完了して投稿',
+  keepTraining: 'トレーニングを続ける',
 
   // Voice & Text Note Input
   holdToTalk: '長押しで話す',
