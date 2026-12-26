@@ -4,7 +4,9 @@ import {
   USER_PREFERENCES_KEYS,
   normalizeUserPreferences,
   parseIdleMinutes,
+  parseThemePreference,
   parseWeightUnit,
+  type ThemePreference,
   type UserPreferences,
   type WeightUnit,
 } from '@/domain/user-preferences';
@@ -79,6 +81,22 @@ function notifyLanguage(language: SpeechLanguage) {
   }
 }
 
+type ThemePreferenceListener = (theme: ThemePreference) => void;
+const themePreferenceListeners = new Set<ThemePreferenceListener>();
+
+export function subscribeThemePreference(listener: ThemePreferenceListener): () => void {
+  themePreferenceListeners.add(listener);
+  return () => {
+    themePreferenceListeners.delete(listener);
+  };
+}
+
+function notifyThemePreference(theme: ThemePreference) {
+  for (const listener of themePreferenceListeners) {
+    listener(theme);
+  }
+}
+
 export const saveLogMode = (mode: LogMode) => AsyncStorage.setItem(MODE_KEY, mode);
 export async function saveSpeechLanguage(language: SpeechLanguage): Promise<void> {
   await AsyncStorage.setItem(LANGUAGE_KEY, language);
@@ -96,12 +114,19 @@ export async function saveWeightUnit(unit: WeightUnit): Promise<void> {
   notifyWeightUnit(unit);
 }
 
+export async function saveThemePreference(theme: ThemePreference): Promise<void> {
+  const normalized = parseThemePreference(theme);
+  await AsyncStorage.setItem(USER_PREFERENCES_KEYS.theme, normalized);
+  notifyThemePreference(normalized);
+}
+
 export async function loadUserPreferences(): Promise<UserPreferences> {
-  const [weightUnit, idleMinutes] = await Promise.all([
+  const [weightUnit, idleMinutes, theme] = await Promise.all([
     AsyncStorage.getItem(USER_PREFERENCES_KEYS.weightUnit),
     AsyncStorage.getItem(USER_PREFERENCES_KEYS.idleMinutes),
+    AsyncStorage.getItem(USER_PREFERENCES_KEYS.theme),
   ]);
-  return normalizeUserPreferences({ weightUnit, idleMinutes });
+  return normalizeUserPreferences({ weightUnit, idleMinutes, theme });
 }
 
 export async function saveUserPreferences(prefs: Partial<UserPreferences>): Promise<void> {
@@ -110,5 +135,8 @@ export async function saveUserPreferences(prefs: Partial<UserPreferences>): Prom
   }
   if (prefs.idleMinutes !== undefined) {
     await saveIdleMinutes(prefs.idleMinutes);
+  }
+  if (prefs.theme !== undefined) {
+    await saveThemePreference(prefs.theme);
   }
 }

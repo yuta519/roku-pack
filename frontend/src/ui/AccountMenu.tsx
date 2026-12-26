@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from '@/domain/user-preferences';
 import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
+import { loadUserPreferences, saveThemePreference, subscribeThemePreference } from '@/infra/log-preferences';
 import { useI18n } from '@/ui/i18n';
 import { useNotifications } from '@/ui/notifications-context';
 import { useStyles } from '@/ui/styles';
@@ -21,8 +23,19 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [themePref, setThemePref] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
   const { unreadCount, setUnreadCount, refreshUnread } = useNotifications();
   const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    let active = true;
+    loadUserPreferences()
+      .then((prefs) => {
+        if (active) setThemePref(prefs.theme);
+      })
+      .catch(() => {});
+    return subscribeThemePreference(setThemePref);
+  }, []);
   useSessionChange(() => {
     setUser(getSignedInUser());
     setOpen(false);
@@ -81,6 +94,28 @@ export function AccountMenu() {
           >
             <Text style={styles.menuButtonText}>{t('settings')}</Text>
           </Pressable>
+          <View style={{ gap: 6, paddingVertical: 6 }}>
+            <Text style={styles.notifSectionTitle}>{t('themeLabel')}</Text>
+            <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={t('themeLabel')}>
+              {([
+                { value: 'system', label: t('themeSystem') },
+                { value: 'light', label: t('themeLight') },
+                { value: 'dark', label: t('themeDark') },
+              ] as const).map((opt) => (
+                <Pressable
+                  key={opt.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: themePref === opt.value }}
+                  style={[styles.chip, themePref === opt.value && styles.chipSelected]}
+                  onPress={() => saveThemePreference(opt.value)}
+                >
+                  <Text style={[styles.chipText, themePref === opt.value && styles.chipTextSelected]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={() => leave('switch')}>
             <Text style={styles.menuButtonText}>{t('switchAccount')}</Text>
           </Pressable>
