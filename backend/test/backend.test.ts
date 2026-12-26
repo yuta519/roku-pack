@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -779,6 +779,8 @@ describe('the Apps Script entry points', () => {
       groups: ['id', 'name', 'created_by', 'created_at'],
       group_members: ['group_id', 'user_id', 'joined_at'],
       group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
+      communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
+      community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
     });
   });
 
@@ -1479,6 +1481,127 @@ describe('pets', () => {
 describe('badge_unlocks', () => { test('getBadgeUnlocks auto-creates badge_unlocks tab and returns empty maps when none saved', () => { const t = setup(); expect(t.db.tabs.badge_unlocks).toBeUndefined(); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.a })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); expect(t.db.tabs.badge_unlocks).toHaveLength(1); }); test('syncBadgeUnlocks validates IDs, merges idempotently, preserves earliest timestamp, and isolates users', () => { const t = setup(); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['nope'], companions: [] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: [], companions: ['dragon'] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: 'first_workout' })).toEqual({ ok: false, error: 'bad_request' }); const first = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout'], companions: ['fox'] }); expect(first.ok).toBe(true); const firstBadgeTs = first.unlocks.badges.first_workout; const firstFoxTs = first.unlocks.companions.fox; expect(typeof firstBadgeTs).toBe('string'); expect(typeof firstFoxTs).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(3); const second = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout', 'workouts_5'], companions: ['fox'] }); expect(second.ok).toBe(true); expect(second.unlocks.badges.first_workout).toBe(firstBadgeTs); expect(second.unlocks.companions.fox).toBe(firstFoxTs); expect(typeof second.unlocks.badges.workouts_5).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(4); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.b })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); }); });
 describe('member_profiles', () => { test('getMemberProfile auto-creates member_profiles tab and returns all-private defaults for self', () => { const t = setup(); expect(t.db.tabs.member_profiles).toBeUndefined(); expect(t.call({ action: 'getMemberProfile', idToken: TOKENS.a })).toEqual({ ok: true, isSelf: true, profile: { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' } } }); expect(t.db.tabs.member_profiles).toHaveLength(1); }); test('updateMyProfile sanitizes bounds, strips PII, upserts per user, and filters friend visibility', () => { const t = setup(); const updated = t.call({ action: 'updateMyProfile', idToken: TOKENS.a, profile: { weightKg: 72.44, heightCm: 999, ageBracket: '20-29', region: '  Toronto  ', bio: 'Morning lifter', hobbies: 'Running, climbing', visibility: { weightKg: 'private', heightCm: 'private', ageBracket: 'friends', region: 'friends', bio: 'public', hobbies: 'friends' }, email: 'secret@example.com', google_sub: 'sub-999' } }); expect(updated.ok).toBe(true); expect(updated.profile.weightKg).toBe(72.4); expect(updated.profile.heightCm).toBeNull(); expect(updated.profile.region).toBe('Toronto'); expect(updated.profile.visibility.bio).toBe('private'); expect(updated.profile).not.toHaveProperty('email'); expect(updated.profile).not.toHaveProperty('google_sub'); const selfRes = t.call({ action: 'getMemberProfile', idToken: TOKENS.a }); expect(selfRes.isSelf).toBe(true); expect(selfRes.profile.weightKg).toBe(72.4); expect(selfRes.profile.visibility.region).toBe('friends'); const memberAId = String(t.userIdOf('member-a@example.com')); const friendRes = t.call({ action: 'getMemberProfile', idToken: TOKENS.b, userId: memberAId }); expect(friendRes).toEqual({ ok: true, isSelf: false, profile: { ageBracket: '20-29', region: 'Toronto', hobbies: 'Running, climbing' } }); expect(t.call({ action: 'getMemberProfile', idToken: TOKENS.b, userId: '00000000-0000-4000-8000-000000000099' })).toEqual({ ok: false, error: 'not_found' }); t.call({ action: 'updateMyProfile', idToken: TOKENS.a, profile: { region: 'Vancouver', visibility: { region: 'friends' } } }); expect(t.db.tabs.member_profiles).toHaveLength(2); }); });
 describe('community_graph', () => { test('getCommunityState auto-creates tabs and returns empty arrays', () => { const t = setup(); const res = t.call({ action: 'getCommunityState', idToken: TOKENS.a }); expect(res).toEqual({ ok: true, state: { followingIds: [], followerIds: [], groups: [], sessions: [] } }); expect(t.db.tabs.follows).toEqual([backend.TABS.follows]); expect(t.db.tabs.groups).toEqual([backend.TABS.groups]); expect(t.db.tabs.group_members).toEqual([backend.TABS.group_members]); expect(t.db.tabs.group_sessions).toEqual([backend.TABS.group_sessions]); }); test('toggleFollow adds and removes cleanly and rejects invalid targets', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: aId })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'non-existent-id' })).toEqual({ ok: false, error: 'not_found' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: true, followingIds: [bId], followerIds: [] }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: false, followingIds: [], followerIds: [] }); }); test('createGymGroup requires mutual follow and persists sessions and RSVPs without leaking PII', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }); expect(t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] })).toEqual({ ok: false, error: 'mutual_required' }); t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId }); const grpRes = t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] }); expect(grpRes.ok).toBe(true); expect(grpRes.group.name).toBe('Morning Crew'); expect(grpRes.group.memberIds).toEqual([bId]); expect(grpRes.group.createdBy).toBe(aId); const sesRes = t.call({ action: 'scheduleGroupSession', idToken: TOKENS.a, groupId: grpRes.group.id, title: 'Leg Day', date: '2026-12-27', time: '07:00', location: 'Main Gym' }); expect(sesRes.ok).toBe(true); expect(sesRes.session.rsvps).toEqual({ [aId]: 'going' }); const rsvpRes = t.call({ action: 'setSessionRsvp', idToken: TOKENS.b, sessionId: sesRes.session.id, status: 'maybe' }); expect(rsvpRes.ok).toBe(true); expect(rsvpRes.session.rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' }); const stateRes = t.call({ action: 'getCommunityState', idToken: TOKENS.b }); expect(stateRes.ok).toBe(true); const serialized = JSON.stringify(stateRes.state); expect(serialized).not.toContain('@example.com'); expect(serialized).not.toContain('google_sub'); expect(stateRes.state.groups).toHaveLength(1); expect(stateRes.state.sessions).toHaveLength(1); expect(stateRes.state.sessions[0].rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' }); }); });
+describe('open_communities', () => {
+  test('getCommunitiesState auto-creates communities and community_events tabs and returns empty arrays', () => {
+    const t = setup();
+    const res = t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    expect(res).toEqual({ ok: true, state: { communities: [], events: [] } });
+    expect(t.db.tabs.communities).toEqual([backend.TABS.communities]);
+    expect(t.db.tabs.community_events).toEqual([backend.TABS.community_events]);
+  });
+
+  test('non-mutual member can join and leave public community without any follow relationship', () => {
+    const t = setup();
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+
+    const created = t.call({
+      action: 'createCommunity',
+      idToken: TOKENS.a,
+      name: 'Open Runners',
+      description: 'Public running group',
+      visibility: 'public',
+    });
+    expect(created.ok).toBe(true);
+    expect(created.community.hostId).toBe(aId);
+    expect(created.community.memberIds).toEqual([aId]);
+
+    const joined = t.call({ action: 'joinCommunity', idToken: TOKENS.b, communityId: created.community.id });
+    expect(joined.ok).toBe(true);
+    expect(joined.community.memberIds).toEqual([aId, bId].sort());
+
+    const left = t.call({ action: 'leaveCommunity', idToken: TOKENS.b, communityId: created.community.id });
+    expect(left.ok).toBe(true);
+    expect(left.community.memberIds).toEqual([aId]);
+  });
+
+  test('public and closed events enforce host invite and RSVP visibility without leaking PII', () => {
+    const t = setup();
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+
+    const com = t.call({
+      action: 'createCommunity',
+      idToken: TOKENS.a,
+      name: 'City Lifters',
+      visibility: 'public',
+    });
+    expect(com.ok).toBe(true);
+
+    const pubEvt = t.call({
+      action: 'createCommunityEvent',
+      idToken: TOKENS.a,
+      communityId: com.community.id,
+      title: 'Open Squat Meet',
+      date: '2026-12-28',
+      time: '08:00',
+      location: 'Downtown Gym',
+      visibility: 'public',
+    });
+    expect(pubEvt.ok).toBe(true);
+    const pubRsvp = t.call({
+      action: 'rsvpCommunityEvent',
+      idToken: TOKENS.b,
+      eventId: pubEvt.event.id,
+      status: 'going',
+    });
+    expect(pubRsvp.ok).toBe(true);
+    expect(pubRsvp.event.rsvps).toEqual({ [aId]: 'going', [bId]: 'going' });
+
+    const closedEvt = t.call({
+      action: 'createCommunityEvent',
+      idToken: TOKENS.a,
+      communityId: com.community.id,
+      title: 'Invite Only Session',
+      date: '2026-12-29',
+      time: '19:00',
+      location: 'Private Studio',
+      visibility: 'closed',
+    });
+    expect(closedEvt.ok).toBe(true);
+    expect(t.call({
+      action: 'rsvpCommunityEvent',
+      idToken: TOKENS.b,
+      eventId: closedEvt.event.id,
+      status: 'going',
+    })).toEqual({ ok: false, error: 'forbidden' });
+
+    expect(t.call({
+      action: 'inviteToCommunityEvent',
+      idToken: TOKENS.b,
+      eventId: closedEvt.event.id,
+      inviteeId: bId,
+    })).toEqual({ ok: false, error: 'forbidden' });
+
+    const invited = t.call({
+      action: 'inviteToCommunityEvent',
+      idToken: TOKENS.a,
+      eventId: closedEvt.event.id,
+      inviteeId: bId,
+    });
+    expect(invited.ok).toBe(true);
+    expect(invited.event.invitedIds).toEqual([bId]);
+
+    const closedRsvp = t.call({
+      action: 'rsvpCommunityEvent',
+      idToken: TOKENS.b,
+      eventId: closedEvt.event.id,
+      status: 'maybe',
+    });
+    expect(closedRsvp.ok).toBe(true);
+    expect(closedRsvp.event.rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' });
+
+    const stateRes = t.call({ action: 'getCommunitiesState', idToken: TOKENS.b });
+    expect(stateRes.ok).toBe(true);
+    const serialized = JSON.stringify(stateRes.state);
+    expect(serialized).not.toContain('@example.com');
+    expect(serialized).not.toContain('google_sub');
+  });
+});
 describe('exercises catalog cache', () => {
   test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {
     const t = setup();
