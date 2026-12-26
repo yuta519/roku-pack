@@ -3,6 +3,7 @@ import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
+import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
 import type {
   AuthorPet,
   CardSet,
@@ -100,6 +101,13 @@ export type ApiClient = {
   syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
   getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
   updateMyProfile(profile: EditableMemberProfile, idToken?: string): Promise<EditableMemberProfile>;
+getCommunityState(idToken?: string): Promise<CommunityState>;
+toggleFollow(targetUserId: string, idToken?: string): Promise<{ following: boolean; followingIds: string[]; followerIds: string[] }>;
+createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
+addGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
+removeGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
+scheduleGroupSession(input: { groupId: string; title: string; date: string; time: string; location?: string }, idToken?: string): Promise<GroupSession>;
+setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -268,6 +276,44 @@ export function createApiClient(options: {
       const data = await call('updateMyProfile', { profile }, idToken);
       if (!data.profile || typeof data.profile !== 'object') throw new ApiError('bad_response');
       return data.profile as EditableMemberProfile;
+    },
+    async getCommunityState(idToken) {
+      const data = await call('getCommunityState', {}, idToken);
+      if (!data.state || typeof data.state !== 'object') throw new ApiError('bad_response');
+      return data.state as CommunityState;
+    },
+    async toggleFollow(targetUserId, idToken) {
+      const data = await call('toggleFollow', { targetUserId }, idToken);
+      return {
+        following: Boolean(data.following),
+        followingIds: Array.isArray(data.followingIds) ? (data.followingIds as string[]) : [],
+        followerIds: Array.isArray(data.followerIds) ? (data.followerIds as string[]) : [],
+      };
+    },
+    async createGymGroup(input, idToken) {
+      const data = await call('createGymGroup', input, idToken);
+      if (!data.group || typeof data.group !== 'object') throw new ApiError('bad_response');
+      return data.group as GymGroup;
+    },
+    async addGroupMember(groupId, memberId, idToken) {
+      const data = await call('addGroupMember', { groupId, memberId }, idToken);
+      if (!data.group || typeof data.group !== 'object') throw new ApiError('bad_response');
+      return data.group as GymGroup;
+    },
+    async removeGroupMember(groupId, memberId, idToken) {
+      const data = await call('removeGroupMember', { groupId, memberId }, idToken);
+      if (!data.group || typeof data.group !== 'object') throw new ApiError('bad_response');
+      return data.group as GymGroup;
+    },
+    async scheduleGroupSession(input, idToken) {
+      const data = await call('scheduleGroupSession', input, idToken);
+      if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
+      return data.session as GroupSession;
+    },
+    async setSessionRsvp(sessionId, status, idToken) {
+      const data = await call('setSessionRsvp', { sessionId, status }, idToken);
+      if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
+      return data.session as GroupSession;
     },
   };
 }
