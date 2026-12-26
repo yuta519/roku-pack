@@ -6,6 +6,7 @@ import type { SpeechLanguage } from '@/infra/speech';
 
 export type FeaturedLiftSpec = {
   key: string;
+  exerciseId?: string;
   name: string;
   nameJa: string;
   category: Category;
@@ -143,10 +144,13 @@ export function computeStrengthDashboard(
   const bodyWeightKg = opts.bodyWeightKg ?? null;
   const featuredLifts = opts.featuredLifts ?? DEFAULT_FEATURED_LIFTS;
 
-  const matchers = featuredLifts.map((spec) => new Set(spec.matchNames.map(normalizeName)));
+  const matchers = featuredLifts.map((spec) => ({
+    canonicalExerciseId: spec.exerciseId ? (aliases[spec.exerciseId] ?? spec.exerciseId) : null,
+    names: new Set(spec.matchNames.map(normalizeName)),
+  }));
   const acc = featuredLifts.map((spec) => ({
     spec,
-    exerciseId: null as string | null,
+    exerciseId: (spec.exerciseId ? (aliases[spec.exerciseId] ?? spec.exerciseId) : null) as string | null,
     matchedName: spec.name,
     matchedNameJa: spec.nameJa as string | undefined,
     maxWeightKg: 0,
@@ -161,13 +165,16 @@ export function computeStrengthDashboard(
     const matchedThisWorkout = new Set<number>();
 
     for (const set of card.sets) {
+      const setCanonicalId = aliases[set.exercise_id] ?? set.exercise_id;
       const normalized = normalizeName(set.exercise);
-      const liftIdx = matchers.findIndex((names) => names.has(normalized));
+      const liftIdx = matchers.findIndex((m) =>
+        m.canonicalExerciseId !== null ? setCanonicalId === m.canonicalExerciseId : m.names.has(normalized),
+      );
       if (liftIdx === -1) continue;
 
       matchedThisWorkout.add(liftIdx);
       const entry = acc[liftIdx];
-      entry.exerciseId = aliases[set.exercise_id] ?? set.exercise_id;
+      entry.exerciseId = setCanonicalId;
       entry.matchedName = set.exercise;
       if (set.exercise_ja) entry.matchedNameJa = set.exercise_ja;
 
@@ -285,16 +292,16 @@ export function computeTrainingOverview(
 
 export function formatStrengthShareSummary(
   summary: StrengthDashboardSummary,
-  opts: { unit: WeightUnit; language: SpeechLanguage; mode: 'max' | 'est1rm' },
+  opts: { unit: WeightUnit; language: SpeechLanguage; mode: 'max' | 'est1rm'; cardTitle?: string; includeDots?: boolean },
 ): string {
-  const { unit, language, mode } = opts;
+  const { unit, language, mode, cardTitle = 'BIG3', includeDots = true } = opts;
   const isJa = language === 'ja-JP';
   const totalKg = mode === 'est1rm' ? summary.totalEst1rmKg : summary.totalMaxWeightKg;
   const totalDisplay = toDisplayWeight(totalKg, unit).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
   const header = isJa
-    ? `BIG3合計 (${mode === 'est1rm' ? '推定1RM' : '最大重量'}): ${totalDisplay} ${unit}`
-    : `BIG3 Total (${mode === 'est1rm' ? 'Est. 1RM' : 'Max Weight'}): ${totalDisplay} ${unit}`;
+    ? `${cardTitle}合計 (${mode === 'est1rm' ? '推定1RM' : '最大重量'}): ${totalDisplay} ${unit}`
+    : `${cardTitle} Total (${mode === 'est1rm' ? 'Est. 1RM' : 'Max Weight'}): ${totalDisplay} ${unit}`;
 
   const liftLines = summary.lifts.map((l) => {
     const label = isJa ? l.matchedNameJa || l.spec.nameJa : l.matchedName;
@@ -304,7 +311,7 @@ export function formatStrengthShareSummary(
   });
 
   const scoreLine =
-    summary.dotsScore !== null
+    includeDots && summary.dotsScore !== null
       ? isJa
         ? `DOTSスコア: ${summary.dotsScore}${summary.overallTier ? ` (${summary.overallTier})` : ''}`
         : `DOTS Score: ${summary.dotsScore}${summary.overallTier ? ` (${summary.overallTier})` : ''}`

@@ -314,6 +314,12 @@ function makeStyles(t: Theme) {
     nextExSkipButton: { minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
     nextExSkipText: { fontSize: 18, fontWeight: '700', color: t.muted },
     nextExEmptyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 4 },
+    analyticsLiftGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    analyticsLiftCardGrid: { flexGrow: 1, flexBasis: '46%', minWidth: 120, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 14, padding: 10, gap: 6 },
+    analyticsDetailTopBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    analyticsCardChevron: { fontSize: 18, fontWeight: '700', color: t.surface, opacity: 0.75 },
+    analyticsCardMeta: { fontSize: 12, color: t.surface, opacity: 0.75 },
+    analyticsModalCard: { width: '100%', maxWidth: 440, maxHeight: '88%', padding: 16, gap: 12 },
   });
 }
 

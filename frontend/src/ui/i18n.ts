@@ -312,6 +312,16 @@ export const EN = {
   totalSetsLabel: 'Total Sets',
   totalVolumeLabel: 'Total Volume',
   muscleGroupsLabel: 'Muscle Groups',
+  addCard: '+ Add card',
+  newAnalysisCard: 'New analysis card',
+  editCard: 'Edit card',
+  cardNameLabel: 'Card name',
+  cardNamePlaceholder: 'e.g. Chest, Legs, Push...',
+  allCategories: 'All',
+  selectedExercisesCount: '{count} / {max} exercises',
+  allCardsBack: '← All cards',
+  customCardTotal: '{title} TOTAL',
+  noExercisesMatch: 'No exercises match your search.',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -618,6 +628,16 @@ export const JA: Record<I18nKey, string> = {
   totalSetsLabel: '総セット数',
   totalVolumeLabel: '総ボリューム',
   muscleGroupsLabel: '部位別内訳',
+  addCard: '+ カードを追加',
+  newAnalysisCard: '新しい分析カード',
+  editCard: 'カードを編集',
+  cardNameLabel: 'カード名',
+  cardNamePlaceholder: '例：胸、脚、プッシュなど',
+  allCategories: 'すべて',
+  selectedExercisesCount: '{count} / {max} 種目',
+  allCardsBack: '← カード一覧',
+  customCardTotal: '{title} 合計',
+  noExercisesMatch: '一致する種目がありません。',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {
