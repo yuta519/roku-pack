@@ -15,7 +15,7 @@ import { findLastTime } from '@/domain/last-time';
 import { computePetState, type PetProfile } from '@/domain/pet/pet';
 import { PetCard } from '@/features/pet/PetCard';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
-import { computeBadgesAndCollection } from '@/domain/badges';
+import { computeBadgesAndCollection, type PersistedBadgeUnlocks } from '@/domain/badges';
 import { BadgesModal } from '@/features/pet/BadgesModal';
 import {
   DEFAULT_IDLE_MINUTES,
@@ -100,6 +100,7 @@ export default function LogScreen() {
   const [petLoading, setPetLoading] = useState(false);
   const [petPickerOpen, setPetPickerOpen] = useState(false);
   const [badgesOpen, setBadgesOpen] = useState(false);
+  const [badgeUnlocks, setBadgeUnlocks] = useState<PersistedBadgeUnlocks>({ badges: {}, companions: {} });
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
@@ -192,9 +193,22 @@ export default function LogScreen() {
   );
 
   const badgesSummary = useMemo(
-    () => computeBadgesAndCollection([...(history.rows?.workouts ?? []), ...history.waiting]),
-    [history],
+    () => computeBadgesAndCollection([...(history.rows?.workouts ?? []), ...history.waiting], new Date(), badgeUnlocks),
+    [history, badgeUnlocks],
   );
+
+  useEffect(() => {
+    services.getCachedBadgeUnlocks().then(setBadgeUnlocks);
+  }, []);
+
+  useEffect(() => {
+    if (!badgesOpen) return;
+    const unlockedBadges = badgesSummary.badges.filter((b) => b.unlocked).map((b) => b.id);
+    const unlockedCompanions = badgesSummary.collection.filter((c) => c.unlocked).map((c) => c.id);
+    services.syncBadgeUnlocks({ badges: unlockedBadges, companions: unlockedCompanions }).then((res) => {
+      setBadgeUnlocks(res.unlocks);
+    }).catch(() => {});
+  }, [badgesOpen]);
 
   const suggestions = useMemo(
     () => suggestWorkouts([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),

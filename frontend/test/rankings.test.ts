@@ -1,3 +1,5 @@
+import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
+import { isPetSpecies } from '@/domain/pet/pet';
 import { computeRankings } from '@/domain/rankings';
 import type { FeedItem } from '@/domain/workout/types';
 
@@ -69,6 +71,30 @@ describe('computeRankings', () => {
     }),
   ];
 
+  const profiles: Record<string, EditableMemberProfile> = {
+    Alex: sanitizeEditableProfile({
+      weightKg: 60,
+      region: 'Toronto',
+      ageBracket: '20-29',
+      visibility: { weightKg: 'friends', region: 'friends', ageBracket: 'friends' },
+      email: 'alex@example.com',
+      google_sub: 'sub-alex',
+    }),
+    Sam: sanitizeEditableProfile({
+      weightKg: 100,
+      region: 'Vancouver',
+      ageBracket: '30-39',
+      visibility: { weightKg: 'friends', region: 'private', ageBracket: 'friends' },
+      email: 'sam@example.com',
+    }),
+    Maya: sanitizeEditableProfile({
+      weightKg: 55,
+      region: 'Toronto',
+      ageBracket: '20-29',
+      visibility: { weightKg: 'private', region: 'friends', ageBracket: 'private' },
+    }),
+  };
+
   test('filters by week, month, and all windows', () => {
     const week = computeRankings(items, 'week', 'workouts', 'kg', now);
     expect(week.map((e) => e.author)).toEqual(['Alex', 'Sam']);
@@ -123,15 +149,54 @@ describe('computeRankings', () => {
     ]);
   });
 
+  test('filters by opt-in friend-visible region and age bracket only', () => {
+    const toronto = computeRankings(items, 'month', 'workouts', 'kg', now, {
+      region: 'toronto',
+      profilesByMember: profiles,
+    });
+    expect(toronto.map((e) => e.author)).toEqual(['Alex', 'Maya']);
+
+    const privateRegion = computeRankings(items, 'month', 'workouts', 'kg', now, {
+      region: 'Vancouver',
+      profilesByMember: profiles,
+    });
+    expect(privateRegion).toEqual([]);
+
+    const bracket20s = computeRankings(items, 'month', 'workouts', 'kg', now, {
+      ageBracket: '20-29',
+      profilesByMember: profiles,
+    });
+    expect(bracket20s.map((e) => e.author)).toEqual(['Alex']);
+  });
+
+  test('computes bodyweight-relative ratio only for members with visible weightKg', () => {
+    const ratios = computeRankings(items, 'month', 'ratio', 'kg', now, {
+      profilesByMember: profiles,
+    });
+    // Alex: 1200 / 60 = 20, Sam: 2000 / 100 = 20, Maya: private weightKg (excluded)
+    expect(ratios.map((e) => [e.author, e.value, e.rank])).toEqual([
+      ['Alex', 20, 1],
+      ['Sam', 20, 1],
+    ]);
+  });
+
   test('returns empty array for empty feed', () => {
     expect(computeRankings([], 'week', 'workouts', 'kg', now)).toEqual([]);
   });
 
   test('never exposes email or auth metadata', () => {
-    const ranked = computeRankings(items, 'all', 'workouts', 'kg', now);
+    const ranked = computeRankings(items, 'all', 'workouts', 'kg', now, {
+      profilesByMember: profiles,
+    });
     for (const entry of ranked) {
       expect(entry).not.toHaveProperty('email');
       expect(entry).not.toHaveProperty('google_sub');
     }
+  });
+
+  test('guards unknown pet species cleanly via isPetSpecies', () => {
+    expect(isPetSpecies('shiba')).toBe(true);
+    expect(isPetSpecies('unknown-species')).toBe(false);
+    expect(isPetSpecies(undefined)).toBe(false);
   });
 });

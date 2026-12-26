@@ -1,8 +1,19 @@
+import {
+  filterVisibleProfileFields,
+  type AgeBracket,
+  type EditableMemberProfile,
+} from '@/domain/editable-profile';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { AuthorPet, FeedItem } from '@/domain/workout/types';
 
 export type RankWindow = 'week' | 'month' | 'all';
-export type RankMetric = 'workouts' | 'sets' | 'volume';
+export type RankMetric = 'workouts' | 'sets' | 'volume' | 'ratio';
+
+export type RankFilterOptions = {
+  region?: string;
+  ageBracket?: AgeBracket | '';
+  profilesByMember?: Record<string, EditableMemberProfile>;
+};
 
 export type RankEntry = {
   rank: number;
@@ -14,10 +25,13 @@ export type RankEntry = {
   value: number;
   weightUnit: WeightUnit;
   authorPet?: AuthorPet;
+  region?: string;
+  ageBracket?: AgeBracket;
 };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function isInWindow(startedAt: string, window: RankWindow, nowMs: number): boolean {
   if (window === 'all') return true;
@@ -28,15 +42,21 @@ function isInWindow(startedAt: string, window: RankWindow, nowMs: number): boole
 }
 
 // Computes friends-only rankings strictly from currently loaded Activity feed items.
-// Uses standard competition ranking (1, 1, 3) for ties and never exposes email or auth metadata.
+// Phase 2 adds strictly opt-in region, age-bracket, and bodyweight-relative ratio rankings
+// using only friend-visible fields from filterVisibleProfileFields (never private data or PII).
 export function computeRankings(
   items: FeedItem[],
   window: RankWindow,
   metric: RankMetric,
   weightUnit: WeightUnit = 'kg',
   now: Date = new Date(),
+  filters?: RankFilterOptions,
 ): RankEntry[] {
   const nowMs = now.getTime();
+  const regionFilter = filters?.region?.trim().toLowerCase() ?? '';
+  const ageBracketFilter = filters?.ageBracket ?? '';
+  const profilesByMember = filters?.profilesByMember;
+
   const buckets = new Map<
     string,
     {
@@ -76,10 +96,42 @@ export function computeRankings(
     }
   }
 
-  const entries = Array.from(buckets.values()).map((bucket) => {
+  const entries: RankEntry[] = [];
+
+  for (const bucket of buckets.values()) {
+    const rawProfile = profilesByMember?.[bucket.author];
+    const visible = rawProfile
+      ? filterVisibleProfileFields(rawProfile, 'friends', weightUnit)
+      : undefined;
+
+    const visibleRegion = visible?.region ? visible.region.trim() : undefined;
+    const visibleBracket = visible?.ageBracket ? visible.ageBracket : undefined;
+    const visibleWeightKg =
+      visible?.weightKg !== undefined && visible.weightKg !== null && Number.isFinite(visible.weightKg) && visible.weightKg > 0
+        ? visible.weightKg
+        : null;
+
+    if (regionFilter && (!visibleRegion || visibleRegion.toLowerCase() !== regionFilter)) {
+      continue;
+    }
+    if (ageBracketFilter && visibleBracket !== ageBracketFilter) {
+      continue;
+    }
+
     const volume = round1(toDisplayWeight(bucket.volumeKg, weightUnit));
-    const value = metric === 'workouts' ? bucket.workouts : metric === 'sets' ? bucket.sets : volume;
-    return {
+    let value: number;
+    if (metric === 'workouts') {
+      value = bucket.workouts;
+    } else if (metric === 'sets') {
+      value = bucket.sets;
+    } else if (metric === 'volume') {
+      value = volume;
+    } else {
+      if (visibleWeightKg === null) continue;
+      value = round2(bucket.volumeKg / visibleWeightKg);
+    }
+
+    entries.push({
       rank: 0,
       author: bucket.author,
       isYou: bucket.isYou,
@@ -89,8 +141,10 @@ export function computeRankings(
       value,
       weightUnit,
       authorPet: bucket.authorPet,
-    };
-  });
+      ...(visibleRegion ? { region: visibleRegion } : {}),
+      ...(visibleBracket ? { ageBracket: visibleBracket } : {}),
+    });
+  }
 
   entries.sort((a, b) => {
     if (b.value !== a.value) return b.value - a.value;

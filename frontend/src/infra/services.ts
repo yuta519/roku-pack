@@ -20,8 +20,11 @@ import {
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
+import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
+import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
+import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
@@ -607,6 +610,73 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async revokeMcpToken(tokenId: string): Promise<SyncResult> {
       const res = await runOnlineMutation((ctx) => api.revokeMcpToken(tokenId, ctx.token));
       return res.result;
+    },
+
+    async getCachedBadgeUnlocks(): Promise<PersistedBadgeUnlocks> {
+      const sub = getSession()?.sub;
+      if (!sub) return { badges: {}, companions: {} };
+      return readJson<PersistedBadgeUnlocks>(`roku-pack.badgeUnlocks.${sub}`, { badges: {}, companions: {} });
+    },
+
+    async loadBadgeUnlocks(): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
+      const cached = await this.getCachedBadgeUnlocks();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', unlocks: cached };
+      if (!isOnline()) return { result: 'offline', unlocks: cached };
+      try {
+        const unlocks = await api.getBadgeUnlocks(ctx.token);
+        ctx.check();
+        await storage.setItem(`roku-pack.badgeUnlocks.${ctx.sub}`, JSON.stringify(unlocks));
+        return { result: 'done', unlocks };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, unlocks: cached };
+      }
+    },
+
+    async syncBadgeUnlocks(input: { badges: string[]; companions: string[] }): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
+      const cached = await this.getCachedBadgeUnlocks();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', unlocks: cached };
+      if (!isOnline()) return { result: 'offline', unlocks: cached };
+      try {
+        const unlocks = await api.syncBadgeUnlocks(input, ctx.token);
+        ctx.check();
+        await storage.setItem(`roku-pack.badgeUnlocks.${ctx.sub}`, JSON.stringify(unlocks));
+        return { result: 'done', unlocks };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, unlocks: cached };
+      }
+    },
+
+    async loadMyProfile(): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+      const cached = await loadEditableProfile();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', profile: cached };
+      if (!isOnline()) return { result: 'offline', profile: cached };
+      try {
+        const res = await api.getMemberProfile(undefined, ctx.token);
+        ctx.check();
+        if (res.isSelf) {
+          const clean = await saveEditableProfile(sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>));
+          return { result: 'done', profile: clean };
+        }
+        return { result: 'done', profile: cached };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, profile: cached };
+      }
+    },
+
+    async saveMyProfile(profile: EditableMemberProfile): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+      const localSaved = await saveEditableProfile(profile);
+      const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const synced = await saveEditableProfile(res.value);
+        return { result: 'done', profile: synced };
+      }
+      return { result: res.result, profile: localSaved };
     },
   };
 }

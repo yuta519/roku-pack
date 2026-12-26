@@ -1,6 +1,8 @@
 import type { Category } from '@/domain/categories';
+import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
+import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type {
   AuthorPet,
   CardSet,
@@ -94,6 +96,10 @@ export type ApiClient = {
   createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
   listMcpTokens(idToken?: string): Promise<McpTokenRecord[]>;
   revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
+  getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
+  syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
+  getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
+  updateMyProfile(profile: EditableMemberProfile, idToken?: string): Promise<EditableMemberProfile>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -231,6 +237,37 @@ export function createApiClient(options: {
     },
     async revokeMcpToken(tokenId, idToken) {
       await call('revokeMcpToken', { tokenId }, idToken);
+    },
+    async getBadgeUnlocks(idToken) {
+      const data = await call('getBadgeUnlocks', {}, idToken);
+      if (!data.unlocks || typeof data.unlocks !== 'object') throw new ApiError('bad_response');
+      const u = data.unlocks as Partial<PersistedBadgeUnlocks>;
+      return {
+        badges: u.badges && typeof u.badges === 'object' ? u.badges : {},
+        companions: u.companions && typeof u.companions === 'object' ? u.companions : {},
+      };
+    },
+    async syncBadgeUnlocks(input, idToken) {
+      const data = await call('syncBadgeUnlocks', input, idToken);
+      if (!data.unlocks || typeof data.unlocks !== 'object') throw new ApiError('bad_response');
+      const u = data.unlocks as Partial<PersistedBadgeUnlocks>;
+      return {
+        badges: u.badges && typeof u.badges === 'object' ? u.badges : {},
+        companions: u.companions && typeof u.companions === 'object' ? u.companions : {},
+      };
+    },
+    async getMemberProfile(userId, idToken) {
+      const data = await call('getMemberProfile', userId ? { userId } : {}, idToken);
+      if (!data.profile || typeof data.profile !== 'object') throw new ApiError('bad_response');
+      return {
+        profile: data.profile as EditableMemberProfile | VisibleProfileSnapshot,
+        isSelf: Boolean(data.isSelf),
+      };
+    },
+    async updateMyProfile(profile, idToken) {
+      const data = await call('updateMyProfile', { profile }, idToken);
+      if (!data.profile || typeof data.profile !== 'object') throw new ApiError('bad_response');
+      return data.profile as EditableMemberProfile;
     },
   };
 }
