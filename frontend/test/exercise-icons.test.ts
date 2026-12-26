@@ -1,8 +1,8 @@
 import { categoryIcon } from '@/ui/category-icons';
-import { exerciseIcon } from '@/ui/exercise-icons';
+import { DEFAULT_EXERCISE_ICON, exerciseIcon } from '@/ui/exercise-icons';
 
 describe('exerciseIcon', () => {
-  test('returns dedicated icons for all 30 new per-exercise pictograms', () => {
+  test('returns dedicated icons for all 35 new per-exercise pictograms', () => {
     const newExercises = [
       'ab wheel rollout',
       'barbell row',
@@ -11,16 +11,19 @@ describe('exerciseIcon', () => {
       'calf raise',
       'chest press machine',
       'crunch',
+      'cycling',
       'deadlift',
       'dip',
       'dumbbell curl',
       'dumbbell fly',
+      'dumbbell press',
       'dumbbell row',
       'dumbbell shoulder press',
       'face pull',
       'hammer curl',
       'hanging leg raise',
       'incline bench press',
+      'incline dumbbell fly',
       'incline dumbbell press',
       'lat pulldown',
       'lateral raise',
@@ -31,13 +34,16 @@ describe('exerciseIcon', () => {
       'push-up',
       'rear delt fly',
       'romanian deadlift',
+      'rowing',
       'seated cable row',
       'skull crusher',
+      'stair climber',
       'triceps pushdown',
     ];
 
     for (const name of newExercises) {
       expect(exerciseIcon(name, 'other')).toBeDefined();
+      expect(exerciseIcon(name, 'other')).not.toBe(DEFAULT_EXERCISE_ICON);
     }
   });
 
@@ -64,11 +70,11 @@ describe('exerciseIcon', () => {
     expect(exerciseIcon('Running', 'other')).toBe(categoryIcon('cardio'));
   });
 
-  test('falls back to categoryIcon or neutral other icon for unknown or empty exercises', () => {
-    expect(exerciseIcon('Turkish Get-Up', 'core')).toBe(categoryIcon('core'));
-    expect(exerciseIcon('Unknown Exercise', 'shoulders')).toBe(categoryIcon('shoulders'));
-    expect(exerciseIcon('Unknown Exercise')).toBe(categoryIcon('other'));
-    expect(exerciseIcon(undefined, 'legs')).toBe(categoryIcon('legs'));
-    expect(exerciseIcon('   ')).toBe(categoryIcon('other'));
+  test('falls back to DEFAULT_EXERCISE_ICON for unknown or empty exercises', () => {
+    expect(exerciseIcon('Turkish Get-Up', 'core')).toBe(DEFAULT_EXERCISE_ICON);
+    expect(exerciseIcon('Unknown Exercise', 'shoulders')).toBe(DEFAULT_EXERCISE_ICON);
+    expect(exerciseIcon('Unknown Exercise')).toBe(DEFAULT_EXERCISE_ICON);
+    expect(exerciseIcon(undefined, 'legs')).toBe(DEFAULT_EXERCISE_ICON);
+    expect(exerciseIcon('   ')).toBe(DEFAULT_EXERCISE_ICON);
   });
 });

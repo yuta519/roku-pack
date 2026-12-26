@@ -3,9 +3,10 @@ import type { ImageSourcePropType } from 'react-native';
 import { categoryIcon } from '@/ui/category-icons';
 
 const PUSH_UP_ICON: ImageSourcePropType = require('../../assets/exercises/push-up.jpg');
+export const DEFAULT_EXERCISE_ICON: ImageSourcePropType = require('../../assets/exercises/default.jpg');
 
 const EXERCISE_ICONS: Record<string, ImageSourcePropType> = {
-  // 30 dedicated per-exercise pictograms
+  // 35 dedicated per-exercise pictograms
   'ab wheel rollout': require('../../assets/exercises/ab-wheel-rollout.jpg'),
   'barbell row': require('../../assets/exercises/barbell-row.jpg'),
   'bulgarian split squat': require('../../assets/exercises/bulgarian-split-squat.jpg'),
@@ -13,16 +14,19 @@ const EXERCISE_ICONS: Record<string, ImageSourcePropType> = {
   'calf raise': require('../../assets/exercises/calf-raise.jpg'),
   'chest press machine': require('../../assets/exercises/chest-press-machine.jpg'),
   crunch: require('../../assets/exercises/crunch.jpg'),
+  cycling: require('../../assets/exercises/cycling.jpg'),
   deadlift: require('../../assets/exercises/deadlift.jpg'),
   dip: require('../../assets/exercises/dip.jpg'),
   'dumbbell curl': require('../../assets/exercises/dumbbell-curl.jpg'),
   'dumbbell fly': require('../../assets/exercises/dumbbell-fly.jpg'),
+  'dumbbell press': require('../../assets/exercises/dumbbell-press.jpg'),
   'dumbbell row': require('../../assets/exercises/dumbbell-row.jpg'),
   'dumbbell shoulder press': require('../../assets/exercises/dumbbell-shoulder-press.jpg'),
   'face pull': require('../../assets/exercises/face-pull.jpg'),
   'hammer curl': require('../../assets/exercises/hammer-curl.jpg'),
   'hanging leg raise': require('../../assets/exercises/hanging-leg-raise.jpg'),
   'incline bench press': require('../../assets/exercises/incline-bench-press.jpg'),
+  'incline dumbbell fly': require('../../assets/exercises/incline-dumbbell-fly.jpg'),
   'incline dumbbell press': require('../../assets/exercises/incline-dumbbell-press.jpg'),
   'lat pulldown': require('../../assets/exercises/lat-pulldown.jpg'),
   'lateral raise': require('../../assets/exercises/lateral-raise.jpg'),
@@ -34,8 +38,10 @@ const EXERCISE_ICONS: Record<string, ImageSourcePropType> = {
   'push up': PUSH_UP_ICON,
   'rear delt fly': require('../../assets/exercises/rear-delt-fly.jpg'),
   'romanian deadlift': require('../../assets/exercises/romanian-deadlift.jpg'),
+  rowing: require('../../assets/exercises/rowing.jpg'),
   'seated cable row': require('../../assets/exercises/seated-cable-row.jpg'),
   'skull crusher': require('../../assets/exercises/skull-crusher.jpg'),
+  'stair climber': require('../../assets/exercises/stair-climber.jpg'),
   'triceps pushdown': require('../../assets/exercises/triceps-pushdown.jpg'),
 
   // 7 exercises represented directly by existing category pictograms
@@ -53,10 +59,10 @@ function normalizeExerciseName(name?: string): string {
   return (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function exerciseIcon(name?: string, category?: string): ImageSourcePropType {
+export function exerciseIcon(name?: string, _category?: string): ImageSourcePropType {
   const key = normalizeExerciseName(name);
   if (key && Object.prototype.hasOwnProperty.call(EXERCISE_ICONS, key)) {
     return EXERCISE_ICONS[key];
   }
-  return categoryIcon(category ?? 'other');
+  return DEFAULT_EXERCISE_ICON;
 }
