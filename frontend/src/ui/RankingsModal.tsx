@@ -62,8 +62,8 @@ export function RankingsModal(props: {
           </View>
 
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            <Segmented options={WINDOW_OPTIONS} value={window} onChange={setWindow} />
-            <Segmented options={METRIC_OPTIONS} value={metric} onChange={setMetric} />
+            <Segmented<RankWindow> options={WINDOW_OPTIONS} value={window} onChange={setWindow} />
+            <Segmented<RankMetric> options={METRIC_OPTIONS} value={metric} onChange={setMetric} />
 
             <View style={styles.notifSection}>
               {entries.length === 0 ? (
