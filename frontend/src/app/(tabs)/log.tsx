@@ -15,6 +15,8 @@ import { findLastTime } from '@/domain/last-time';
 import { computePetState, type PetProfile } from '@/domain/pet/pet';
 import { PetCard } from '@/features/pet/PetCard';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
+import { computeBadgesAndCollection } from '@/domain/badges';
+import { BadgesModal } from '@/features/pet/BadgesModal';
 import {
   DEFAULT_IDLE_MINUTES,
   evaluateIdleWorkout,
@@ -97,6 +99,7 @@ export default function LogScreen() {
   const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
   const [petLoading, setPetLoading] = useState(false);
   const [petPickerOpen, setPetPickerOpen] = useState(false);
+  const [badgesOpen, setBadgesOpen] = useState(false);
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
@@ -185,6 +188,11 @@ export default function LogScreen() {
 
   const petState = useMemo(
     () => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]),
+    [history],
+  );
+
+  const badgesSummary = useMemo(
+    () => computeBadgesAndCollection([...(history.rows?.workouts ?? []), ...history.waiting]),
     [history],
   );
 
@@ -487,6 +495,8 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
               pet={pet}
               state={petState}
               loading={petLoading}
+                    badgeCount={badgesSummary.unlockedBadgeCount}
+                    onPressBadges={() => setBadgesOpen(true)}
               onPressPick={() => {
                 setPetError(null);
                 setPetPickerOpen(true);
@@ -638,6 +648,12 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
           </View>
         )}
       </ScrollView>
+      <BadgesModal
+        visible={badgesOpen}
+        summary={badgesSummary}
+        pet={pet}
+        onClose={() => setBadgesOpen(false)}
+      />
       <PetPickerModal
         visible={petPickerOpen}
         initialPet={pet ?? null}

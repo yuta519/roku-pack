@@ -1,0 +1,112 @@
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+
+import type { BadgesAndCollectionSummary } from '@/domain/badges';
+import { PET_STARTERS, type PetProfile } from '@/domain/pet/pet';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
+
+export function BadgesModal(props: {
+  visible: boolean;
+  summary: BadgesAndCollectionSummary;
+  pet: PetProfile | null | undefined;
+  onClose: () => void;
+}) {
+  const { visible, summary, pet, onClose } = props;
+  const styles = useStyles();
+  const theme = useTheme();
+  const { evolution, badges, unlockedBadgeCount, collection, unlockedCompanionCount } = summary;
+  const starter = pet ? PET_STARTERS[pet.species] : PET_STARTERS.shiba;
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <Pressable accessibilityLabel="Close badges" style={styles.backdrop} onPress={onClose} />
+        <View style={[styles.card, { width: '100%', maxWidth: 440, maxHeight: '85%' }]}>
+          <View style={styles.calendarHeader}>
+            <Text style={styles.menuName}>Badges & Collection</Text>
+            <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
+              <Text style={styles.softButtonText}>Close</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={{ gap: 14 }}>
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={styles.petAvatarBadge}>
+                  <Text style={styles.petEmoji}>{starter.emoji}</Text>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.notifMessage}>
+                    {pet ? pet.name : 'Your companion'} · Lv.{evolution.level}
+                  </Text>
+                  <Text style={styles.notifMeta}>
+                    {evolution.currentBadge}
+                    {evolution.nextLabel && evolution.nextLevel
+                      ? ` → ${evolution.nextLabel} at Lv.${evolution.nextLevel}`
+                      : ' · Max stage reached'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.petProgressTrack}>
+                <View style={[styles.petProgressFill, { width: `${evolution.progressToNextStagePct}%` }]} />
+              </View>
+              {evolution.nextLabel && (
+                <Text style={styles.notifMeta}>
+                  {evolution.xpInStage} / {evolution.xpNeededForNextStage} stage XP ({evolution.progressToNextStagePct}%)
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.notifSection}>
+              <Text style={styles.notifSectionTitle}>
+                Badges ({unlockedBadgeCount}/{badges.length})
+              </Text>
+              {badges.map((badge) => (
+                <View key={badge.id} style={styles.notifRow}>
+                  <Text style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: badge.unlocked ? 1 : 0.45 }}>
+                    {badge.emoji}
+                  </Text>
+                  <View style={styles.notifBody}>
+                    <Text style={[styles.notifMessage, !badge.unlocked && { color: theme.muted }]}>
+                      {badge.title}
+                    </Text>
+                    <Text style={styles.notifMeta}>{badge.description}</Text>
+                  </View>
+                  <Text style={[styles.notifMeta, badge.unlocked && { color: theme.accent }]}>
+                    {badge.unlocked ? 'Unlocked' : `${badge.progress}/${badge.target}`}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.notifSection}>
+              <Text style={styles.notifSectionTitle}>
+                Companions ({unlockedCompanionCount}/{collection.length})
+              </Text>
+              {collection.map((entry) => (
+                <View key={entry.id} style={styles.notifRow}>
+                  <Text style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: entry.unlocked ? 1 : 0.5 }}>
+                    {entry.unlocked ? entry.emoji : '🔒'}
+                  </Text>
+                  <View style={styles.notifBody}>
+                    <Text style={[styles.notifMessage, !entry.unlocked && { color: theme.muted }]}>
+                      {entry.unlocked ? `${entry.name} (${entry.speciesLabel})` : entry.speciesLabel}
+                    </Text>
+                    <Text style={styles.notifMeta}>{entry.unlockHint}</Text>
+                  </View>
+                  <Text style={[styles.notifMeta, entry.unlocked && { color: theme.accent }]}>
+                    {entry.unlocked ? 'Owned' : 'Locked'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <Text style={styles.notifMeta}>
+              Phase 1 derives badges & evolution from your loaded workout history. Sheets persistence and original illustrations are coming in later phases.
+            </Text>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
