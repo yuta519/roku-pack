@@ -731,6 +731,24 @@ test('history is kept on the phone, so an expired token still shows workouts', a
   expect(loaded.rows).not.toBeNull();
 });
 
+test('local-only methods do not trigger Google renewal when the token is expired', async () => {
+  const { services } = setup();
+  await services.startWorkout();
+  await services.addVoiceNote('squat 60kg 10');
+  session.current!.token = null;
+  let renewals = 0;
+  session.renew = async () => {
+    renewals += 1;
+    throw new Error('refused');
+  };
+  expect(await services.openWorkout()).not.toBeNull();
+  expect(await services.waitingItems()).toEqual([]);
+  expect(await services.failedItems()).toEqual([]);
+  expect((await services.finishWorkout()).ok).toBe(true);
+  expect(await services.waitingItems()).toHaveLength(1);
+  expect(renewals).toBe(0);
+  session.renew = null;
+  });;
 test('convertWorkoutVoiceNotes handles offline, needsSignIn, and done results', async () => {
   const { services } = setup();
   jest.mocked(isOnline).mockReturnValue(false);
