@@ -17,6 +17,7 @@ import { useSessionChange } from '@/ui/use-session';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 import { UserProfileModal } from '@/ui/UserProfileModal';
+import { RankingsModal } from '@/ui/RankingsModal';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
@@ -32,6 +33,7 @@ export default function ActivityScreen() {
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
   const [selectedMember, setSelectedMember] = useState<{ author: string; isYou: boolean } | null>(null);
+  const [rankingsOpen, setRankingsOpen] = useState(false);
   
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
@@ -90,7 +92,7 @@ export default function ActivityScreen() {
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
-    setResult('done'); setSelectedMember(null);
+    setResult('done'); setSelectedMember(null); setRankingsOpen(false);
     refresh();
   });
 
@@ -250,6 +252,16 @@ export default function ActivityScreen() {
         }
         ListHeaderComponent={
           <>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-start', marginBottom: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Rankings"
+                style={styles.softButton}
+                onPress={() => setRankingsOpen(true)}
+              >
+                <Text style={styles.softButtonText}>Rankings</Text>
+              </Pressable>
+            </View>
             {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}
             <SyncProblem result={result} onSignedIn={() => refresh()} />
           </>
@@ -281,6 +293,13 @@ export default function ActivityScreen() {
           ) : undefined
         }
       /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} onClose={() => setSelectedMember(null)} />)}
+      <RankingsModal
+        visible={rankingsOpen}
+        items={feed.items}
+        weightUnit={weightUnit}
+        currentUserPicture={getSignedInUser()?.picture}
+        onClose={() => setRankingsOpen(false)}
+      />
     </View>
   );
 }
