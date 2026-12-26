@@ -12,6 +12,7 @@ import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { ConnectAiModal } from '@/ui/ConnectAiModal';
 import { NotificationsModal } from '@/ui/NotificationsModal';
+import { ProfileModal } from '@/ui/ProfileModal';
 import { SettingsModal } from '@/ui/SettingsModal';
 import { useSessionChange } from '@/ui/use-session';
 
@@ -23,6 +24,7 @@ export function AccountMenu() {
   const [user, setUser] = useState(getSignedInUser);
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectAiOpen, setConnectAiOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
@@ -46,6 +48,7 @@ export function AccountMenu() {
     setUser(getSignedInUser());
     setOpen(false);
     setNotifOpen(false);
+    setProfileOpen(false);
     setSettingsOpen(false);
     setConnectAiOpen(false);
   });
@@ -90,6 +93,16 @@ export function AccountMenu() {
                 <Text style={styles.notifBadgeText}>{unreadCount}</Text>
               </View>
             ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.menuButton}
+            onPress={() => {
+              setOpen(false);
+              setProfileOpen(true);
+            }}
+          >
+            <Text style={styles.menuButtonText}>{t('profile')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -146,6 +159,7 @@ export function AccountMenu() {
         onClose={() => setNotifOpen(false)}
         onUnreadChange={setUnreadCount}
       />
+      <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)} />
       <SettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ConnectAiModal visible={connectAiOpen} onClose={() => setConnectAiOpen(false)} />
     </View>
