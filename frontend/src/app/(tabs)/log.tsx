@@ -33,8 +33,12 @@ import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { RestTimer } from '@/features/log/RestTimer';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
-import { suggestWorkouts, toNewSets, type WorkoutSuggestion } from '@/domain/workout-suggestions';
-import { WorkoutSuggestionsCard } from '@/features/log/WorkoutSuggestionsCard';;
+import {
+  completedExerciseIdsFromWorkout,
+  detectActiveCategory,
+  suggestNextExercises,
+} from '@/domain/workout-suggestions';
+import { NextExercisesCard } from '@/features/log/NextExercisesCard';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
@@ -103,6 +107,10 @@ export default function LogScreen() {
   const [badgeUnlocks, setBadgeUnlocks] = useState<PersistedBadgeUnlocks>({ badges: {}, companions: {} });
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState<string | null>(null);
+  const [focusCategory, setFocusCategory] = useState<Category | null>(null);
+  const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const [formPrefill, setFormPrefill] = useState<{ exercise: Exercise; token: number } | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
@@ -210,10 +218,25 @@ export default function LogScreen() {
     }).catch(() => {});
   }, [badgesOpen]);
 
-  const suggestions = useMemo(
-    () => suggestWorkouts([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
-    [history, catalog.exercises, catalog.aliases],
+  const activeCategory = focusCategory ?? (workout ? detectActiveCategory(workout.items) : null);
+
+  const completedIds = useMemo(
+    () => (workout ? completedExerciseIdsFromWorkout(workout.items, catalog.aliases) : new Set<string>()),
+    [workout, catalog.aliases],
   );
+
+  const nextExercises = useMemo(() => {
+    if (!workout || !activeCategory) return [];
+    return suggestNextExercises({
+      category: activeCategory,
+      catalog: catalog.exercises,
+      history: [...(history.rows?.workouts ?? []), ...history.waiting],
+      completedIds,
+      skippedIds: new Set(skippedExerciseIds),
+      aliases: catalog.aliases,
+      limit: 3,
+    });
+  }, [workout, activeCategory, catalog.exercises, catalog.aliases, history, completedIds, skippedExerciseIds]);
 
   const refreshPet = useCallback(async () => {
     const generation = getSession()?.generation;
@@ -301,6 +324,10 @@ export default function LogScreen() {
     setMessage(null);
     setAskDrafts(false);
     setDrafts({ voice: false, form: false });
+    setFocusCategory(null);
+    setSkippedExerciseIds([]);
+    setSuggestionsDismissed(false);
+    setFormPrefill(null);
     open();
   });
 
@@ -333,13 +360,6 @@ export default function LogScreen() {
     const started = await services.startWorkout();
     return started && { ok: true, workout: started };
   });
-    const startSuggestion = (suggestion: WorkoutSuggestion) => change(async () => {
-    const started = await services.startWorkout();
-    if (!started) return null;
-    const sets = toNewSets(suggestion);
-    if (sets.length === 0) return { ok: true, workout: started };
-    return services.addSets(sets);
-  }, t('addedToWorkout'));
 const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
   const remove = (itemId: string) => change(async () => {
@@ -448,6 +468,10 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
   });
 
   useEffect(() => {
+    setFocusCategory(null);
+    setSkippedExerciseIds([]);
+    setSuggestionsDismissed(false);
+    setFormPrefill(null);
     if (!workout) {
       setPromptedAtMs(null);
       setLastEditMs(null);
@@ -516,7 +540,6 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 setPetPickerOpen(true);
               }}
             />
-              <WorkoutSuggestionsCard suggestions={suggestions} busy={busyShown} onSelect={startSuggestion} />
         </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
@@ -567,6 +590,32 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
             )}
             <Segmented options={modes} value={preferences.mode} onChange={changeMode} />
             <RestTimer key={workout.id} />
+            {!suggestionsDismissed ? (
+              <NextExercisesCard
+                category={activeCategory}
+                onSelectCategory={(cat) => setFocusCategory(cat)}
+                suggestions={nextExercises}
+                lastTime={lastTime}
+                aliases={catalog.aliases}
+                language={preferences.language}
+                weightUnit={preferences.weightUnit}
+                skippedCount={skippedExerciseIds.length}
+                onPickExercise={(ex) => {
+                  changeMode('form');
+                  setFormPrefill({ exercise: ex, token: Date.now() });
+                }}
+                onSkipExercise={(ex) => {
+                  const cid = catalog.aliases[ex.id] ?? ex.id;
+                  setSkippedExerciseIds((prev) => (prev.includes(cid) ? prev : [...prev, cid]));
+                }}
+                onResetSkipped={() => setSkippedExerciseIds([])}
+                onSkipToday={() => setSuggestionsDismissed(true)}
+              />
+            ) : (
+              <Pressable accessibilityRole="button" style={styles.textLinkButton} onPress={() => setSuggestionsDismissed(false)}>
+                <Text style={styles.textLink}>{t('showSuggestions')}</Text>
+              </Pressable>
+            )}
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
@@ -594,6 +643,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 handle={formDraft}
                 onDraftChange={formDraftChanged}
                 draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'form') : undefined}
+                prefillRequest={formPrefill}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}

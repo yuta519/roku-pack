@@ -12,6 +12,7 @@ import {
   applyLastTime,
   emptyExercise,
   formHasDraft,
+  hasTypedSets,
   isUndoActive,
   readForm,
   undoAfterChange,
@@ -21,7 +22,7 @@ import {
   type Undo,
 } from '@/features/log/workout-form';
 import { exerciseDisplayName } from '@/domain/exercises';
-import type { WeightUnit } from '@/domain/weight-unit';
+import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { ExercisePicker, type AddExercise } from '@/features/log/ExercisePicker';
@@ -44,8 +45,9 @@ export function WorkoutForm(props: {
   handle?: MutableRefObject<DraftHandle | null>;
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
+  prefillRequest?: { exercise: Exercise; token: number } | null;
 }) {
-  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey } = props;
+  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey, prefillRequest } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t, categoryLabel } = useI18n();
@@ -63,6 +65,37 @@ export function WorkoutForm(props: {
   const [saving, setSaving] = useState(false);
   // The typed sets Use replaced, for Undo (tied to the card's id).
   const [undo, setUndo] = useState<Undo>(null);
+  const lastAppliedToken = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!prefillRequest || prefillRequest.token === lastAppliedToken.current) return;
+    lastAppliedToken.current = prefillRequest.token;
+    const ex = prefillRequest.exercise;
+    const canonicalId = aliases[ex.id] ?? ex.id;
+    const last = lastTime.get(canonicalId);
+    const prefilledSet: FormSet =
+      last && last.sets.length > 0
+        ? {
+            kg: last.sets[0].weight_kg > 0 ? String(toDisplayWeight(last.sets[0].weight_kg, weightUnit)) : '',
+            reps: String(last.sets[0].reps),
+          }
+        : { kg: '', reps: '' };
+
+    setExercises((current) => {
+      if (current.some((card) => card.exercise && (aliases[card.exercise.id] ?? card.exercise.id) === canonicalId)) {
+        return current;
+      }
+      const emptyIdx = current.findIndex((card) => card.exercise === null && !hasTypedSets(card));
+      if (emptyIdx !== -1) {
+        return current.map((card, idx) =>
+          idx === emptyIdx ? { ...card, category: ex.category, exercise: ex, sets: [prefilledSet] } : card,
+        );
+      }
+      return [...current, { ...emptyExercise(), category: ex.category, exercise: ex, sets: [prefilledSet] }];
+    });
+    setError(null);
+    onEdit();
+  }, [prefillRequest]);
 
   // Hide "Replaced · Undo" when it expires.
   useEffect(() => {
