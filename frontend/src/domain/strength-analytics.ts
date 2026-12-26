@@ -190,7 +190,7 @@ export function computeStrengthDashboard(
   const validBw = bodyWeightKg && Number.isFinite(bodyWeightKg) && bodyWeightKg > 0 ? bodyWeightKg : null;
 
   const lifts: FeaturedLiftMetric[] = acc.map((entry) => {
-    const bwRatio = validBw && entry.maxWeightKg > 0 ? round2(entry.maxWeightKg / validBw) : null;
+    const bwRatio = validBw && entry.bestEst1rmKg > 0 ? round2(entry.bestEst1rmKg / validBw) : null;
     const tier = classifyLiftBwRatio(bwRatio, entry.spec.bwTierThresholds);
     return {
       spec: entry.spec,
@@ -209,7 +209,7 @@ export function computeStrengthDashboard(
   const totalEst1rmKg = round1(lifts.reduce((sum, l) => sum + l.bestEst1rmKg, 0));
   const dotsScore = computeDotsScore(totalEst1rmKg, validBw);
   const overallTier = classifyDotsTier(dotsScore);
-  const totalBwRatio = validBw && totalMaxWeightKg > 0 ? round2(totalMaxWeightKg / validBw) : null;
+  const totalBwRatio = validBw && totalEst1rmKg > 0 ? round2(totalEst1rmKg / validBw) : null;
   const growth = [...growthByDate.values()].slice(-12);
 
   return {
@@ -290,7 +290,7 @@ export function formatStrengthShareSummary(
   const { unit, language, mode } = opts;
   const isJa = language === 'ja-JP';
   const totalKg = mode === 'est1rm' ? summary.totalEst1rmKg : summary.totalMaxWeightKg;
-  const totalDisplay = Math.round(toDisplayWeight(totalKg, unit)).toLocaleString('en-US');
+  const totalDisplay = toDisplayWeight(totalKg, unit).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
   const header = isJa
     ? `BIG3合計 (${mode === 'est1rm' ? '推定1RM' : '最大重量'}): ${totalDisplay} ${unit}`

@@ -69,13 +69,6 @@ export default function HistoryScreen() {
       setLanguage(p.language);
       setWeightUnit(p.weightUnit);
     });
-    loadEditableProfile().then((p) => setBodyWeightKg(p.weightKg));
-    services
-      .loadMyProfile()
-      .then((res) => {
-        if (res.result === 'done') setBodyWeightKg(res.profile.weightKg);
-      })
-      .catch(() => {});
     if (!getSignedInUser()) {
       router.replace('/');
       return;
@@ -85,6 +78,16 @@ export default function HistoryScreen() {
     setRefreshing(true);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
+    loadEditableProfile().then((p) => {
+      if (getSession()?.generation === generation) setBodyWeightKg(p.weightKg);
+    });
+    services
+      .loadMyProfile()
+      .then((res) => {
+        if (getSession()?.generation !== generation) return;
+        if (res.result === 'done') setBodyWeightKg(res.profile.weightKg);
+      })
+      .catch(() => {});
     try {
       const [loaded, exLoaded] = await Promise.all([services.loadHistory(), services.loadExercises()]);
       if (getSession()?.generation !== generation) return;
@@ -109,6 +112,8 @@ export default function HistoryScreen() {
     setRows([]);
     setAliases({});
     setResult('done');
+    setBodyWeightKg(null);
+    setSelectedProgressExerciseId(null);
     setConvertingIds({});
     setEditingCard(null);
     setDeletingCard(null);

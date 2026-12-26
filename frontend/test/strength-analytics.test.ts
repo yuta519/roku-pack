@@ -112,7 +112,8 @@ describe('computeStrengthDashboard', () => {
     expect(summary.totalEst1rmKg).toBeCloseTo(100 + 100 * (1 + 5 / 30) + 140 * (1 + 5 / 30), 0);
     expect(summary.dotsScore).not.toBeNull();
     expect(summary.overallTier).not.toBeNull();
-    expect(summary.totalBwRatio).toBe(Math.round((340 / 75) * 100) / 100);
+    expect(summary.totalBwRatio).toBe(Math.round((summary.totalEst1rmKg / 75) * 100) / 100);
+    expect(summary.lifts[0].bwRatio).toBe(Math.round((summary.lifts[0].bestEst1rmKg / 75) * 100) / 100);
 
     expect(summary.growth).toEqual([
       { date: '2026-12-01', totalMaxWeightKg: 180, totalEst1rmKg: 210 },

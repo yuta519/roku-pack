@@ -49,7 +49,10 @@ export function AnalyticsView(props: {
   const overview = useMemo(() => computeTrainingOverview(cards, { range }), [cards, range]);
 
   const activeTotalKg = mode === 'est1rm' ? summary.totalEst1rmKg : summary.totalMaxWeightKg;
-  const activeTotalDisplay = Math.round(toDisplayWeight(activeTotalKg, weightUnit)).toLocaleString('en-US');
+  const activeTotalDisplay = toDisplayWeight(activeTotalKg, weightUnit).toLocaleString('en-US', {
+    maximumFractionDigits: 1,
+  });
+  const hasBodyWeight = !!bodyWeightKg && bodyWeightKg > 0;
 
   async function handleShare() {
     const text = formatStrengthShareSummary(summary, { unit: weightUnit, language, mode });
@@ -117,7 +120,7 @@ export function AnalyticsView(props: {
             ) : (
               <>
                 <Text style={styles.analyticsHeroScore}>—</Text>
-                <Text style={styles.analyticsHeroHint}>{t('setBwInProfile')}</Text>
+                {!hasBodyWeight && <Text style={styles.analyticsHeroHint}>{t('setBwInProfile')}</Text>}
               </>
             )}
           </View>
@@ -136,9 +139,12 @@ export function AnalyticsView(props: {
           const primaryKg = mode === 'est1rm' ? lift.bestEst1rmKg : lift.maxWeightKg;
           const secondaryKg = mode === 'est1rm' ? lift.maxWeightKg : lift.bestEst1rmKg;
           const secondaryLabel = mode === 'est1rm' ? t('analyticsMaxWeight') : t('est1rm');
-          const primaryText = primaryKg > 0 ? `${Math.round(toDisplayWeight(primaryKg, weightUnit))} ${weightUnit}` : '—';
+          const primaryText =
+            primaryKg > 0 ? `${toDisplayWeight(primaryKg, weightUnit).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${weightUnit}` : '—';
           const secondaryText =
-            secondaryKg > 0 ? `${Math.round(toDisplayWeight(secondaryKg, weightUnit))} ${weightUnit}` : '—';
+            secondaryKg > 0
+              ? `${toDisplayWeight(secondaryKg, weightUnit).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${weightUnit}`
+              : '—';
           const tappable = !!lift.exerciseId && !!onSelectExercise;
 
           return (
