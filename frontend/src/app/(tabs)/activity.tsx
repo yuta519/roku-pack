@@ -5,8 +5,10 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } fr
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow, type CommunityState } from '@/domain/community';
+import { DEFAULT_COMMUNITIES_STATE, type CommunitiesState } from '@/domain/communities';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
+import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
 import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
@@ -21,6 +23,7 @@ import { WorkoutCard } from '@/ui/WorkoutCard';
 import { UserProfileModal } from '@/ui/UserProfileModal';
 import { RankingsModal } from '@/ui/RankingsModal';
 import { CommunityModal } from '@/ui/CommunityModal';
+import { CommunitiesModal } from '@/ui/CommunitiesModal';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
@@ -39,14 +42,22 @@ export default function ActivityScreen() {
   const [rankingsOpen, setRankingsOpen] = useState(false);
   const [communityOpen, setCommunityOpen] = useState(false);
   const [community, setCommunity] = useState<CommunityState>(DEFAULT_COMMUNITY_STATE);
+  const [communitiesOpen, setCommunitiesOpen] = useState(false);
+  const [communities, setCommunities] = useState<CommunitiesState>(DEFAULT_COMMUNITIES_STATE);
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
   useEffect(() => { loadCommunityState().then(setCommunity);  services.loadCommunity().then((res) => { if (res.result === 'done') setCommunity(res.state); }).catch(() => {});}, []);
+  useEffect(() => { loadCommunitiesState().then(setCommunities); }, []);
 
   const updateCommunity = useCallback((next: CommunityState) => {
     setCommunity(next);
     saveCommunityState(next).catch(() => {});
+  }, []);
+
+  const updateCommunities = useCallback((next: CommunitiesState) => {
+    setCommunities(next);
+    saveCommunitiesState(next).catch(() => {});
   }, []);
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
@@ -103,7 +114,7 @@ export default function ActivityScreen() {
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
-    setResult('done'); setSelectedMember(null); setRankingsOpen(false); setCommunityOpen(false);
+    setResult('done'); setSelectedMember(null); setRankingsOpen(false); setCommunityOpen(false); setCommunitiesOpen(false);
     refresh();
   });
 
@@ -263,7 +274,7 @@ export default function ActivityScreen() {
         }
         ListHeaderComponent={
           <>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Rankings"
@@ -279,6 +290,14 @@ export default function ActivityScreen() {
                 onPress={() => setCommunityOpen(true)}
               >
                 <Text style={styles.softButtonText}>Community</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Communities"
+                style={styles.softButton}
+                onPress={() => setCommunitiesOpen(true)}
+              >
+                <Text style={styles.softButtonText}>Communities</Text>
               </Pressable>
             </View>
             {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}
@@ -326,6 +345,13 @@ export default function ActivityScreen() {
         state={community}
         onChange={updateCommunity}
         onClose={() => setCommunityOpen(false)}
+      />
+      <CommunitiesModal
+        visible={communitiesOpen}
+        viewerHandle={getSignedInUser()?.name ?? 'You'}
+        state={communities}
+        onChange={updateCommunities}
+        onClose={() => setCommunitiesOpen(false)}
       />
     </View>
   );
