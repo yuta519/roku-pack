@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'mcp_tokens', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -772,6 +772,7 @@ describe('the Apps Script entry points', () => {
       notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
       notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
       pets: ['user_id', 'species', 'name', 'updated_at'],
+      mcp_tokens: ['id', 'user_id', 'label', 'token_hash', 'scopes', 'created_at', 'expires_at', 'revoked_at', 'last_used_at'],
     });
   });
 
@@ -1525,5 +1526,152 @@ describe('exercises catalog cache', () => {
     const res = t.call({ action: 'exercises', idToken: TOKENS.a }, { cache: throwingCache });
     expect(res.ok).toBe(true);
     expect(res.exercises).toHaveLength(2);
+  });
+});
+
+describe('MCP personal access tokens (rpmcp_)', () => {
+  test('createMcpToken stores sha256 hash only, returns plaintext once, and listMcpTokens omits hash', () => {
+    const t = setup();
+    const created = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: '  Claude Desktop  ', scopes: 'read' });
+    expect(created.ok).toBe(true);
+    expect(created.token).toMatch(/^rpmcp_[0-9a-f]+$/);
+    expect(created.record).toMatchObject({
+      label: 'Claude Desktop',
+      scopes: 'read',
+      created_at: new Date(NOW).toISOString(),
+      expires_at: new Date(NOW + 90 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const rows = t.db.readRows('mcp_tokens');
+    expect(rows).toHaveLength(1);
+    expect(rows[0][3]).toBe(fakeSha256Hex(created.token));
+    expect(JSON.stringify(rows)).not.toContain(created.token);
+
+    const listed = t.call({ action: 'listMcpTokens', idToken: TOKENS.a });
+    expect(listed.ok).toBe(true);
+    expect(listed.tokens).toHaveLength(1);
+    expect(listed.tokens[0]).toMatchObject({
+      id: created.record.id,
+      label: 'Claude Desktop',
+      scopes: 'read',
+      last_used_at: null,
+    });
+    expect('token_hash' in listed.tokens[0]).toBe(false);
+
+    // Another member cannot see Member A's tokens.
+    const listedB = t.call({ action: 'listMcpTokens', idToken: TOKENS.b });
+    expect(listedB).toEqual({ ok: true, tokens: [] });
+  });
+
+  test('createMcpToken validates label, scope, and 10 active token limit', () => {
+    const t = setup();
+    expect(t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: '   ', scopes: 'read' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'a'.repeat(41), scopes: 'read' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'Cursor', scopes: 'admin' })).toEqual({ ok: false, error: 'bad_request' });
+
+    const createdIds: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const res = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: `Token ${i + 1}`, scopes: 'read' });
+      expect(res.ok).toBe(true);
+      createdIds.push(res.record.id);
+    }
+    expect(t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'Token 11', scopes: 'read' })).toEqual({
+      ok: false,
+      error: 'bad_request',
+    });
+
+    // Revoking one frees a slot.
+    expect(t.call({ action: 'revokeMcpToken', idToken: TOKENS.a, tokenId: createdIds[0] })).toEqual({
+      ok: true,
+      revoked: true,
+      id: createdIds[0],
+    });
+    expect(t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'Token 11', scopes: 'read' }).ok).toBe(true);
+  });
+
+  test('read vs read_write scope enforcement and management action block', () => {
+    const t = setup();
+    const readRes = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'Read', scopes: 'read' });
+    const rwRes = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'ReadWrite', scopes: 'read_write' });
+    const readToken = readRes.token as string;
+    const rwToken = rwRes.token as string;
+
+    // Read token can call read actions and updates last_used_at, without issuing rp1. sessionToken.
+    const who = t.call({ action: 'whoami', idToken: readToken });
+    expect(who).toEqual({ ok: true, displayName: 'Member A' });
+    expect(t.call({ action: 'exercises', idToken: readToken }).ok).toBe(true);
+    expect(t.call({ action: 'history', idToken: readToken }).ok).toBe(true);
+    expect(t.call({ action: 'feed', idToken: readToken }).ok).toBe(true);
+    expect(t.call({ action: 'getPet', idToken: readToken }).ok).toBe(true);
+    expect(t.call({ action: 'listNotifications', idToken: readToken }).ok).toBe(true);
+    expect(t.call({ action: 'getNotificationPrefs', idToken: readToken }).ok).toBe(true);
+
+    const listedAfterUse = t.call({ action: 'listMcpTokens', idToken: TOKENS.a });
+    expect(listedAfterUse.tokens[0].last_used_at).toBe(new Date(NOW).toISOString());
+
+    // Read token cannot call write actions.
+    expect(t.call({ action: 'savePet', idToken: readToken, species: 'shiba', name: 'Mochi' })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+    expect(
+      t.call({
+        action: 'addExercise',
+        idToken: readToken,
+        exercise: { id: ID.newEx, category: 'back', name: 'Barbell row' },
+      }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+
+    // Read-write token can call write actions.
+    expect(t.call({ action: 'savePet', idToken: rwToken, species: 'shiba', name: 'Mochi' })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Mochi' },
+    });
+
+    // Neither read nor read_write rpmcp_ token can manage MCP tokens.
+    for (const token of [readToken, rwToken]) {
+      expect(t.call({ action: 'createMcpToken', idToken: token, label: 'Escalated', scopes: 'read_write' })).toEqual({
+        ok: false,
+        error: 'forbidden',
+      });
+      expect(t.call({ action: 'listMcpTokens', idToken: token })).toEqual({ ok: false, error: 'forbidden' });
+      expect(t.call({ action: 'revokeMcpToken', idToken: token, tokenId: readRes.record.id })).toEqual({
+        ok: false,
+        error: 'forbidden',
+      });
+    }
+  });
+
+  test('revokeMcpToken checks UUID and ownership, and revoked/expired tokens are unauthenticated', () => {
+    const t = setup();
+    const created = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'Cursor', scopes: 'read' });
+    const token = created.token as string;
+    const tokenId = created.record.id as string;
+
+    expect(t.call({ action: 'revokeMcpToken', idToken: TOKENS.a, tokenId: 'not-a-uuid' })).toEqual({
+      ok: false,
+      error: 'bad_request',
+    });
+    expect(t.call({ action: 'revokeMcpToken', idToken: TOKENS.b, tokenId })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+    expect(t.call({ action: 'revokeMcpToken', idToken: TOKENS.a, tokenId: uuid(9999) })).toEqual({
+      ok: false,
+      error: 'not_found',
+    });
+
+    // Expired token is rejected.
+    const expiredCall = t.call({ action: 'whoami', idToken: token }, { nowMs: () => NOW + 90 * 24 * 60 * 60 * 1000 });
+    expect(expiredCall).toEqual({ ok: false, error: 'unauthenticated' });
+
+    // Revoked token is rejected and omitted from listMcpTokens.
+    expect(t.call({ action: 'revokeMcpToken', idToken: TOKENS.a, tokenId })).toEqual({
+      ok: true,
+      revoked: true,
+      id: tokenId,
+    });
+    expect(t.call({ action: 'whoami', idToken: token })).toEqual({ ok: false, error: 'unauthenticated' });
+    expect(t.call({ action: 'listMcpTokens', idToken: TOKENS.a })).toEqual({ ok: true, tokens: [] });
   });
 });

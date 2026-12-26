@@ -23,13 +23,23 @@ var TABS = {
   notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
   notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
   pets: ['user_id', 'species', 'name', 'updated_at'],
+  mcp_tokens: ['id', 'user_id', 'label', 'token_hash', 'scopes', 'created_at', 'expires_at', 'revoked_at', 'last_used_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
+var MCP_TOKEN = { id: 0, userId: 1, label: 2, tokenHash: 3, scopes: 4, createdAt: 5, expiresAt: 6, revokedAt: 7, lastUsedAt: 8 };
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
 var PET_SPECIES = ['shiba', 'bear', 'cat'];
 var MAX_NOTIFICATIONS_RETURN = 50;
+var MCP_TOKEN_PREFIX = 'rpmcp_';
+var MCP_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+var MCP_TOKEN_MAX_ACTIVE = 10;
+var MCP_TOKEN_LABEL_CHARS = 40;
+var MCP_SCOPES = ['read', 'read_write'];
+var MCP_READ_ACTIONS = ['whoami', 'exercises', 'history', 'feed', 'getPet', 'listNotifications', 'getNotificationPrefs'];
+var MCP_WRITE_ACTIONS = ['addExercise', 'saveWorkout', 'updateWorkoutSets', 'deleteWorkout', 'toggleReaction', 'addComment', 'deleteComment', 'savePet'];
+var MCP_MANAGEMENT_ACTIONS = ['createMcpToken', 'listMcpTokens', 'revokeMcpToken'];
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
 var CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other'];
@@ -328,10 +338,69 @@ function checkMemberAccount(caller, deps) {
 
 // ---- The request ----
 
+function verifyMcpToken(token, deps) {
+  if (typeof token !== 'string' || token.indexOf(MCP_TOKEN_PREFIX) !== 0 || token.length < 16 || token.length > 256) {
+    return { status: 'unauthenticated' };
+  }
+  if (!deps.sha256Hex) return { status: 'unauthenticated' };
+  var tokenHash = deps.sha256Hex(token);
+  deps.db.ensureTab('mcp_tokens', TABS.mcp_tokens);
+  var rows = deps.db.readRows('mcp_tokens');
+  var nowMs = deps.nowMs();
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var storedHash = cellText(row[MCP_TOKEN.tokenHash]).trim();
+    if (!storedHash || !constantTimeEqual(storedHash, tokenHash)) continue;
+    if (cellText(row[MCP_TOKEN.revokedAt]).trim()) return { status: 'unauthenticated' };
+    var expiresMs = Date.parse(cellText(row[MCP_TOKEN.expiresAt]).trim());
+    if (!(nowMs < expiresMs)) return { status: 'unauthenticated' };
+    var scopes = cellText(row[MCP_TOKEN.scopes]).trim();
+    if (MCP_SCOPES.indexOf(scopes) === -1) return { status: 'unauthenticated' };
+    var userId = cellText(row[MCP_TOKEN.userId]).trim();
+    if (!UUID.test(userId)) return { status: 'unauthenticated' };
+    var members = readMembers(deps.db);
+    var me = members.filter(function (m) {
+      return m.userId === userId && m.email && m.idOk;
+    })[0];
+    if (!me) return { status: 'not_member' };
+    if (deps.db.setCell) {
+      deps.db.setCell('mcp_tokens', i, MCP_TOKEN.lastUsedAt, asText(new Date(nowMs).toISOString()));
+    }
+    return {
+      status: 'ok',
+      caller: {
+        me: me,
+        members: members,
+        sub: me.sub || 'mcp:' + me.userId,
+        email: me.email,
+        mcpScopes: scopes,
+      },
+    };
+  }
+  return { status: 'unauthenticated' };
+}
+
 function handleRequest(body, deps) {
   try {
     if (!deps.clientId || !deps.db) return fail('not_configured');
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad_request');
+
+    var actionName = typeof body.action === 'string' ? body.action : '';
+    var action = actionName ? ACTIONS.get(actionName) : undefined;
+
+    if (typeof body.idToken === 'string' && body.idToken.indexOf(MCP_TOKEN_PREFIX) === 0) {
+      var mcp = verifyMcpToken(body.idToken, deps);
+      if (mcp.status !== 'ok') return fail(mcp.status);
+      if (!action) return fail('unknown_action');
+      if (MCP_MANAGEMENT_ACTIONS.indexOf(actionName) !== -1) return fail('forbidden');
+      if (MCP_READ_ACTIONS.indexOf(actionName) === -1 && MCP_WRITE_ACTIONS.indexOf(actionName) === -1) {
+        return fail('forbidden');
+      }
+      if (mcp.caller.mcpScopes === 'read' && MCP_WRITE_ACTIONS.indexOf(actionName) !== -1) {
+        return fail('forbidden');
+      }
+      return action(body, mcp.caller, deps);
+    }
 
     var caller = verifyCallerToken(body.idToken, deps);
     if (!caller) return fail('unauthenticated');
@@ -339,7 +408,6 @@ function handleRequest(body, deps) {
     var account = checkMemberAccount(caller, deps);
     if (!account) return fail('not_member');
 
-    var action = typeof body.action === 'string' ? ACTIONS.get(body.action) : undefined;
     if (!action) return fail('unknown_action');
     return action(body, { me: account.me, members: account.members, sub: caller.sub, email: caller.email }, deps);
   } catch (e) {
@@ -353,7 +421,7 @@ var ACTIONS = new Map([
     'whoami',
     function (body, caller, deps) {
       var res = { displayName: caller.me.name };
-      if (deps.sessionSecret && deps.hmacSha256Base64Url && deps.encodeBase64Url) {
+      if (!caller.mcpScopes && deps.sessionSecret && deps.hmacSha256Base64Url && deps.encodeBase64Url) {
         var session = issueSessionToken({ sub: caller.sub, email: caller.email }, deps);
         res.sessionToken = session.token;
         res.sessionExpiresAt = session.expiresAt;
@@ -867,7 +935,99 @@ var ACTIONS = new Map([
       });
     },
   ],
-  
+  [
+    'createMcpToken',
+    function (body, caller, deps) {
+      if (caller.mcpScopes) return fail('forbidden');
+      var label = typeof body.label === 'string' ? body.label.trim() : '';
+      var scopes = typeof body.scopes === 'string' ? body.scopes.trim() : '';
+      if (label.length < 1 || label.length > MCP_TOKEN_LABEL_CHARS) return fail('bad_request');
+      if (MCP_SCOPES.indexOf(scopes) === -1) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('mcp_tokens', TABS.mcp_tokens);
+        var nowMs = deps.nowMs();
+        var activeCount = deps.db.readRows('mcp_tokens').filter(function (row) {
+          if (cellText(row[MCP_TOKEN.userId]).trim() !== caller.me.userId) return false;
+          if (cellText(row[MCP_TOKEN.revokedAt]).trim()) return false;
+          var expiresMs = Date.parse(cellText(row[MCP_TOKEN.expiresAt]).trim());
+          return nowMs < expiresMs;
+        }).length;
+        if (activeCount >= MCP_TOKEN_MAX_ACTIVE) return fail('bad_request');
+        var id = deps.newId();
+        var token = MCP_TOKEN_PREFIX + deps.newId().replace(/-/g, '') + deps.newId().replace(/-/g, '');
+        var tokenHash = deps.sha256Hex(token);
+        var createdAt = new Date(nowMs).toISOString();
+        var expiresAt = new Date(nowMs + MCP_TOKEN_TTL_MS).toISOString();
+        appendWithRoom(deps.db, 'mcp_tokens', [[
+          asText(id),
+          asText(caller.me.userId),
+          asText(label),
+          asText(tokenHash),
+          asText(scopes),
+          asText(createdAt),
+          asText(expiresAt),
+          '',
+          '',
+        ]]);
+        deps.flush();
+        return ok({
+          token: token,
+          record: {
+            id: id,
+            label: label,
+            scopes: scopes,
+            created_at: createdAt,
+            expires_at: expiresAt,
+          },
+        });
+      });
+    },
+  ],
+  [
+    'listMcpTokens',
+    function (_body, caller, deps) {
+      if (caller.mcpScopes) return fail('forbidden');
+      deps.db.ensureTab('mcp_tokens', TABS.mcp_tokens);
+      var tokens = deps.db.readRows('mcp_tokens')
+        .filter(function (row) {
+          return cellText(row[MCP_TOKEN.userId]).trim() === caller.me.userId && !cellText(row[MCP_TOKEN.revokedAt]).trim();
+        })
+        .map(function (row) {
+          return {
+            id: cellText(row[MCP_TOKEN.id]).trim(),
+            label: cellText(row[MCP_TOKEN.label]),
+            scopes: cellText(row[MCP_TOKEN.scopes]).trim(),
+            created_at: cellText(row[MCP_TOKEN.createdAt]).trim(),
+            expires_at: cellText(row[MCP_TOKEN.expiresAt]).trim(),
+            last_used_at: cellText(row[MCP_TOKEN.lastUsedAt]).trim() || null,
+          };
+        });
+      return ok({ tokens: tokens });
+    },
+  ],
+  [
+    'revokeMcpToken',
+    function (body, caller, deps) {
+      if (caller.mcpScopes) return fail('forbidden');
+      var tokenId = typeof body.tokenId === 'string' ? body.tokenId.trim() : '';
+      if (!UUID.test(tokenId)) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('mcp_tokens', TABS.mcp_tokens);
+        var rows = deps.db.readRows('mcp_tokens');
+        for (var i = 0; i < rows.length; i++) {
+          if (cellText(rows[i][MCP_TOKEN.id]).trim() !== tokenId) continue;
+          if (cellText(rows[i][MCP_TOKEN.userId]).trim() !== caller.me.userId) return fail('forbidden');
+          if (!cellText(rows[i][MCP_TOKEN.revokedAt]).trim()) {
+            deps.db.setCell('mcp_tokens', i, MCP_TOKEN.revokedAt, asText(new Date(deps.nowMs()).toISOString()));
+            deps.flush();
+          }
+          return ok({ revoked: true, id: tokenId });
+        }
+        return fail('not_found');
+      });
+    },
+  ],
+
 ]);
 
 function petWorkoutXp(setCount) {

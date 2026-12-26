@@ -1,4 +1,5 @@
 import type { Category } from '@/domain/categories';
+import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
 import type {
   AuthorPet,
@@ -90,6 +91,9 @@ export type ApiClient = {
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
+  createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
+  listMcpTokens(idToken?: string): Promise<McpTokenRecord[]>;
+  revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -213,6 +217,20 @@ export function createApiClient(options: {
       const data = await call('savePet', pet, idToken);
       if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
       return data.pet as PetProfile;
+    },
+    async createMcpToken(label, scopes, idToken) {
+      const data = await call('createMcpToken', { label, scopes }, idToken);
+      if (typeof data.token !== 'string' || !data.record || typeof data.record !== 'object') {
+        throw new ApiError('bad_response');
+      }
+      return { token: data.token, record: data.record as McpTokenRecord };
+    },
+    async listMcpTokens(idToken) {
+      const data = await call('listMcpTokens', {}, idToken);
+      return Array.isArray(data.tokens) ? (data.tokens as McpTokenRecord[]) : [];
+    },
+    async revokeMcpToken(tokenId, idToken) {
+      await call('revokeMcpToken', { tokenId }, idToken);
     },
   };
 }
