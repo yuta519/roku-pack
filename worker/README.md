@@ -45,6 +45,15 @@ npm --prefix worker test
    npm --prefix worker run deploy
    ```
 
+## GitHub Actions Auto-Deploy
+
+Pushes to `main` touching `worker/**` (or `.github/workflows/deploy-worker.yml`), as well as manual `workflow_dispatch` runs, automatically run typecheck, tests, and `wrangler deploy` via [`.github/workflows/deploy-worker.yml`](../.github/workflows/deploy-worker.yml).
+
+Configure the following GitHub Repository Secrets (**Settings → Secrets and variables → Actions**):
+
+- `CLOUDFLARE_API_TOKEN` — Cloudflare API token created with the **Edit Cloudflare Workers** template.
+- `CLOUDFLARE_ACCOUNT_ID` — Your Cloudflare Account ID.
+
 ## Endpoints
 
 - `GET /health` — Returns `{ ok: true, service: "roku-pack-relay", configured: { gasUrl, relaySecret } }`.
