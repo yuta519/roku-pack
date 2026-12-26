@@ -278,7 +278,7 @@ export function CommunitiesModal(props: {
             )}
 
             <Text style={styles.notifMeta}>
-              Communities & events are separate from mutual-only Gym Groups (issue 102). Phase 1 stores data locally on this device.
+             Communities & events are separate from mutual-only Gym Groups (issue 102). Phase 2 syncs to Google Sheets when online with graceful offline fallback.
             </Text>
           </ScrollView>
         </View>

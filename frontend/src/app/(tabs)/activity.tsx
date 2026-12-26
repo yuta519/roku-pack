@@ -48,7 +48,7 @@ export default function ActivityScreen() {
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
   useEffect(() => { loadCommunityState().then(setCommunity);  services.loadCommunity().then((res) => { if (res.result === 'done') setCommunity(res.state); }).catch(() => {});}, []);
-  useEffect(() => { loadCommunitiesState().then(setCommunities); }, []);
+  useEffect(() => { loadCommunitiesState().then(setCommunities); services.loadCommunities().then((res) => { if (res.result === 'done') setCommunities(res.state); }).catch(() => {}); }, []);
 
   const updateCommunity = useCallback((next: CommunityState) => {
     setCommunity(next);

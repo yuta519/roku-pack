@@ -27,6 +27,8 @@ import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/ed
 import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
 import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
+import { sanitizeCommunitiesState, type CommunitiesState, type CommunityEventRsvp } from '@/domain/communities';
+import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
@@ -709,6 +711,27 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
 
     async setGroupSessionRsvp(sessionId: string, status: RsvpStatus): Promise<{ result: SyncResult }> {
       const res = await runOnlineMutation((ctx) => api.setSessionRsvp(sessionId, status, ctx.token));
+      return { result: res.result };
+    },
+
+    async loadCommunities(): Promise<{ result: SyncResult; state: CommunitiesState }> {
+      const cached = await loadCommunitiesState();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', state: cached };
+      if (!isOnline()) return { result: 'offline', state: cached };
+      try {
+        const remote = await api.getCommunitiesState(ctx.token);
+        ctx.check();
+        const clean = await saveCommunitiesState(sanitizeCommunitiesState(remote as unknown as Record<string, unknown>));
+        return { result: 'done', state: clean };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, state: cached };
+      }
+    },
+
+    async rsvpOpenCommunityEvent(eventId: string, status: CommunityEventRsvp): Promise<{ result: SyncResult }> {
+      const res = await runOnlineMutation((ctx) => api.rsvpCommunityEvent(eventId, status, ctx.token));
       return { result: res.result };
     },
   };

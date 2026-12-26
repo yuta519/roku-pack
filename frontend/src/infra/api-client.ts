@@ -4,6 +4,7 @@ import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tok
 import type { PetProfile } from '@/domain/pet/pet';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
+import type { CommunitiesState, Community, CommunityEvent, CommunityEventRsvp, CommunityVisibility } from '@/domain/communities';
 import type {
   AuthorPet,
   CardSet,
@@ -108,6 +109,13 @@ addGroupMember(groupId: string, memberId: string, idToken?: string): Promise<Gym
 removeGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
 scheduleGroupSession(input: { groupId: string; title: string; date: string; time: string; location?: string }, idToken?: string): Promise<GroupSession>;
 setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
+getCommunitiesState(idToken?: string): Promise<CommunitiesState>;
+createCommunity(input: { name: string; description?: string; visibility?: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<Community>;
+joinCommunity(communityId: string, idToken?: string): Promise<Community>;
+leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
+inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
+createCommunityEvent(input: { communityId: string; title: string; description?: string; date: string; time: string; location?: string; visibility: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<CommunityEvent>;
+rsvpCommunityEvent(eventId: string, status: CommunityEventRsvp, idToken?: string): Promise<CommunityEvent>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -314,6 +322,41 @@ export function createApiClient(options: {
       const data = await call('setSessionRsvp', { sessionId, status }, idToken);
       if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
       return data.session as GroupSession;
+    },
+    async getCommunitiesState(idToken) {
+      const data = await call('getCommunitiesState', {}, idToken);
+      if (!data.state || typeof data.state !== 'object') throw new ApiError('bad_response');
+      return data.state as CommunitiesState;
+    },
+    async createCommunity(input, idToken) {
+      const data = await call('createCommunity', input, idToken);
+      if (!data.community || typeof data.community !== 'object') throw new ApiError('bad_response');
+      return data.community as Community;
+    },
+    async joinCommunity(communityId, idToken) {
+      const data = await call('joinCommunity', { communityId }, idToken);
+      if (!data.community || typeof data.community !== 'object') throw new ApiError('bad_response');
+      return data.community as Community;
+    },
+    async leaveCommunity(communityId, idToken) {
+      const data = await call('leaveCommunity', { communityId }, idToken);
+      if (!data.community || typeof data.community !== 'object') throw new ApiError('bad_response');
+      return data.community as Community;
+    },
+    async inviteToCommunityEvent(eventId, inviteeId, idToken) {
+      const data = await call('inviteToCommunityEvent', { eventId, inviteeId }, idToken);
+      if (!data.event || typeof data.event !== 'object') throw new ApiError('bad_response');
+      return data.event as CommunityEvent;
+    },
+    async createCommunityEvent(input, idToken) {
+      const data = await call('createCommunityEvent', input, idToken);
+      if (!data.event || typeof data.event !== 'object') throw new ApiError('bad_response');
+      return data.event as CommunityEvent;
+    },
+    async rsvpCommunityEvent(eventId, status, idToken) {
+      const data = await call('rsvpCommunityEvent', { eventId, status }, idToken);
+      if (!data.event || typeof data.event !== 'object') throw new ApiError('bad_response');
+      return data.event as CommunityEvent;
     },
   };
 }
