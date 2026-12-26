@@ -62,7 +62,27 @@ export const resolveTheme = (preference: ThemePreference, systemScheme: string |
   preference === 'system' ? themeFor(systemScheme) : themeFor(preference);
 
 let cachedThemePref: ThemePreference = DEFAULT_THEME_PREFERENCE;
-let themePrefHydrated = false;
+let hydrationPromise: Promise<ThemePreference> | null = null;
+
+function ensureHydrated(): Promise<ThemePreference> {
+  if (!hydrationPromise) {
+    const pending = loadUserPreferences()
+      .then((prefs) => {
+        if (hydrationPromise === pending) {
+          cachedThemePref = prefs.theme;
+        }
+        return cachedThemePref;
+      })
+      .catch(() => {
+        if (hydrationPromise === pending) {
+          hydrationPromise = null;
+        }
+        return cachedThemePref;
+      });
+    hydrationPromise = pending;
+  }
+  return hydrationPromise;
+}
 
 // Follows the user's theme override (or the phone's light/dark setting when 'system'), live.
 export const useTheme = (): Theme => {
@@ -71,19 +91,12 @@ export const useTheme = (): Theme => {
 
   useEffect(() => {
     let active = true;
-    if (!themePrefHydrated) {
-      themePrefHydrated = true;
-      loadUserPreferences()
-        .then((prefs) => {
-          cachedThemePref = prefs.theme;
-          if (active) setPreference(prefs.theme);
-        })
-        .catch(() => {
-          themePrefHydrated = false;
-        });
-    }
+    ensureHydrated().then((p) => {
+      if (active) setPreference(p);
+    });
     const unsubscribe = subscribeThemePreference((next) => {
       cachedThemePref = next;
+      hydrationPromise = Promise.resolve(next);
       setPreference(next);
     });
     return () => {

@@ -34,7 +34,11 @@ export function AccountMenu() {
         if (active) setThemePref(prefs.theme);
       })
       .catch(() => {});
-    return subscribeThemePreference(setThemePref);
+    const unsubscribe = subscribeThemePreference(setThemePref);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
   useSessionChange(() => {
     setUser(getSignedInUser());
