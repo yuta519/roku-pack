@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollVi
 
 import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
+import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
 import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import { detectWeightPrs } from '@/domain/progress';
 import type { WeightUnit } from '@/domain/weight-unit';
@@ -15,6 +16,7 @@ import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { useSessionChange } from '@/ui/use-session';
+import { AnalyticsView } from '@/features/history/AnalyticsView';
 import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
 import { ProgressView } from '@/features/history/ProgressView';
@@ -41,7 +43,9 @@ export default function HistoryScreen() {
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
   const loadingRef = useRef(false);
-  const [tab, setTab] = useState<'workouts' | 'progress'>('workouts');
+  const [tab, setTab] = useState<'workouts' | 'progress' | 'analytics'>('workouts');
+  const [selectedProgressExerciseId, setSelectedProgressExerciseId] = useState<string | null>(null);
+  const [bodyWeightKg, setBodyWeightKg] = useState<number | null>(null);
   // The calendar is the default view; tapping a day filters the list below to that day.
   const now = new Date();
   const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
@@ -52,6 +56,7 @@ export default function HistoryScreen() {
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
+  useEffect(() => subscribeEditableProfile((p) => setBodyWeightKg(p.weightKg)), []);
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
@@ -73,6 +78,16 @@ export default function HistoryScreen() {
     setRefreshing(true);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
+    loadEditableProfile().then((p) => {
+      if (getSession()?.generation === generation) setBodyWeightKg(p.weightKg);
+    });
+    services
+      .loadMyProfile()
+      .then((res) => {
+        if (getSession()?.generation !== generation) return;
+        if (res.result === 'done') setBodyWeightKg(res.profile.weightKg);
+      })
+      .catch(() => {});
     try {
       const [loaded, exLoaded] = await Promise.all([services.loadHistory(), services.loadExercises()]);
       if (getSession()?.generation !== generation) return;
@@ -97,6 +112,8 @@ export default function HistoryScreen() {
     setRows([]);
     setAliases({});
     setResult('done');
+    setBodyWeightKg(null);
+    setSelectedProgressExerciseId(null);
     setConvertingIds({});
     setEditingCard(null);
     setDeletingCard(null);
@@ -298,6 +315,14 @@ export default function HistoryScreen() {
           >
             <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>{t('segmentProgress')}</Text>
           </Pressable>
+          <Pressable
+            style={[styles.segment, tab === 'analytics' && styles.segmentSelected]}
+            onPress={() => setTab('analytics')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'analytics' }}
+          >
+            <Text style={[styles.segmentText, tab === 'analytics' && styles.segmentTextSelected]}>{t('segmentAnalytics')}</Text>
+          </Pressable>
         </View>
       )}
     </>
@@ -326,7 +351,7 @@ export default function HistoryScreen() {
           </Pressable>
         }
       />
-      {tab === 'progress' && result !== 'notMember' ? (
+      {tab === 'analytics' && result !== 'notMember' ? (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
@@ -340,7 +365,39 @@ export default function HistoryScreen() {
           }
         >
           {headerControls}
-          <ProgressView cards={cards} aliases={aliases} language={language} weightUnit={weightUnit} />
+          <AnalyticsView
+            cards={cards}
+            aliases={aliases}
+            language={language}
+            weightUnit={weightUnit}
+            bodyWeightKg={bodyWeightKg}
+            onSelectExercise={(exerciseId) => {
+              setSelectedProgressExerciseId(exerciseId);
+              setTab('progress');
+            }}
+          />
+        </ScrollView>
+      ) : tab === 'progress' && result !== 'notMember' ? (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={theme.accent}
+              colors={[theme.accent]}
+            />
+          }
+        >
+          {headerControls}
+          <ProgressView
+            cards={cards}
+            aliases={aliases}
+            language={language}
+            weightUnit={weightUnit}
+            initialExerciseId={selectedProgressExerciseId}
+          />
         </ScrollView>
       ) : (
         <FlatList

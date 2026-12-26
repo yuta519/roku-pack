@@ -275,6 +275,33 @@ export const EN = {
   petMoodHappy: 'Feeling strong and ready to lift!',
   petMoodReady: 'Ready when you are — let’s train!',
   petMoodSleepy: 'A quick workout will wake me right up!',
+
+  // Strength & Analytics
+  segmentAnalytics: 'Analytics',
+  analyticsMaxWeight: 'Max Weight',
+  analyticsEst1rm: 'Est. 1RM',
+  big3Total: 'BIG3 TOTAL',
+  strengthScore: 'Strength Score',
+  setBwInProfile: 'Set body weight in Profile',
+  analyticsInfoLabel: 'About Strength Score & 1RM',
+  analyticsInfoBody:
+    'DOTS normalizes your BIG3 Estimated 1RM total by body weight. Estimated 1RM uses the Epley formula: weight × (1 + reps / 30). Tiers: Beginner (<200), Novice (<275), Intermediate (<350), Advanced (<425), Elite (425+).',
+  tierBeginner: 'Beginner',
+  tierNovice: 'Novice',
+  tierIntermediate: 'Intermediate',
+  tierAdvanced: 'Advanced',
+  tierElite: 'Elite',
+  bwRatioLabel: '{ratio}× BW',
+  shareSummary: 'Share Summary',
+  copiedExclaim: 'Copied!',
+  big3Growth: 'BIG3 Growth',
+  trainingOverview: 'Training Overview',
+  range30d: '30 days',
+  rangeAll: 'All time',
+  workoutsCountLabel: 'Workouts',
+  totalSetsLabel: 'Total Sets',
+  totalVolumeLabel: 'Total Volume',
+  muscleGroupsLabel: 'Muscle Groups',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -544,6 +571,33 @@ export const JA: Record<I18nKey, string> = {
   petMoodHappy: 'いい調子！しっかり持ち上げよう！',
   petMoodReady: '準備万端！トレーニングを始めよう！',
   petMoodSleepy: '軽く体を動かして目を覚まそう！',
+
+  // Strength & Analytics
+  segmentAnalytics: '分析',
+  analyticsMaxWeight: '最大挙上重量',
+  analyticsEst1rm: '推定1RM',
+  big3Total: 'BIG3 合計',
+  strengthScore: '筋力スコア',
+  setBwInProfile: 'プロフィールで体重を設定',
+  analyticsInfoLabel: '筋力スコアと推定1RMについて',
+  analyticsInfoBody:
+    'DOTSはBIG3推定1RM合計を体重で標準化した指標です。推定1RMはEpley式（重量 × (1 + 回数 / 30)）で算出します。ランク目安: ビギナー(<200), ノービス(<275), 中級(<350), 上級(<425), エリート(425+)。',
+  tierBeginner: 'ビギナー',
+  tierNovice: 'ノービス',
+  tierIntermediate: '中級',
+  tierAdvanced: '上級',
+  tierElite: 'エリート',
+  bwRatioLabel: '体重比 {ratio}×',
+  shareSummary: 'サマリーを共有',
+  copiedExclaim: 'コピー済み！',
+  big3Growth: 'BIG3 推移',
+  trainingOverview: 'トレーニング概要',
+  range30d: '過去30日',
+  rangeAll: '全期間',
+  workoutsCountLabel: 'ワークアウト',
+  totalSetsLabel: '総セット数',
+  totalVolumeLabel: '総ボリューム',
+  muscleGroupsLabel: '部位別内訳',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {

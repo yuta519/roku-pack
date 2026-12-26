@@ -16,13 +16,20 @@ export function ProgressView(props: {
   aliases: Record<string, string>;
   language: SpeechLanguage;
   weightUnit: WeightUnit;
+  initialExerciseId?: string | null;
 }) {
-  const { cards, aliases, language, weightUnit } = props;
+  const { cards, aliases, language, weightUnit, initialExerciseId } = props;
   const styles = useStyles();
   const { t } = useI18n();
 
   const exercises = useMemo(() => listHistoryExercises(cards, language, aliases), [cards, language, aliases]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialExerciseId ?? null);
+
+  useEffect(() => {
+    if (initialExerciseId && exercises.some((e) => e.exerciseId === initialExerciseId)) {
+      setSelectedId(initialExerciseId);
+    }
+  }, [initialExerciseId, exercises]);
 
   useEffect(() => {
     if (exercises.length === 0) {
