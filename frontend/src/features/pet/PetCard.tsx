@@ -24,8 +24,10 @@ export function PetCard(props: {
   state: PetState;
   loading?: boolean;
   onPressPick: () => void;
+  badgeCount?: number;
+  onPressBadges?: () => void;
 }) {
-  const { pet, state, loading, onPressPick } = props;
+  const { pet, state, loading, onPressPick, badgeCount, onPressBadges } = props;
   const styles = useStyles();
   const { t } = useI18n();
 
@@ -86,6 +88,13 @@ export function PetCard(props: {
       </View>
       <View style={styles.petFooterRow}>
         <Text style={styles.petMessage}>{t(MOOD_KEYS[state.mood])}</Text>
+        {onPressBadges && (
+          <Pressable accessibilityRole="button" style={styles.softButton} onPress={onPressBadges}>
+            <Text style={styles.softButtonText}>
+              {badgeCount !== undefined && badgeCount > 0 ? `Badges (${badgeCount})` : 'Badges'}
+            </Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
