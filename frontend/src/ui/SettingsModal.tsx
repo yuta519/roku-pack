@@ -7,6 +7,7 @@ import type { NotificationPrefs } from '@/infra/api-client';
 import { loadLogPreferences, saveSpeechLanguage, saveUserPreferences } from '@/infra/log-preferences';
 import { services } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { EditableProfileSection } from '@/ui/EditableProfileSection';;
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
@@ -198,6 +199,7 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                   />
                 </View>
               </View>
+              <EditableProfileSection visible={visible} weightUnit={weightUnit} />
             </ScrollView>
           )}
         </View>
