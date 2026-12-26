@@ -31,6 +31,8 @@ import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { RestTimer } from '@/features/log/RestTimer';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
+import { suggestWorkouts, toNewSets, type WorkoutSuggestion } from '@/domain/workout-suggestions';
+import { WorkoutSuggestionsCard } from '@/features/log/WorkoutSuggestionsCard';;
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
@@ -186,6 +188,11 @@ export default function LogScreen() {
     [history],
   );
 
+  const suggestions = useMemo(
+    () => suggestWorkouts([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
+    [history, catalog.exercises, catalog.aliases],
+  );
+
   const refreshPet = useCallback(async () => {
     const generation = getSession()?.generation;
     setPetLoading(true);
@@ -304,7 +311,14 @@ export default function LogScreen() {
     const started = await services.startWorkout();
     return started && { ok: true, workout: started };
   });
-  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
+    const startSuggestion = (suggestion: WorkoutSuggestion) => change(async () => {
+    const started = await services.startWorkout();
+    if (!started) return null;
+    const sets = toNewSets(suggestion);
+    if (sets.length === 0) return { ok: true, workout: started };
+    return services.addSets(sets);
+  }, t('addedToWorkout'));
+const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
   const remove = (itemId: string) => change(async () => {
     const left = await services.removeWorkoutItem(itemId);
@@ -478,7 +492,8 @@ export default function LogScreen() {
                 setPetPickerOpen(true);
               }}
             />
-          </>
+              <WorkoutSuggestionsCard suggestions={suggestions} busy={busyShown} onSelect={startSuggestion} />
+        </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
           <View style={styles.card}>
