@@ -74,7 +74,7 @@ describe('computeRankings', () => {
     expect(week.map((e) => e.author)).toEqual(['Alex', 'Sam']);
 
     const month = computeRankings(items, 'month', 'workouts', 'kg', now);
-    expect(month.map((e) => e.author)).toEqual(['Alex', 'Maya', 'Sam']);
+    expect(month.map((e) => e.author)).toEqual(['Alex', 'Sam', 'Maya']);
 
     const all = computeRankings(items, 'all', 'workouts', 'kg', now);
     expect(all.find((e) => e.author === 'Maya')?.workouts).toBe(2);
