@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { summarizeMemberProfile } from '@/domain/member-profile';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { FeedItem } from '@/domain/workout/types';
-import { PET_STARTERS } from '@/domain/pet/pet';
+import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
 import { Avatar } from '@/ui/Avatar';
 import { formatCardTime, workoutDuration } from '@/ui/cards';
 import { useStyles } from '@/ui/styles';
@@ -23,6 +23,10 @@ export function UserProfileModal(props: {
   const { visible, author, displayName, isYou, picture, items, weightUnit, isFollowing, onToggleFollow, onClose } = props;
   const styles = useStyles();
   const profile = summarizeMemberProfile(items, author, isYou, weightUnit);
+  const petStarter =
+    profile.authorPet && isPetSpecies(profile.authorPet.species)
+      ? PET_STARTERS[profile.authorPet.species]
+      : undefined;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -55,7 +59,7 @@ export function UserProfileModal(props: {
                 {profile.authorPet && (
                   <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
                     <Text style={styles.petMiniBadgeText}>
-                      {PET_STARTERS[profile.authorPet.species].emoji} {profile.authorPet.name} · Lv.{profile.authorPet.level}
+                      {petStarter ? `${petStarter.emoji} ` : ''}{profile.authorPet.name} · Lv.{profile.authorPet.level}
                     </Text>
                   </View>
                 )}
