@@ -23,12 +23,15 @@ var TABS = {
   notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
   notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
   pets: ['user_id', 'species', 'name', 'updated_at'],
+  badge_unlocks: ['user_id', 'kind', 'item_id', 'unlocked_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
 var PET_SPECIES = ['shiba', 'bear', 'cat'];
+var BADGE_IDS = ['first_workout', 'workouts_5', 'workouts_25', 'sets_50', 'sets_250', 'streak_3w', 'variety_4', 'volume_5000'];
+var COMPANION_IDS = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl'];
 var MAX_NOTIFICATIONS_RETURN = 50;
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
@@ -867,9 +870,11 @@ var ACTIONS = new Map([
       });
     },
   ],
+  ['getBadgeUnlocks', function (_body, caller, deps) { return ok({ unlocks: readUserBadgeUnlocks(deps.db, caller.me.userId) }); }],
+  ['syncBadgeUnlocks', function (body, caller, deps) { var rawBadges = body.badges === undefined ? [] : body.badges; var rawCompanions = body.companions === undefined ? [] : body.companions; if (!Array.isArray(rawBadges) || !Array.isArray(rawCompanions)) return fail('bad_request'); var validBadges = []; for (var i = 0; i < rawBadges.length; i++) { if (typeof rawBadges[i] !== 'string' || BADGE_IDS.indexOf(rawBadges[i]) === -1) return fail('bad_request'); if (validBadges.indexOf(rawBadges[i]) === -1) validBadges.push(rawBadges[i]); } var validCompanions = []; for (var j = 0; j < rawCompanions.length; j++) { if (typeof rawCompanions[j] !== 'string' || COMPANION_IDS.indexOf(rawCompanions[j]) === -1) return fail('bad_request'); if (validCompanions.indexOf(rawCompanions[j]) === -1) validCompanions.push(rawCompanions[j]); } return deps.lock.withLock(function () { var current = readUserBadgeUnlocks(deps.db, caller.me.userId); var nowIso = new Date(deps.nowMs()).toISOString(); var toAppend = []; for (var b = 0; b < validBadges.length; b++) { var bId = validBadges[b]; if (!current.badges[bId]) { current.badges[bId] = nowIso; toAppend.push([asText(caller.me.userId), asText('badge'), asText(bId), asText(nowIso)]); } } for (var c = 0; c < validCompanions.length; c++) { var cId = validCompanions[c]; if (!current.companions[cId]) { current.companions[cId] = nowIso; toAppend.push([asText(caller.me.userId), asText('companion'), asText(cId), asText(nowIso)]); } } if (toAppend.length > 0) { appendWithRoom(deps.db, 'badge_unlocks', toAppend); deps.flush(); } return ok({ unlocks: current }); }); }],
   
 ]);
-
+function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
 function petWorkoutXp(setCount) {
   return setCount > 0 ? 50 + Math.min(150, setCount * 5) : 15;
 }

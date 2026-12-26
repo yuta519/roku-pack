@@ -29,10 +29,16 @@ export type BadgeDefinition = {
   target: number;
 };
 
+export type PersistedBadgeUnlocks = {
+  badges: Record<string, string>;
+  companions: Record<string, string>;
+};
+
 export type BadgeStatus = BadgeDefinition & {
   unlocked: boolean;
   progress: number;
   progressPct: number;
+  unlockedAt?: string;
 };
 
 export type EvolutionStageInfo = {
@@ -58,6 +64,7 @@ export type CollectionEntry = {
   isStarter: boolean;
   unlocked: boolean;
   unlockHint: string;
+  unlockedAt?: string;
 };
 
 export type BadgesAndCollectionSummary = {
@@ -96,7 +103,7 @@ export const BADGE_DEFINITIONS: readonly BadgeDefinition[] = [
   {
     id: 'workouts_25',
     title: 'Gym Regular',
-    emoji: '🏟️',
+    emoji: '🏟',
     description: 'Complete 25 workouts',
     category: 'milestone',
     target: 25,
@@ -112,7 +119,7 @@ export const BADGE_DEFINITIONS: readonly BadgeDefinition[] = [
   {
     id: 'sets_250',
     title: 'Iron Habit',
-    emoji: '⚙️',
+    emoji: '⚙',
     description: 'Log 250 total sets',
     category: 'milestone',
     target: 250,
@@ -136,7 +143,7 @@ export const BADGE_DEFINITIONS: readonly BadgeDefinition[] = [
   {
     id: 'volume_5000',
     title: '5 Ton Club',
-    emoji: '🏋️',
+    emoji: '🏋',
     description: 'Lift 5,000 kg cumulative volume',
     category: 'volume',
     target: 5000,
@@ -211,11 +218,45 @@ export function computeEvolutionProgress(petState: PetState): EvolutionStageInfo
   };
 }
 
+export function mergeBadgeUnlocks(
+  summary: BadgesAndCollectionSummary,
+  persisted?: PersistedBadgeUnlocks | null,
+): BadgesAndCollectionSummary {
+  if (!persisted) return summary;
+  const badges: BadgeStatus[] = summary.badges.map((badge) => {
+    const persistedAt = persisted.badges[badge.id];
+    const unlocked = badge.unlocked || Boolean(persistedAt);
+    return {
+      ...badge,
+      unlocked,
+      progressPct: unlocked ? 100 : badge.progressPct,
+      ...(persistedAt ? { unlockedAt: persistedAt } : {}),
+    };
+  });
+  const collection: CollectionEntry[] = summary.collection.map((entry) => {
+    const persistedAt = persisted.companions[entry.id];
+    const unlocked = entry.unlocked || Boolean(persistedAt);
+    return {
+      ...entry,
+      unlocked,
+      ...(persistedAt ? { unlockedAt: persistedAt } : {}),
+    };
+  });
+  return {
+    ...summary,
+    badges,
+    unlockedBadgeCount: badges.filter((b) => b.unlocked).length,
+    collection,
+    unlockedCompanionCount: collection.filter((c) => c.unlocked).length,
+  };
+}
+
 // Pure deterministic unlock engine extending the existing pets system (Phase 1, zero backend changes).
 // All companions are 100% original designs with no copyrighted character names or sprites.
 export function computeBadgesAndCollection(
   workouts: Pick<WorkoutCard, 'date' | 'started_at' | 'sets'>[],
   now: Date = new Date(),
+  persisted?: PersistedBadgeUnlocks | null,
 ): BadgesAndCollectionSummary {
   const petState = computePetState(workouts, now);
   const evolution = computeEvolutionProgress(petState);
@@ -325,7 +366,7 @@ export function computeBadgesAndCollection(
     },
   ];
 
-  return {
+  const summary: BadgesAndCollectionSummary = {
     petState,
     evolution,
     badges,
@@ -340,4 +381,6 @@ export function computeBadgesAndCollection(
       weeklyStreak,
     },
   };
+
+  return persisted ? mergeBadgeUnlocks(summary, persisted) : summary;
 }

@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -772,6 +772,7 @@ describe('the Apps Script entry points', () => {
       notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
       notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
       pets: ['user_id', 'species', 'name', 'updated_at'],
+      badge_unlocks: ['user_id', 'kind', 'item_id', 'unlocked_at'],
     });
   });
 
@@ -1469,6 +1470,7 @@ describe('pets', () => {
   });
 });
 
+describe('badge_unlocks', () => { test('getBadgeUnlocks auto-creates badge_unlocks tab and returns empty maps when none saved', () => { const t = setup(); expect(t.db.tabs.badge_unlocks).toBeUndefined(); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.a })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); expect(t.db.tabs.badge_unlocks).toHaveLength(1); }); test('syncBadgeUnlocks validates IDs, merges idempotently, preserves earliest timestamp, and isolates users', () => { const t = setup(); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['nope'], companions: [] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: [], companions: ['dragon'] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: 'first_workout' })).toEqual({ ok: false, error: 'bad_request' }); const first = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout'], companions: ['fox'] }); expect(first.ok).toBe(true); const firstBadgeTs = first.unlocks.badges.first_workout; const firstFoxTs = first.unlocks.companions.fox; expect(typeof firstBadgeTs).toBe('string'); expect(typeof firstFoxTs).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(3); const second = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout', 'workouts_5'], companions: ['fox'] }); expect(second.ok).toBe(true); expect(second.unlocks.badges.first_workout).toBe(firstBadgeTs); expect(second.unlocks.companions.fox).toBe(firstFoxTs); expect(typeof second.unlocks.badges.workouts_5).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(4); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.b })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); }); });
 describe('exercises catalog cache', () => {
   test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {
     const t = setup();

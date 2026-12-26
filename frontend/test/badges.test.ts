@@ -103,4 +103,23 @@ describe('badges and companion evolution', () => {
     expect(summary.badges.find((b) => b.id === 'sets_50')?.unlocked).toBe(true);
     expect(summary.badges.find((b) => b.id === 'sets_250')?.unlocked).toBe(false);
   });
+
+  test('preserves persisted unlocks even with empty workout history', () => {
+    const summary = computeBadgesAndCollection([], now, {
+      badges: { first_workout: '2026-12-20T10:00:00.000Z' },
+      companions: { fox: '2026-12-21T10:00:00.000Z' },
+    });
+
+    const firstWorkout = summary.badges.find((b) => b.id === 'first_workout');
+    const fox = summary.collection.find((c) => c.id === 'fox');
+
+    expect(summary.unlockedBadgeCount).toBe(1);
+    expect(firstWorkout?.unlocked).toBe(true);
+    expect(firstWorkout?.progressPct).toBe(100);
+    expect(firstWorkout?.unlockedAt).toBe('2026-12-20T10:00:00.000Z');
+
+    expect(summary.unlockedCompanionCount).toBe(4); // 3 starters + fox
+    expect(fox?.unlocked).toBe(true);
+    expect(fox?.unlockedAt).toBe('2026-12-21T10:00:00.000Z');
+  });
 });

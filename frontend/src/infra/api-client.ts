@@ -1,4 +1,5 @@
 import type { Category } from '@/domain/categories';
+import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { PetProfile } from '@/domain/pet/pet';
 import type {
   AuthorPet,
@@ -90,6 +91,8 @@ export type ApiClient = {
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
+  getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
+  syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -213,6 +216,24 @@ export function createApiClient(options: {
       const data = await call('savePet', pet, idToken);
       if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
       return data.pet as PetProfile;
+    },
+    async getBadgeUnlocks(idToken) {
+      const data = await call('getBadgeUnlocks', {}, idToken);
+      if (!data.unlocks || typeof data.unlocks !== 'object') throw new ApiError('bad_response');
+      const u = data.unlocks as Partial<PersistedBadgeUnlocks>;
+      return {
+        badges: u.badges && typeof u.badges === 'object' ? u.badges : {},
+        companions: u.companions && typeof u.companions === 'object' ? u.companions : {},
+      };
+    },
+    async syncBadgeUnlocks(input, idToken) {
+      const data = await call('syncBadgeUnlocks', input, idToken);
+      if (!data.unlocks || typeof data.unlocks !== 'object') throw new ApiError('bad_response');
+      const u = data.unlocks as Partial<PersistedBadgeUnlocks>;
+      return {
+        badges: u.badges && typeof u.badges === 'object' ? u.badges : {},
+        companions: u.companions && typeof u.companions === 'object' ? u.companions : {},
+      };
     },
   };
 }

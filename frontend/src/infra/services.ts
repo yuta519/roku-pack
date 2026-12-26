@@ -20,6 +20,7 @@ import {
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
+import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { PetProfile } from '@/domain/pet/pet';
 import { isOnline } from '@/infra/connectivity';
 import {
@@ -591,6 +592,44 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(res.value));
       }
       return { result: res.result, pet: res.value ?? (res.result === 'offline' ? pet : undefined) };
+    },
+
+    async getCachedBadgeUnlocks(): Promise<PersistedBadgeUnlocks> {
+      const sub = getSession()?.sub;
+      if (!sub) return { badges: {}, companions: {} };
+      return readJson<PersistedBadgeUnlocks>(`roku-pack.badgeUnlocks.${sub}`, { badges: {}, companions: {} });
+    },
+
+    async loadBadgeUnlocks(): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
+      const cached = await this.getCachedBadgeUnlocks();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', unlocks: cached };
+      if (!isOnline()) return { result: 'offline', unlocks: cached };
+      try {
+        const unlocks = await api.getBadgeUnlocks(ctx.token);
+        ctx.check();
+        await storage.setItem(`roku-pack.badgeUnlocks.${ctx.sub}`, JSON.stringify(unlocks));
+        return { result: 'done', unlocks };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, unlocks: cached };
+      }
+    },
+
+    async syncBadgeUnlocks(input: { badges: string[]; companions: string[] }): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
+      const cached = await this.getCachedBadgeUnlocks();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', unlocks: cached };
+      if (!isOnline()) return { result: 'offline', unlocks: cached };
+      try {
+        const unlocks = await api.syncBadgeUnlocks(input, ctx.token);
+        ctx.check();
+        await storage.setItem(`roku-pack.badgeUnlocks.${ctx.sub}`, JSON.stringify(unlocks));
+        return { result: 'done', unlocks };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, unlocks: cached };
+      }
     },
   };
 }
