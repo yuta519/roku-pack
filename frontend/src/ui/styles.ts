@@ -281,6 +281,28 @@ function makeStyles(t: Theme) {
     restPresetChipSelected: { backgroundColor: t.accent },
     restPresetText: { fontSize: 13, fontWeight: '700', color: t.text },
     restPresetTextSelected: { color: t.onAccent },
+
+    analyticsHeroCard: { backgroundColor: t.text, borderRadius: 16, padding: 14, gap: 10 },
+    analyticsHeroRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+    analyticsHeroLeft: { flex: 1, gap: 2 },
+    analyticsHeroRight: { alignItems: 'flex-end', gap: 4 },
+    analyticsHeroLabel: { fontSize: 12, fontWeight: '700', color: t.surface, opacity: 0.75, letterSpacing: 0.5 },
+    analyticsHeroTotal: { fontSize: 28, fontWeight: '800', color: t.surface, fontVariant: ['tabular-nums'] },
+    analyticsHeroScore: { fontSize: 22, fontWeight: '800', color: t.accent, fontVariant: ['tabular-nums'] },
+    analyticsHeroHint: { fontSize: 12, color: t.surface, opacity: 0.75, textAlign: 'right' },
+    analyticsInfoButton: { minWidth: 28, minHeight: 28, borderRadius: 14, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center' },
+    analyticsInfoButtonText: { fontSize: 13, fontWeight: '800', color: t.text },
+    analyticsInfoBox: { backgroundColor: t.surface, borderRadius: 10, padding: 10 },
+    analyticsInfoText: { fontSize: 12, color: t.text, lineHeight: 17 },
+    analyticsLiftRow: { flexDirection: 'row', gap: 8 },
+    analyticsLiftCard: { flex: 1, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 14, padding: 10, gap: 6 },
+    analyticsLiftName: { fontSize: 13, fontWeight: '700', color: t.text },
+    analyticsLiftPrimary: { fontSize: 16, fontWeight: '800', color: t.text, fontVariant: ['tabular-nums'] },
+    analyticsLiftSub: { fontSize: 11, color: t.muted, fontVariant: ['tabular-nums'] },
+    analyticsSparklineRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 64, paddingTop: 8 },
+    analyticsSparkBarWrap: { flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center' },
+    analyticsSparkBar: { width: '100%', borderRadius: 3, backgroundColor: t.accent },
+    analyticsSparkFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   });
 }
 
