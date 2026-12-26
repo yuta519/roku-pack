@@ -1,7 +1,8 @@
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { BadgesAndCollectionSummary } from '@/domain/badges';
 import { PET_STARTERS, type PetProfile } from '@/domain/pet/pet';
+import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -23,6 +24,7 @@ export function BadgesModal(props: {
   const theme = useTheme();
   const { evolution, badges, unlockedBadgeCount, collection, unlockedCompanionCount } = summary;
   const starter = pet ? PET_STARTERS[pet.species] : PET_STARTERS.shiba;
+  const activeAvatar = partnerAvatar(pet?.species ?? 'shiba');
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -40,7 +42,17 @@ export function BadgesModal(props: {
             <View style={{ gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={styles.petAvatarBadge}>
-                  <Text style={styles.petEmoji}>{starter.emoji}</Text>
+                  {activeAvatar ? (
+                    <Image
+                      source={activeAvatar}
+                      style={styles.petAvatarImage}
+                      resizeMode="cover"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    />
+                  ) : (
+                    <Text style={styles.petEmoji}>{starter.emoji}</Text>
+                  )}
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.notifMessage}>
@@ -90,22 +102,35 @@ export function BadgesModal(props: {
               <Text style={styles.notifSectionTitle}>
                 Companions ({unlockedCompanionCount}/{collection.length})
               </Text>
-              {collection.map((entry) => (
-                <View key={entry.id} style={styles.notifRow}>
-                  <Text style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: entry.unlocked ? 1 : 0.5 }}>
-                    {entry.unlocked ? entry.emoji : '🔒'}
-                  </Text>
-                  <View style={styles.notifBody}>
-                    <Text style={[styles.notifMessage, !entry.unlocked && { color: theme.muted }]}>
-                      {entry.unlocked ? `${entry.name} (${entry.speciesLabel})` : entry.speciesLabel}
+              {collection.map((entry) => {
+                const avatar = entry.unlocked ? partnerAvatar(entry.id) : null;
+                return (
+                  <View key={entry.id} style={styles.notifRow}>
+                    {avatar ? (
+                      <Image
+                        source={avatar}
+                        style={styles.petCollectionImage}
+                        resizeMode="cover"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    ) : (
+                      <Text style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: entry.unlocked ? 1 : 0.5 }}>
+                        {entry.unlocked ? entry.emoji : '🔒'}
+                      </Text>
+                    )}
+                    <View style={styles.notifBody}>
+                      <Text style={[styles.notifMessage, !entry.unlocked && { color: theme.muted }]}>
+                        {entry.unlocked ? `${entry.name} (${entry.speciesLabel})` : entry.speciesLabel}
+                      </Text>
+                      <Text style={styles.notifMeta}>{entry.unlockHint}</Text>
+                    </View>
+                    <Text style={[styles.notifMeta, entry.unlocked && { color: theme.accent }]}>
+                      {entry.unlocked ? (entry.unlockedAt ? `Owned · ${formatUnlockDate(entry.unlockedAt)}` : 'Owned') : 'Locked'}
                     </Text>
-                    <Text style={styles.notifMeta}>{entry.unlockHint}</Text>
                   </View>
-                  <Text style={[styles.notifMeta, entry.unlocked && { color: theme.accent }]}>
-                    {entry.unlocked ? (entry.unlockedAt ? `Owned · ${formatUnlockDate(entry.unlockedAt)}` : 'Owned') : 'Locked'}
-                  </Text>
-                </View>
-              ))}
+                );
+              })}
             </View>
 
             <Text style={styles.notifMeta}>

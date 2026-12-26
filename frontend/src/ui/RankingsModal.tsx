@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import {
   AGE_BRACKETS,
@@ -13,6 +13,7 @@ import type { WeightUnit } from '@/domain/weight-unit';
 import type { FeedItem } from '@/domain/workout/types';
 import { Avatar } from '@/ui/Avatar';
 import { useI18n } from '@/ui/i18n';
+import { partnerAvatar } from '@/ui/partner-art';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -166,14 +167,26 @@ export function RankingsModal(props: {
                       />
                       <View style={styles.notifBody}>
                         <Text style={styles.notifMessage}>{displayName}</Text>
-                        {entry.authorPet && (
-                          <View style={[styles.petMiniBadge, { alignSelf: 'flex-start', marginTop: 2 }]}>
-                            <Text style={styles.petMiniBadgeText}>
-                              {petStarter ? `${petStarter.emoji} ` : ''}
-                              {entry.authorPet.name} · Lv.{entry.authorPet.level}
-                            </Text>
-                          </View>
-                        )}
+                        {entry.authorPet && (() => {
+                          const avatar = partnerAvatar(entry.authorPet.species);
+                          return (
+                            <View style={[styles.petMiniBadge, { alignSelf: 'flex-start', marginTop: 2 }]}>
+                              {avatar && (
+                                <Image
+                                  source={avatar}
+                                  style={styles.petMiniAvatar}
+                                  resizeMode="cover"
+                                  accessibilityElementsHidden
+                                  importantForAccessibility="no"
+                                />
+                              )}
+                              <Text style={styles.petMiniBadgeText}>
+                                {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
+                                {entry.authorPet.name} · Lv.{entry.authorPet.level}
+                              </Text>
+                            </View>
+                          );
+                        })()}
                       </View>
                       <Text style={styles.notifMeta}>{formatRankValue(entry, metric)}</Text>
                     </View>

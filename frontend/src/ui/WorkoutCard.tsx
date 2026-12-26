@@ -8,6 +8,7 @@ import { useI18n } from '@/ui/i18n';
 import { useStyles, type Styles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { exerciseIcon } from '@/ui/exercise-icons';
+import { partnerAvatar } from '@/ui/partner-art';
 import { WorkoutDetailModal, type WorkoutCardProps } from '@/ui/WorkoutDetailModal';
 
 const MAX_VISIBLE_SETS = 4;
@@ -94,13 +95,26 @@ export function WorkoutCard(props: WorkoutCardProps) {
       <View style={styles.feedHeaderMain}>
         <View style={styles.authorRow}>
           <Text style={styles.author}>{name}</Text>
-          {authorPet && (
-            <View style={styles.petMiniBadge}>
-              <Text style={styles.petMiniBadgeText}>
-                {PET_STARTERS[authorPet.species].emoji} {authorPet.name} · Lv.{authorPet.level}
-              </Text>
-            </View>
-          )}
+          {authorPet && (() => {
+            const avatar = partnerAvatar(authorPet.species);
+            return (
+              <View style={styles.petMiniBadge}>
+                {avatar && (
+                  <Image
+                    source={avatar}
+                    style={styles.petMiniAvatar}
+                    resizeMode="cover"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                )}
+                <Text style={styles.petMiniBadgeText}>
+                  {avatar ? '' : `${PET_STARTERS[authorPet.species].emoji} `}
+                  {authorPet.name} · Lv.{authorPet.level}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
         <Text style={styles.feedTime}>
           {formatCardTime(card.started_at, new Date())}

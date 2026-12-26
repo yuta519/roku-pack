@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Image, Modal, Pressable, Text, TextInput, View } from 'react-native';
 
 import {
   MAX_PET_NAME_CHARS,
@@ -10,6 +10,7 @@ import {
   type PetSpecies,
 } from '@/domain/pet/pet';
 import { useI18n, type I18nKey } from '@/ui/i18n';
+import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -90,7 +91,20 @@ export function PetPickerModal(props: {
                   style={[styles.petStarterOption, selected && styles.petStarterOptionSelected]}
                   onPress={() => selectSpecies(sp)}
                 >
-                  <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
+                  {(() => {
+                    const avatar = partnerAvatar(sp);
+                    return avatar ? (
+                      <Image
+                        source={avatar}
+                        style={styles.petStarterImage}
+                        resizeMode="cover"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    ) : (
+                      <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
+                    );
+                  })()}
                   <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
                     {t(SPECIES_KEYS[sp])}
                   </Text>
