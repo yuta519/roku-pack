@@ -30,6 +30,8 @@ var TABS = {
   groups: ['id', 'name', 'created_by', 'created_at'],
   group_members: ['group_id', 'user_id', 'joined_at'],
   group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
+  communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
+  community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
@@ -43,6 +45,8 @@ var PROFILE_AGE_BRACKETS = ['', 'under-20', '20-29', '30-39', '40-49', '50+'];
 var PROFILE_LIMITS = { weightKg: 500, heightCm: 300, regionChars: 48, bioChars: 240, hobbiesChars: 160 };
 var COMMUNITY_LIMITS = { groupNameChars: 48, sessionTitleChars: 64, sessionLocationChars: 64 };
 var RSVP_STATUSES = ['going', 'maybe', 'declined'];
+var COMMUNITY_VISIBILITIES = ['public', 'closed'];
+var OPEN_COMMUNITY_LIMITS = { nameChars: 48, descChars: 200, eventTitleChars: 64, eventLocationChars: 64 };
 var MAX_NOTIFICATIONS_RETURN = 50;
 var MCP_TOKEN_PREFIX = 'rpmcp_';
 var MCP_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -1050,12 +1054,259 @@ var ACTIONS = new Map([
   ['removeGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (group.createdBy !== caller.me.userId && memberId !== caller.me.userId) return fail('forbidden'); deps.db.deleteRows('group_members', function (row) { return cellText(row[0]) === groupId && cellText(row[1]) === memberId; }); deps.flush(); group.memberIds = group.memberIds.filter(function (id) { return id !== memberId; }); return ok({ group: group }); }); }],
   ['scheduleGroupSession', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var title = typeof body.title === 'string' ? body.title.trim().slice(0, COMMUNITY_LIMITS.sessionTitleChars) : ''; var date = typeof body.date === 'string' ? body.date.trim() : ''; var time = typeof body.time === 'string' ? body.time.trim() : ''; var location = typeof body.location === 'string' ? body.location.trim().slice(0, COMMUNITY_LIMITS.sessionLocationChars) : ''; if (!groupId || !title || !date || !time) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var found = false; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { found = true; break; } } if (!found) return fail('not_found'); deps.db.ensureTab('group_sessions', TABS.group_sessions); var nowIso = new Date(deps.nowMs()).toISOString(); var sessionId = 'ses-' + deps.nowMs() + '-' + (deps.db.readRows('group_sessions').length + 1); var rsvps = {}; rsvps[caller.me.userId] = 'going'; appendWithRoom(deps.db, 'group_sessions', [[ asText(sessionId), asText(groupId), asText(title), asText(date), asText(time), asText(location), asText(caller.me.userId), asText(JSON.stringify(rsvps)), asText(nowIso) ]]); deps.flush(); return ok({ session: { id: sessionId, groupId: groupId, title: title, date: date, time: time, location: location, createdBy: caller.me.userId, rsvps: rsvps, createdAt: nowIso } }); }); }],
   ['setSessionRsvp', function (body, caller, deps) { var sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''; var status = typeof body.status === 'string' ? body.status.trim() : ''; if (!sessionId || RSVP_STATUSES.indexOf(status) === -1) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var session = null; for (var i = 0; i < state.sessions.length; i++) { if (state.sessions[i].id === sessionId) { session = state.sessions[i]; break; } } if (!session) return fail('not_found'); session.rsvps[caller.me.userId] = status; deps.db.deleteRows('group_sessions', function (row) { return cellText(row[0]) === sessionId; }); appendWithRoom(deps.db, 'group_sessions', [[ asText(session.id), asText(session.groupId), asText(session.title), asText(session.date), asText(session.time), asText(session.location), asText(session.createdBy), asText(JSON.stringify(session.rsvps)), asText(session.createdAt) ]]); deps.flush(); return ok({ session: session }); }); }],
+  [
+    'getCommunitiesState',
+    function (_body, caller, deps) {
+      var raw = readCommunitiesStateRaw(deps.db);
+      var communities = raw.communities.filter(function (c) { return canAccessClosedOrPublic(c, caller.me.userId); });
+      var events = raw.events.filter(function (e) { return canAccessClosedOrPublic(e, caller.me.userId); });
+      return ok({ state: { communities: communities, events: events } });
+    },
+  ],
+  [
+    'createCommunity',
+    function (body, caller, deps) {
+      var name = typeof body.name === 'string' ? body.name.trim().slice(0, OPEN_COMMUNITY_LIMITS.nameChars) : '';
+      var description = typeof body.description === 'string' ? body.description.trim().slice(0, OPEN_COMMUNITY_LIMITS.descChars) : '';
+      var visibility = body.visibility === 'closed' ? 'closed' : 'public';
+      var invitedIds = Array.isArray(body.invitedIds) ? parseStringListJson(JSON.stringify(body.invitedIds)) : [];
+      if (!name) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('communities', TABS.communities);
+        var nowIso = new Date(deps.nowMs()).toISOString();
+        var id = 'com-' + deps.nowMs() + '-' + (deps.db.readRows('communities').length + 1);
+        var community = { id: id, name: name, description: description, visibility: visibility, hostId: caller.me.userId, memberIds: [caller.me.userId], invitedIds: invitedIds, createdAt: nowIso };
+        writeCommunityRow(deps.db, community);
+        deps.flush();
+        return ok({ community: community });
+      });
+    },
+  ],
+  [
+    'joinCommunity',
+    function (body, caller, deps) {
+      var communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      if (!communityId) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.communities.length; i++) {
+          if (raw.communities[i].id === communityId) { target = raw.communities[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (!canAccessClosedOrPublic(target, caller.me.userId)) return fail('forbidden');
+        if (target.memberIds.indexOf(caller.me.userId) === -1) {
+          target.memberIds.push(caller.me.userId);
+          target.memberIds.sort();
+          writeCommunityRow(deps.db, target);
+          deps.flush();
+        }
+        return ok({ community: target });
+      });
+    },
+  ],
+  [
+    'leaveCommunity',
+    function (body, caller, deps) {
+      var communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      if (!communityId) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.communities.length; i++) {
+          if (raw.communities[i].id === communityId) { target = raw.communities[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (target.hostId === caller.me.userId) return fail('bad_request');
+        target.memberIds = target.memberIds.filter(function (id) { return id !== caller.me.userId; });
+        writeCommunityRow(deps.db, target);
+        deps.flush();
+        return ok({ community: target });
+      });
+    },
+  ],
+  [
+    'inviteToCommunityEvent',
+    function (body, caller, deps) {
+      var eventId = typeof body.eventId === 'string' ? body.eventId.trim() : '';
+      var inviteeId = typeof body.inviteeId === 'string' ? body.inviteeId.trim() : '';
+      if (!eventId || !inviteeId) return fail('bad_request');
+      if (!activeMemberMap(caller.members).get(inviteeId)) return fail('not_found');
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.events.length; i++) {
+          if (raw.events[i].id === eventId) { target = raw.events[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (target.hostId !== caller.me.userId) return fail('forbidden');
+        if (target.invitedIds.indexOf(inviteeId) === -1) {
+          target.invitedIds.push(inviteeId);
+          target.invitedIds.sort();
+          writeCommunityEventRow(deps.db, target);
+          deps.flush();
+        }
+        return ok({ event: target });
+      });
+    },
+  ],
+  [
+    'createCommunityEvent',
+    function (body, caller, deps) {
+      var communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      var title = typeof body.title === 'string' ? body.title.trim().slice(0, OPEN_COMMUNITY_LIMITS.eventTitleChars) : '';
+      var description = typeof body.description === 'string' ? body.description.trim().slice(0, OPEN_COMMUNITY_LIMITS.descChars) : '';
+      var date = typeof body.date === 'string' ? body.date.trim() : '';
+      var time = typeof body.time === 'string' ? body.time.trim() : '';
+      var location = typeof body.location === 'string' ? body.location.trim().slice(0, OPEN_COMMUNITY_LIMITS.eventLocationChars) : '';
+      var visibility = body.visibility === 'closed' ? 'closed' : 'public';
+      var invitedIds = Array.isArray(body.invitedIds) ? parseStringListJson(JSON.stringify(body.invitedIds)) : [];
+      if (!communityId || !title || !date || !time) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var found = false;
+        for (var i = 0; i < raw.communities.length; i++) {
+          if (raw.communities[i].id === communityId) { found = true; break; }
+        }
+        if (!found) return fail('not_found');
+        var nowIso = new Date(deps.nowMs()).toISOString();
+        var id = 'evt-' + deps.nowMs() + '-' + (deps.db.readRows('community_events').length + 1);
+        var rsvps = {};
+        rsvps[caller.me.userId] = 'going';
+        var evt = { id: id, communityId: communityId, title: title, description: description, date: date, time: time, location: location, visibility: visibility, hostId: caller.me.userId, invitedIds: invitedIds, rsvps: rsvps, createdAt: nowIso };
+        writeCommunityEventRow(deps.db, evt);
+        deps.flush();
+        return ok({ event: evt });
+      });
+    },
+  ],
+  [
+    'rsvpCommunityEvent',
+    function (body, caller, deps) {
+      var eventId = typeof body.eventId === 'string' ? body.eventId.trim() : '';
+      var status = typeof body.status === 'string' ? body.status.trim() : '';
+      if (!eventId || RSVP_STATUSES.indexOf(status) === -1) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.events.length; i++) {
+          if (raw.events[i].id === eventId) { target = raw.events[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (target.visibility === 'closed' && target.hostId !== caller.me.userId && target.invitedIds.indexOf(caller.me.userId) === -1) {
+          return fail('forbidden');
+        }
+        target.rsvps[caller.me.userId] = status;
+        writeCommunityEventRow(deps.db, target);
+        deps.flush();
+        return ok({ event: target });
+      });
+    },
+  ],
 ]);
 function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
 function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
 function readFollowSets(db, userId) { db.ensureTab('follows', TABS.follows); var rows = db.readRows('follows'); var followingMap = {}; var followerMap = {}; for (var i = 0; i < rows.length; i++) { var followerId = cellText(rows[i][0]); var followingId = cellText(rows[i][1]); if (!followerId || !followingId) continue; if (followerId === userId) followingMap[followingId] = true; if (followingId === userId) followerMap[followerId] = true; } return { followingIds: Object.keys(followingMap).sort(), followerIds: Object.keys(followerMap).sort() }; }
 function mutualFriendMap(db, userId) { var sets = readFollowSets(db, userId); var followers = {}; for (var i = 0; i < sets.followerIds.length; i++) followers[sets.followerIds[i]] = true; var mutuals = {}; for (var j = 0; j < sets.followingIds.length; j++) { if (followers[sets.followingIds[j]]) mutuals[sets.followingIds[j]] = true; } return mutuals; }
 function readCommunityStateForUser(db, userId) { var followSets = readFollowSets(db, userId); db.ensureTab('groups', TABS.groups); db.ensureTab('group_members', TABS.group_members); db.ensureTab('group_sessions', TABS.group_sessions); var memberRows = db.readRows('group_members'); var membersByGroup = {}; for (var i = 0; i < memberRows.length; i++) { var gid = cellText(memberRows[i][0]); var uid = cellText(memberRows[i][1]); if (!gid || !uid) continue; if (!membersByGroup[gid]) membersByGroup[gid] = {}; membersByGroup[gid][uid] = true; } var groupRows = db.readRows('groups'); var groups = []; var visibleGroupIds = {}; for (var g = 0; g < groupRows.length; g++) { var id = cellText(groupRows[g][0]); var name = cellText(groupRows[g][1]); var createdBy = cellText(groupRows[g][2]); var createdAt = cellText(groupRows[g][3]); if (!id || !name) continue; var memberMap = membersByGroup[id] || {}; if (createdBy !== userId && !memberMap[userId]) continue; visibleGroupIds[id] = true; groups.push({ id: id, name: name, memberIds: Object.keys(memberMap).sort(), createdBy: createdBy, createdAt: createdAt }); } var sessionRows = db.readRows('group_sessions'); var sessions = []; for (var s = 0; s < sessionRows.length; s++) { var sid = cellText(sessionRows[s][0]); var sgid = cellText(sessionRows[s][1]); if (!sid || !visibleGroupIds[sgid]) continue; var rsvps = {}; try { var parsed = JSON.parse(cellText(sessionRows[s][7]) || '{}'); if (parsed && typeof parsed === 'object') { Object.keys(parsed).forEach(function (k) { if (RSVP_STATUSES.indexOf(parsed[k]) !== -1) rsvps[k] = parsed[k]; }); } } catch (e) { rsvps = {}; } sessions.push({ id: sid, groupId: sgid, title: cellText(sessionRows[s][2]), date: cellText(sessionRows[s][3]), time: cellText(sessionRows[s][4]), location: cellText(sessionRows[s][5]), createdBy: cellText(sessionRows[s][6]), rsvps: rsvps, createdAt: cellText(sessionRows[s][8]) }); } return { followingIds: followSets.followingIds, followerIds: followSets.followerIds, groups: groups, sessions: sessions }; }
+function parseStringListJson(raw) {
+  try {
+    var arr = JSON.parse(raw || '[]');
+    if (!Array.isArray(arr)) return [];
+    var seen = {};
+    for (var i = 0; i < arr.length; i++) {
+      if (typeof arr[i] === 'string' && arr[i].trim()) seen[arr[i].trim()] = true;
+    }
+    return Object.keys(seen).sort();
+  } catch (e) {
+    return [];
+  }
+}
+
+function readCommunitiesStateRaw(db) {
+  db.ensureTab('communities', TABS.communities);
+  db.ensureTab('community_events', TABS.community_events);
+  var comRows = db.readRows('communities');
+  var communities = [];
+  for (var i = 0; i < comRows.length; i++) {
+    var id = cellText(comRows[i][0]);
+    var name = cellText(comRows[i][1]);
+    var hostId = cellText(comRows[i][4]);
+    if (!id || !name || !hostId) continue;
+    var vis = cellText(comRows[i][3]) === 'closed' ? 'closed' : 'public';
+    var memberIds = parseStringListJson(cellText(comRows[i][5]));
+    if (memberIds.indexOf(hostId) === -1) memberIds.push(hostId);
+    memberIds.sort();
+    communities.push({
+      id: id,
+      name: name,
+      description: cellText(comRows[i][2]),
+      visibility: vis,
+      hostId: hostId,
+      memberIds: memberIds,
+      invitedIds: parseStringListJson(cellText(comRows[i][6])),
+      createdAt: cellText(comRows[i][7]),
+    });
+  }
+  var evtRows = db.readRows('community_events');
+  var events = [];
+  for (var j = 0; j < evtRows.length; j++) {
+    var eid = cellText(evtRows[j][0]);
+    var cid = cellText(evtRows[j][1]);
+    var title = cellText(evtRows[j][2]);
+    var ehost = cellText(evtRows[j][8]);
+    if (!eid || !cid || !title || !ehost) continue;
+    var evis = cellText(evtRows[j][7]) === 'closed' ? 'closed' : 'public';
+    var rsvps = {};
+    try {
+      var parsed = JSON.parse(cellText(evtRows[j][10]) || '{}');
+      if (parsed && typeof parsed === 'object') {
+        Object.keys(parsed).forEach(function (k) {
+          if (RSVP_STATUSES.indexOf(parsed[k]) !== -1) rsvps[k] = parsed[k];
+        });
+      }
+    } catch (e) {
+      rsvps = {};
+    }
+    events.push({
+      id: eid,
+      communityId: cid,
+      title: title,
+      description: cellText(evtRows[j][3]),
+      date: cellText(evtRows[j][4]),
+      time: cellText(evtRows[j][5]),
+      location: cellText(evtRows[j][6]),
+      visibility: evis,
+      hostId: ehost,
+      invitedIds: parseStringListJson(cellText(evtRows[j][9])),
+      rsvps: rsvps,
+      createdAt: cellText(evtRows[j][11]),
+    });
+  }
+  return { communities: communities, events: events };
+}
+
+function canAccessClosedOrPublic(entity, userId) {
+  if (entity.visibility === 'public') return true;
+  return entity.hostId === userId || entity.invitedIds.indexOf(userId) !== -1 || (Array.isArray(entity.memberIds) && entity.memberIds.indexOf(userId) !== -1);
+}
+
+function writeCommunityRow(db, c) {
+  db.deleteRows('communities', function (row) { return cellText(row[0]) === c.id; });
+  appendWithRoom(db, 'communities', [[
+    asText(c.id), asText(c.name), asText(c.description), asText(c.visibility),
+    asText(c.hostId), asText(JSON.stringify(c.memberIds)), asText(JSON.stringify(c.invitedIds)), asText(c.createdAt),
+  ]]);
+}
+
+function writeCommunityEventRow(db, e) {
+  db.deleteRows('community_events', function (row) { return cellText(row[0]) === e.id; });
+  appendWithRoom(db, 'community_events', [[
+    asText(e.id), asText(e.communityId), asText(e.title), asText(e.description),
+    asText(e.date), asText(e.time), asText(e.location), asText(e.visibility),
+    asText(e.hostId), asText(JSON.stringify(e.invitedIds)), asText(JSON.stringify(e.rsvps)), asText(e.createdAt),
+  ]]);
+}
 function petWorkoutXp(setCount) {
   return setCount > 0 ? 50 + Math.min(150, setCount * 5) : 15;
 }
