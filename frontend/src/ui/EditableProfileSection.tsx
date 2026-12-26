@@ -48,11 +48,13 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
   const [heightInput, setHeightInput] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [ageMenuOpen, setAgeMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     let active = true;
     setStatus(null);
+    setAgeMenuOpen(false);
     loadEditableProfile().then((loaded) => {
       if (!active) return;
       setProfile(loaded);
@@ -148,21 +150,44 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
           <Text style={styles.prefLabel}>Age bracket</Text>
           <VisibilityToggle value={profile.visibility.ageBracket} onChange={(v) => setVis('ageBracket', v)} />
         </View>
-        <View style={styles.chips} accessibilityRole="radiogroup">
-          {AGE_BRACKETS.map((bracket) => (
-            <Pressable
-              key={bracket || 'none'}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: profile.ageBracket === bracket }}
-              style={[styles.chip, profile.ageBracket === bracket && styles.chipSelected]}
-              onPress={() => setProfile((prev) => ({ ...prev, ageBracket: bracket as AgeBracket }))}
-            >
-              <Text style={[styles.chipText, profile.ageBracket === bracket && styles.chipTextSelected]}>
-                {bracket || 'Unset'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: ageMenuOpen }}
+          accessibilityLabel="Age bracket"
+          style={styles.dropdownTrigger}
+          onPress={() => setAgeMenuOpen((prev) => !prev)}
+        >
+          <Text style={profile.ageBracket ? styles.pickText : styles.dropdownTriggerText}>
+            {profile.ageBracket || 'Unset'}
+          </Text>
+          <Text style={styles.dropdownChevron}>{ageMenuOpen ? '▲' : '▼'}</Text>
+        </Pressable>
+        {ageMenuOpen && (
+          <View style={styles.dropdownMenu} accessibilityRole="radiogroup">
+            {AGE_BRACKETS.map((bracket) => {
+              const selected = profile.ageBracket === bracket;
+              return (
+                <Pressable
+                  key={bracket || 'none'}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={styles.pickRow}
+                  onPress={() => {
+                    setProfile((prev) => ({ ...prev, ageBracket: bracket as AgeBracket }));
+                    setAgeMenuOpen(false);
+                  }}
+                >
+                  <View style={styles.pickRowContent}>
+                    <Text style={selected ? [styles.pickText, styles.useLink] : styles.pickText}>
+                      {bracket || 'Unset'}
+                    </Text>
+                    {selected && <Text style={styles.useLink}>✓</Text>}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
       </View>
 
       <View style={{ gap: 6 }}>
