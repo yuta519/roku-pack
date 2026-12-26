@@ -1,5 +1,6 @@
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
+import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type {
@@ -92,6 +93,9 @@ export type ApiClient = {
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
+  createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
+  listMcpTokens(idToken?: string): Promise<McpTokenRecord[]>;
+  revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
   getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
   syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
   getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
@@ -219,6 +223,20 @@ export function createApiClient(options: {
       const data = await call('savePet', pet, idToken);
       if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
       return data.pet as PetProfile;
+    },
+    async createMcpToken(label, scopes, idToken) {
+      const data = await call('createMcpToken', { label, scopes }, idToken);
+      if (typeof data.token !== 'string' || !data.record || typeof data.record !== 'object') {
+        throw new ApiError('bad_response');
+      }
+      return { token: data.token, record: data.record as McpTokenRecord };
+    },
+    async listMcpTokens(idToken) {
+      const data = await call('listMcpTokens', {}, idToken);
+      return Array.isArray(data.tokens) ? (data.tokens as McpTokenRecord[]) : [];
+    },
+    async revokeMcpToken(tokenId, idToken) {
+      await call('revokeMcpToken', { tokenId }, idToken);
     },
     async getBadgeUnlocks(idToken) {
       const data = await call('getBadgeUnlocks', {}, idToken);

@@ -10,6 +10,7 @@ import { useI18n } from '@/ui/i18n';
 import { useNotifications } from '@/ui/notifications-context';
 import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
+import { ConnectAiModal } from '@/ui/ConnectAiModal';
 import { NotificationsModal } from '@/ui/NotificationsModal';
 import { SettingsModal } from '@/ui/SettingsModal';
 import { useSessionChange } from '@/ui/use-session';
@@ -23,6 +24,7 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [connectAiOpen, setConnectAiOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
   const { unreadCount, setUnreadCount, refreshUnread } = useNotifications();
   const insets = useSafeAreaInsets();
@@ -45,6 +47,7 @@ export function AccountMenu() {
     setOpen(false);
     setNotifOpen(false);
     setSettingsOpen(false);
+    setConnectAiOpen(false);
   });
 
   useEffect(() => {
@@ -98,6 +101,16 @@ export function AccountMenu() {
           >
             <Text style={styles.menuButtonText}>{t('settings')}</Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.menuButton}
+            onPress={() => {
+              setOpen(false);
+              setConnectAiOpen(true);
+            }}
+          >
+            <Text style={styles.menuButtonText}>{t('connectAi')}</Text>
+          </Pressable>
           <View style={{ gap: 6, paddingVertical: 6 }}>
             <Text style={styles.notifSectionTitle}>{t('themeLabel')}</Text>
             <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={t('themeLabel')}>
@@ -134,6 +147,7 @@ export function AccountMenu() {
         onUnreadChange={setUnreadCount}
       />
       <SettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ConnectAiModal visible={connectAiOpen} onClose={() => setConnectAiOpen(false)} />
     </View>
   );
 }

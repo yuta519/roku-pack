@@ -21,6 +21,7 @@ import {
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
+import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
 import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
 import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
@@ -594,6 +595,21 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(res.value));
       }
       return { result: res.result, pet: res.value ?? (res.result === 'offline' ? pet : undefined) };
+    },
+
+    async createMcpToken(label: string, scopes: McpScope): Promise<{ result: SyncResult; created?: CreatedMcpToken }> {
+      const res = await runOnlineMutation((ctx) => api.createMcpToken(label, scopes, ctx.token));
+      return { result: res.result, created: res.value };
+    },
+
+    async listMcpTokens(): Promise<{ result: SyncResult; tokens?: McpTokenRecord[] }> {
+      const res = await runOnlineMutation((ctx) => api.listMcpTokens(ctx.token));
+      return { result: res.result, tokens: res.value };
+    },
+
+    async revokeMcpToken(tokenId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.revokeMcpToken(tokenId, ctx.token));
+      return res.result;
     },
 
     async getCachedBadgeUnlocks(): Promise<PersistedBadgeUnlocks> {
