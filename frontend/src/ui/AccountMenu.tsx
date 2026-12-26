@@ -4,8 +4,8 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
-import { services } from '@/infra/services';
 import { useI18n } from '@/ui/i18n';
+import { useNotifications } from '@/ui/notifications-context';
 import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { NotificationsModal } from '@/ui/NotificationsModal';
@@ -21,33 +21,20 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const { unreadCount, setUnreadCount, refreshUnread } = useNotifications();
   const insets = useSafeAreaInsets();
   useSessionChange(() => {
     setUser(getSignedInUser());
     setOpen(false);
     setNotifOpen(false);
     setSettingsOpen(false);
-    setUnreadCount(0);
   });
 
   useEffect(() => {
-    if (!user) return;
-    let active = true;
-    services
-      .loadNotifications()
-      .then((res) => {
-        if (active && res.result === 'done' && res.page) {
-          setUnreadCount(res.page.unread_count);
-        }
-      })
-      .catch(() => {
-        // Fail silently so the account menu never breaks.
-      });
-    return () => {
-      active = false;
-    };
-  }, [user, open]);
+    if (open) {
+      refreshUnread();
+    }
+  }, [open, refreshUnread]);
 
   if (!user) return null;
 
