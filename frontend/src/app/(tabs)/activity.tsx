@@ -4,7 +4,9 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } fr
 
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
+import { DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow, type CommunityState } from '@/domain/community';
 import { getSession, getSignedInUser } from '@/infra/auth';
+import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
 import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
@@ -18,6 +20,7 @@ import { SyncProblem } from '@/ui/SyncProblem';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 import { UserProfileModal } from '@/ui/UserProfileModal';
 import { RankingsModal } from '@/ui/RankingsModal';
+import { CommunityModal } from '@/ui/CommunityModal';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
@@ -34,9 +37,17 @@ export default function ActivityScreen() {
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
   const [selectedMember, setSelectedMember] = useState<{ author: string; isYou: boolean } | null>(null);
   const [rankingsOpen, setRankingsOpen] = useState(false);
-  
+  const [communityOpen, setCommunityOpen] = useState(false);
+  const [community, setCommunity] = useState<CommunityState>(DEFAULT_COMMUNITY_STATE);
+
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
+  useEffect(() => { loadCommunityState().then(setCommunity); }, []);
+
+  const updateCommunity = useCallback((next: CommunityState) => {
+    setCommunity(next);
+    saveCommunityState(next).catch(() => {});
+  }, []);
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
@@ -92,7 +103,7 @@ export default function ActivityScreen() {
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
-    setResult('done'); setSelectedMember(null); setRankingsOpen(false);
+    setResult('done'); setSelectedMember(null); setRankingsOpen(false); setCommunityOpen(false);
     refresh();
   });
 
@@ -252,7 +263,7 @@ export default function ActivityScreen() {
         }
         ListHeaderComponent={
           <>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-start', marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Rankings"
@@ -260,6 +271,14 @@ export default function ActivityScreen() {
                 onPress={() => setRankingsOpen(true)}
               >
                 <Text style={styles.softButtonText}>Rankings</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Community"
+                style={styles.softButton}
+                onPress={() => setCommunityOpen(true)}
+              >
+                <Text style={styles.softButtonText}>Community</Text>
               </Pressable>
             </View>
             {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}
@@ -292,13 +311,21 @@ export default function ActivityScreen() {
             </Pressable>
           ) : undefined
         }
-      /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} onClose={() => setSelectedMember(null)} />)}
+      /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} isFollowing={isFollowing(community, selectedMember.author)} onToggleFollow={selectedMember.isYou ? undefined : () => updateCommunity(toggleFollow(community, selectedMember.author))} onClose={() => setSelectedMember(null)} />)}
       <RankingsModal
         visible={rankingsOpen}
         items={feed.items}
         weightUnit={weightUnit}
         currentUserPicture={getSignedInUser()?.picture}
         onClose={() => setRankingsOpen(false)}
+      />
+      <CommunityModal
+        visible={communityOpen}
+        memberHandles={Array.from(new Set(feed.items.filter((i) => !i.isYou).map((i) => i.author))).sort((a, b) => a.localeCompare(b))}
+        viewerHandle={getSignedInUser()?.name ?? 'You'}
+        state={community}
+        onChange={updateCommunity}
+        onClose={() => setCommunityOpen(false)}
       />
     </View>
   );

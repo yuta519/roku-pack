@@ -16,9 +16,11 @@ export function UserProfileModal(props: {
   picture?: string;
   items: FeedItem[];
   weightUnit: WeightUnit;
+  isFollowing?: boolean;
+  onToggleFollow?: () => void;
   onClose: () => void;
 }) {
-  const { visible, author, displayName, isYou, picture, items, weightUnit, onClose } = props;
+  const { visible, author, displayName, isYou, picture, items, weightUnit, isFollowing, onToggleFollow, onClose } = props;
   const styles = useStyles();
   const profile = summarizeMemberProfile(items, author, isYou, weightUnit);
 
@@ -39,6 +41,17 @@ export function UserProfileModal(props: {
               <Avatar name={author} picture={picture} size={56} />
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={styles.author}>{displayName}</Text>
+                {!isYou && onToggleFollow && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.chip, isFollowing && styles.chipSelected, { alignSelf: 'flex-start' }]}
+                    onPress={onToggleFollow}
+                  >
+                    <Text style={[styles.chipText, isFollowing && styles.chipTextSelected]}>
+                      {isFollowing ? 'Following' : 'Follow'}
+                    </Text>
+                  </Pressable>
+                )}
                 {profile.authorPet && (
                   <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
                     <Text style={styles.petMiniBadgeText}>

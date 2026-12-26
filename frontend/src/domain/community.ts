@@ -1,0 +1,279 @@
+import type { FeedItem } from '@/domain/workout/types';
+
+export type FeedScope = 'all' | 'following' | 'mutuals';
+export type RsvpStatus = 'going' | 'maybe' | 'declined';
+
+export type GymGroup = {
+  id: string;
+  name: string;
+  memberIds: string[];
+  createdAt: string;
+};
+
+export type GroupSession = {
+  id: string;
+  groupId: string;
+  title: string;
+  date: string;
+  time: string;
+  location: string;
+  rsvps: Record<string, RsvpStatus>;
+  createdAt: string;
+};
+
+export type CommunityState = {
+  followingIds: string[];
+  followerIds: string[];
+  groups: GymGroup[];
+  sessions: GroupSession[];
+};
+
+export const COMMUNITY_STORAGE_KEY = 'roku-pack.communityGraph';
+export const MAX_GROUP_NAME_CHARS = 48;
+export const MAX_SESSION_TITLE_CHARS = 64;
+export const MAX_SESSION_LOCATION_CHARS = 64;
+
+export const DEFAULT_COMMUNITY_STATE: CommunityState = {
+  followingIds: [],
+  followerIds: [],
+  groups: [],
+  sessions: [],
+};
+
+function cleanHandle(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim();
+}
+
+function uniqueSorted(ids: string[]): string[] {
+  return Array.from(new Set(ids.map(cleanHandle).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+
+function normalizeRsvps(raw: unknown): Record<string, RsvpStatus> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, RsvpStatus> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = cleanHandle(k);
+    if (!id) continue;
+    if (v === 'going' || v === 'maybe' || v === 'declined') {
+      out[id] = v;
+    }
+  }
+  return out;
+}
+
+// Sanitizes raw JSON into a clean CommunityState and strips any unknown or email/auth metadata.
+export function sanitizeCommunityState(raw?: Record<string, unknown> | null): CommunityState {
+  if (!raw || typeof raw !== 'object') {
+    return { followingIds: [], followerIds: [], groups: [], sessions: [] };
+  }
+  const followingIds = Array.isArray(raw.followingIds)
+    ? uniqueSorted(raw.followingIds.filter((x): x is string => typeof x === 'string'))
+    : [];
+  const followerIds = Array.isArray(raw.followerIds)
+    ? uniqueSorted(raw.followerIds.filter((x): x is string => typeof x === 'string'))
+    : [];
+
+  const groups: GymGroup[] = [];
+  if (Array.isArray(raw.groups)) {
+    for (const g of raw.groups) {
+      if (!g || typeof g !== 'object') continue;
+      const obj = g as Record<string, unknown>;
+      const id = cleanHandle(obj.id);
+      const name = cleanHandle(obj.name).slice(0, MAX_GROUP_NAME_CHARS);
+      if (!id || !name) continue;
+      const memberIds = Array.isArray(obj.memberIds)
+        ? uniqueSorted(obj.memberIds.filter((x): x is string => typeof x === 'string'))
+        : [];
+      const createdAt = typeof obj.createdAt === 'string' ? obj.createdAt : '';
+      groups.push({ id, name, memberIds, createdAt });
+    }
+  }
+
+  const sessions: GroupSession[] = [];
+  if (Array.isArray(raw.sessions)) {
+    for (const s of raw.sessions) {
+      if (!s || typeof s !== 'object') continue;
+      const obj = s as Record<string, unknown>;
+      const id = cleanHandle(obj.id);
+      const groupId = cleanHandle(obj.groupId);
+      const title = cleanHandle(obj.title).slice(0, MAX_SESSION_TITLE_CHARS);
+      if (!id || !groupId || !title) continue;
+      sessions.push({
+        id,
+        groupId,
+        title,
+        date: typeof obj.date === 'string' ? obj.date.trim() : '',
+        time: typeof obj.time === 'string' ? obj.time.trim() : '',
+        location: typeof obj.location === 'string' ? obj.location.trim().slice(0, MAX_SESSION_LOCATION_CHARS) : '',
+        rsvps: normalizeRsvps(obj.rsvps),
+        createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
+      });
+    }
+  }
+
+  return { followingIds, followerIds, groups, sessions };
+}
+
+export function isFollowing(state: Pick<CommunityState, 'followingIds'>, memberId: string): boolean {
+  const id = cleanHandle(memberId);
+  if (!id) return false;
+  return state.followingIds.includes(id);
+}
+
+export function toggleFollow(state: CommunityState, memberId: string): CommunityState {
+  const id = cleanHandle(memberId);
+  if (!id) return state;
+  const exists = state.followingIds.includes(id);
+  const nextFollowing = exists
+    ? state.followingIds.filter((x) => x !== id)
+    : uniqueSorted([...state.followingIds, id]);
+  return { ...state, followingIds: nextFollowing };
+}
+
+export function computeMutualFriends(followingIds: string[], followerIds: string[]): string[] {
+  const followers = new Set(followerIds.map(cleanHandle).filter(Boolean));
+  return uniqueSorted(followingIds.filter((id) => followers.has(cleanHandle(id))));
+}
+
+export function filterFeedByScope(
+  items: FeedItem[],
+  scope: FeedScope,
+  followingIds: string[],
+  viewerId: string,
+  followerIds: string[] = [],
+): FeedItem[] {
+  if (scope === 'all') return items;
+  const viewer = cleanHandle(viewerId);
+  const allowed =
+    scope === 'following'
+      ? new Set(followingIds.map(cleanHandle).filter(Boolean))
+      : new Set(computeMutualFriends(followingIds, followerIds));
+
+  return items.filter((item) => item.isYou || item.author === viewer || allowed.has(cleanHandle(item.author)));
+}
+
+export function createGymGroup(
+  state: CommunityState,
+  nameRaw: string,
+  memberIdsRaw: string[],
+  now: Date = new Date(),
+): { ok: true; state: CommunityState; group: GymGroup } | { ok: false; error: string } {
+  const name = cleanHandle(nameRaw).slice(0, MAX_GROUP_NAME_CHARS);
+  if (!name) return { ok: false, error: 'Enter a group name.' };
+
+  const memberIds = uniqueSorted(memberIdsRaw);
+  if (memberIds.length === 0) {
+    return { ok: false, error: 'Select at least one mutual friend.' };
+  }
+
+  const mutualSet = new Set(computeMutualFriends(state.followingIds, state.followerIds));
+  const nonMutual = memberIds.find((id) => !mutualSet.has(id));
+  if (nonMutual) {
+    return { ok: false, error: 'Groups can only include mutual friends.' };
+  }
+
+  const group: GymGroup = {
+    id: `grp-${now.getTime()}-${state.groups.length + 1}`,
+    name,
+    memberIds,
+    createdAt: now.toISOString(),
+  };
+
+  return {
+    ok: true,
+    group,
+    state: { ...state, groups: [...state.groups, group] },
+  };
+}
+
+export function addGroupMember(
+  state: CommunityState,
+  groupId: string,
+  memberIdRaw: string,
+): { ok: true; state: CommunityState } | { ok: false; error: string } {
+  const memberId = cleanHandle(memberIdRaw);
+  if (!memberId) return { ok: false, error: 'Invalid member handle.' };
+  const target = state.groups.find((g) => g.id === groupId);
+  if (!target) return { ok: false, error: 'Group not found.' };
+
+  const mutualSet = new Set(computeMutualFriends(state.followingIds, state.followerIds));
+  if (!mutualSet.has(memberId)) {
+    return { ok: false, error: 'Only mutual friends can be added to a group.' };
+  }
+
+  if (target.memberIds.includes(memberId)) return { ok: true, state };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      groups: state.groups.map((g) =>
+        g.id === groupId ? { ...g, memberIds: uniqueSorted([...g.memberIds, memberId]) } : g,
+      ),
+    },
+  };
+}
+
+export function removeGroupMember(state: CommunityState, groupId: string, memberIdRaw: string): CommunityState {
+  const memberId = cleanHandle(memberIdRaw);
+  return {
+    ...state,
+    groups: state.groups.map((g) =>
+      g.id === groupId ? { ...g, memberIds: g.memberIds.filter((id) => id !== memberId) } : g,
+    ),
+  };
+}
+
+export function scheduleGroupSession(
+  state: CommunityState,
+  input: { groupId: string; title: string; date: string; time: string; location?: string },
+  creatorId: string,
+  now: Date = new Date(),
+): { ok: true; state: CommunityState; session: GroupSession } | { ok: false; error: string } {
+  const group = state.groups.find((g) => g.id === input.groupId);
+  if (!group) return { ok: false, error: 'Select a valid group.' };
+
+  const title = cleanHandle(input.title).slice(0, MAX_SESSION_TITLE_CHARS);
+  if (!title) return { ok: false, error: 'Enter a session title.' };
+
+  const date = cleanHandle(input.date);
+  const time = cleanHandle(input.time);
+  if (!date || !time) return { ok: false, error: 'Enter a date and time.' };
+
+  const location = cleanHandle(input.location ?? '').slice(0, MAX_SESSION_LOCATION_CHARS);
+  const creator = cleanHandle(creatorId);
+  const rsvps: Record<string, RsvpStatus> = creator ? { [creator]: 'going' } : {};
+
+  const session: GroupSession = {
+    id: `ses-${now.getTime()}-${state.sessions.length + 1}`,
+    groupId: group.id,
+    title,
+    date,
+    time,
+    location,
+    rsvps,
+    createdAt: now.toISOString(),
+  };
+
+  return {
+    ok: true,
+    session,
+    state: { ...state, sessions: [...state.sessions, session] },
+  };
+}
+
+export function setSessionRsvp(
+  state: CommunityState,
+  sessionId: string,
+  memberIdRaw: string,
+  status: RsvpStatus,
+): CommunityState {
+  const memberId = cleanHandle(memberIdRaw);
+  if (!memberId) return state;
+  return {
+    ...state,
+    sessions: state.sessions.map((s) =>
+      s.id === sessionId ? { ...s, rsvps: { ...s.rsvps, [memberId]: status } } : s,
+    ),
+  };
+}
