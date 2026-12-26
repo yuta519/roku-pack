@@ -13,7 +13,8 @@ import {
   type ProfileVisibility,
 } from '@/domain/editable-profile';
 import { toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
-import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
+import { loadEditableProfile, } from '@/infra/editable-profile-storage';
+import { services } from '@/infra/services';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -61,6 +62,12 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
       setWeightInput(loaded.weightKg !== null ? String(toDisplayWeight(loaded.weightKg, weightUnit)) : '');
       setHeightInput(loaded.heightCm !== null ? String(loaded.heightCm) : '');
     });
+    services.loadMyProfile().then((res) => {
+      if (!active || res.result !== 'done') return;
+      setProfile(res.profile);
+      setWeightInput(res.profile.weightKg !== null ? String(toDisplayWeight(res.profile.weightKg, weightUnit)) : '');
+      setHeightInput(res.profile.heightCm !== null ? String(res.profile.heightCm) : '');
+    });
     return () => {
       active = false;
     };
@@ -84,15 +91,21 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
       const heightCm =
         parsedHeight !== null && Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : null;
 
-      const saved = await saveEditableProfile({
+      const res = await services.saveMyProfile({
         ...profile,
         weightKg,
         heightCm,
       });
-      setProfile(saved);
-      setWeightInput(saved.weightKg !== null ? String(toDisplayWeight(saved.weightKg, weightUnit)) : '');
-      setHeightInput(saved.heightCm !== null ? String(saved.heightCm) : '');
-      setStatus('Profile saved locally.');
+      setProfile(res.profile);
+      setWeightInput(res.profile.weightKg !== null ? String(toDisplayWeight(res.profile.weightKg, weightUnit)) : '');
+      setHeightInput(res.profile.heightCm !== null ? String(res.profile.heightCm) : '');
+      setStatus(
+        res.result === 'done'
+          ? 'Profile saved.'
+          : res.result === 'offline'
+            ? 'Profile saved locally (offline).'
+            : 'Profile saved locally.',
+      );
     } catch {
       setStatus('Could not save profile.');
     } finally {
@@ -247,7 +260,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
 
       {status ? <Text style={styles.notifMeta}>{status}</Text> : null}
       <Text style={styles.notifMeta}>
-        Stored locally on this device in Phase 1. Private fields are never shared, and email/auth metadata are never exposed.
+        Optional profile fields sync to Google Sheets when online with graceful offline fallback. Private fields are never shared, and email/auth metadata are never exposed.
       </Text>
     </View>
   );
