@@ -303,6 +303,17 @@ function makeStyles(t: Theme) {
     analyticsSparkBarWrap: { flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center' },
     analyticsSparkBar: { width: '100%', borderRadius: 3, backgroundColor: t.accent },
     analyticsSparkFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+
+    nextExHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    nextExCategoryRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
+    nextExRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.field, borderWidth: 1, borderColor: t.border, borderRadius: 12, paddingVertical: 8, paddingLeft: 10, paddingRight: 4 },
+    nextExPickArea: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    nextExTextWrap: { flex: 1, gap: 2 },
+    nextExName: { fontSize: 15, fontWeight: '700', color: t.text },
+    nextExSub: { fontSize: 12, color: t.muted },
+    nextExSkipButton: { minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+    nextExSkipText: { fontSize: 18, fontWeight: '700', color: t.muted },
+    nextExEmptyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 4 },
   });
 }
 

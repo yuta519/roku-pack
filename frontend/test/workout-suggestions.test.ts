@@ -1,4 +1,10 @@
-import { suggestWorkouts, toNewSets } from '@/domain/workout-suggestions';
+import type { WorkoutItem } from '@/domain/current-workout';
+import {
+  SUGGESTION_CATEGORIES,
+  completedExerciseIdsFromWorkout,
+  detectActiveCategory,
+  suggestNextExercises,
+} from '@/domain/workout-suggestions';
 import type { Exercise, WorkoutCard } from '@/infra/api-client';
 
 function makeExercise(id: string, name: string, category: Exercise['category']): Exercise {
@@ -16,87 +22,125 @@ function makeCard(id: string, started_at: string, sets: WorkoutCard['sets']): Wo
   };
 }
 
-describe('suggestWorkouts', () => {
+describe('in-workout next-exercises engine', () => {
   const catalog: Exercise[] = [
-    makeExercise('c1', 'Bench Press', 'chest'),
-    makeExercise('c2', 'Incline Press', 'chest'),
-    makeExercise('b1', 'Lat Pulldown', 'back'),
-    makeExercise('l1', 'Squat', 'legs'),
-    makeExercise('s1', 'Overhead Press', 'shoulders'),
-    makeExercise('a1', 'Bicep Curl', 'arms'),
-    makeExercise('cr1', 'Plank', 'core'),
+    makeExercise('chest-fly', 'Dumbbell Fly', 'chest'),
+    makeExercise('chest-bench', 'Bench Press', 'chest'),
+    makeExercise('chest-incline-bench', 'Incline Bench Press', 'chest'),
+    makeExercise('chest-db-press', 'Dumbbell Press', 'chest'),
+    makeExercise('chest-incline-db', 'Incline Dumbbell Press', 'chest'),
+    makeExercise('back-pulldown', 'Lat Pulldown', 'back'),
   ];
 
-  test('returns 3 distinct starter suggestions on cold start', () => {
-    const suggestions = suggestWorkouts([], catalog, {}, '2026-12-26');
-    expect(suggestions).toHaveLength(3);
-    expect(new Set(suggestions.map((s) => s.id)).size).toBe(3);
-    for (const s of suggestions) {
-      expect(s.mode).toBe('starter');
-      expect(s.exercises.length).toBeGreaterThanOrEqual(1);
-      for (const ex of s.exercises) {
-        expect(ex.sets).toBeGreaterThanOrEqual(1);
-      }
-    }
+  test('SUGGESTION_CATEGORIES contains the 7 workout categories', () => {
+    expect(SUGGESTION_CATEGORIES).toEqual(['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio']);
   });
 
-  test('is deterministic for the same dateKey', () => {
-    const first = suggestWorkouts([], catalog, {}, '2026-12-26');
-    const second = suggestWorkouts([], catalog, {}, '2026-12-26');
-    expect(second).toEqual(first);
+  test('suggestNextExercises returns up to 3 exercises in compound/similarity order', () => {
+    const picked = suggestNextExercises({
+      category: 'chest',
+      catalog,
+      history: [],
+      completedIds: new Set(),
+      skippedIds: new Set(),
+    });
+    expect(picked.map((e) => e.id)).toEqual(['chest-bench', 'chest-incline-bench', 'chest-db-press']);
   });
 
-  test('rotates away from recently trained categories in personalized mode', () => {
+  test('completing #1 keeps #2 and #3 and pulls in #4', () => {
+    const next = suggestNextExercises({
+      category: 'chest',
+      catalog,
+      history: [],
+      completedIds: new Set(['chest-bench']),
+      skippedIds: new Set(),
+    });
+    expect(next.map((e) => e.id)).toEqual(['chest-incline-bench', 'chest-db-press', 'chest-incline-db']);
+  });
+
+  test('skipping an exercise excludes it and pulls in the next candidate', () => {
+    const next = suggestNextExercises({
+      category: 'chest',
+      catalog,
+      history: [],
+      completedIds: new Set(['chest-bench']),
+      skippedIds: new Set(['chest-incline-bench']),
+    });
+    expect(next.map((e) => e.id)).toEqual(['chest-db-press', 'chest-incline-db', 'chest-fly']);
+  });
+
+  test('deduplicates aliases and boosts exercises performed frequently in history', () => {
+    const catalogWithAlias: Exercise[] = [
+      ...catalog,
+      makeExercise('alias-fly', 'Dumbbell Fly', 'chest'),
+    ];
     const history: WorkoutCard[] = [
-      makeCard('w1', '2026-12-25T10:00:00.000Z', [
-        { exercise_id: 'c1', exercise: 'Bench Press', category: 'chest', position: 1, reps: 8, weight_kg: 60 },
-        { exercise_id: 'b1', exercise: 'Lat Pulldown', category: 'back', position: 2, reps: 10, weight_kg: 50 },
+      makeCard('w1', '2026-12-20T10:00:00Z', [
+        { exercise_id: 'alias-fly', exercise: 'Dumbbell Fly', category: 'chest', position: 1, reps: 10, weight_kg: 12 },
+      ]),
+      makeCard('w2', '2026-12-22T10:00:00Z', [
+        { exercise_id: 'chest-fly', exercise: 'Dumbbell Fly', category: 'chest', position: 1, reps: 10, weight_kg: 12 },
+      ]),
+      makeCard('w3', '2026-12-24T10:00:00Z', [
+        { exercise_id: 'chest-db-press', exercise: 'Dumbbell Press', category: 'chest', position: 1, reps: 10, weight_kg: 22 },
+      ]),
+      makeCard('w4', '2026-12-25T10:00:00Z', [
+        { exercise_id: 'chest-db-press', exercise: 'Dumbbell Press', category: 'chest', position: 1, reps: 10, weight_kg: 22 },
       ]),
     ];
 
-    const suggestions = suggestWorkouts(history, catalog, {}, '2026-12-26');
-    expect(suggestions).toHaveLength(3);
-    const primaryCats = suggestions.map((s) => s.categories[0]);
-    expect(primaryCats).not.toContain('chest');
-    expect(primaryCats).not.toContain('back');
-    for (const s of suggestions) {
-      expect(s.mode).toBe('personalized');
-    }
+    const next = suggestNextExercises({
+      category: 'chest',
+      catalog: catalogWithAlias,
+      history,
+      completedIds: new Set(),
+      skippedIds: new Set(),
+      aliases: { 'alias-fly': 'chest-fly' },
+      limit: 5,
+    });
+
+    // Deduplicated: alias-fly does not appear alongside chest-fly.
+    expect(next.filter((e) => e.name === 'Dumbbell Fly')).toHaveLength(1);
+    // Dumbbell Press (rank 2 - 2*0.6 = 0.8) bubbles ahead of Incline Bench Press (rank 1) and Bench Press (rank 0 < 0.8).
+    expect(next[0].id).toBe('chest-bench');
+    expect(next[1].id).toBe('chest-db-press');
   });
 
-  test('reuses prior set weight and reps through aliases', () => {
-    const history: WorkoutCard[] = [
-      makeCard('w1', '2026-12-01T10:00:00.000Z', [
-        { exercise_id: 'old-squat', exercise: 'Squat', category: 'legs', position: 1, reps: 6, weight_kg: 95 },
-      ]),
-      makeCard('w2', '2026-12-25T10:00:00.000Z', [
-        { exercise_id: 'c1', exercise: 'Bench Press', category: 'chest', position: 1, reps: 8, weight_kg: 60 },
-        { exercise_id: 'b1', exercise: 'Lat Pulldown', category: 'back', position: 2, reps: 10, weight_kg: 50 },
-        { exercise_id: 's1', exercise: 'Overhead Press', category: 'shoulders', position: 3, reps: 8, weight_kg: 35 },
-        { exercise_id: 'a1', exercise: 'Bicep Curl', category: 'arms', position: 4, reps: 12, weight_kg: 12 },
-        { exercise_id: 'cr1', exercise: 'Plank', category: 'core', position: 5, reps: 1, weight_kg: 0 },
-      ]),
+  test('detectActiveCategory returns the most recent valid category or null', () => {
+    expect(detectActiveCategory([])).toBeNull();
+    const voiceOnly: WorkoutItem[] = [{ id: 'v1', kind: 'voice', text: 'warmup', created_at: '2026-12-26T10:00:00Z' }];
+    expect(detectActiveCategory(voiceOnly)).toBeNull();
+
+    const mixed: WorkoutItem[] = [
+      {
+        id: 's1',
+        kind: 'sets',
+        created_at: '2026-12-26T10:05:00Z',
+        sets: [{ exercise_id: 'chest-bench', exercise: 'Bench Press', category: 'chest', reps: 8, weight_kg: 60 }],
+      },
+      {
+        id: 's2',
+        kind: 'sets',
+        created_at: '2026-12-26T10:15:00Z',
+        sets: [{ exercise_id: 'back-pulldown', exercise: 'Lat Pulldown', category: 'back', reps: 10, weight_kg: 50 }],
+      },
     ];
-
-    const suggestions = suggestWorkouts(history, catalog, { 'old-squat': 'l1' }, '2026-12-26');
-    const legs = suggestions.find((s) => s.categories[0] === 'legs');
-    expect(legs).toBeDefined();
-    expect(legs?.exercises[0]).toMatchObject({ exercise_id: 'l1', reps: 6, weight_kg: 95 });
+    expect(detectActiveCategory(mixed)).toBe('back');
   });
 
-  test('toNewSets expands exercises according to set count', () => {
-    const suggestions = suggestWorkouts([], catalog, {}, '2026-12-26');
-    const expectedCount = suggestions[0].exercises.reduce((sum, ex) => sum + ex.sets, 0);
-    const sets = toNewSets(suggestions[0]);
-    expect(sets).toHaveLength(expectedCount);
-    expect(sets[0]).toHaveProperty('exercise_id');
-    expect(sets[0]).toHaveProperty('exercise');
-    expect(sets[0]).toHaveProperty('category');
-  });
-
-  test('handles empty catalog cleanly', () => {
-    const suggestions = suggestWorkouts([], [], {}, '2026-12-26');
-    expect(suggestions).toHaveLength(3);
-    expect(suggestions.every((s) => s.exercises.length === 3)).toBe(true);
+  test('completedExerciseIdsFromWorkout resolves aliases for logged sets', () => {
+    const items: WorkoutItem[] = [
+      { id: 'v1', kind: 'voice', text: 'note', created_at: '2026-12-26T10:00:00Z' },
+      {
+        id: 's1',
+        kind: 'sets',
+        created_at: '2026-12-26T10:05:00Z',
+        sets: [
+          { exercise_id: 'local-bench', exercise: 'Bench Press', category: 'chest', reps: 8, weight_kg: 60 },
+        ],
+      },
+    ];
+    const completed = completedExerciseIdsFromWorkout(items, { 'local-bench': 'chest-bench' });
+    expect(completed).toEqual(new Set(['chest-bench']));
   });
 });
