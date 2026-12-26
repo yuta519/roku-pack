@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
-import type { WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
+import type { Exercise, WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
 import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
@@ -39,6 +39,7 @@ export default function HistoryScreen() {
   const theme = useTheme();
   const { t } = useI18n();
   const [rows, setRows] = useState<Row[]>([]);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
@@ -92,6 +93,7 @@ export default function HistoryScreen() {
       const [loaded, exLoaded] = await Promise.all([services.loadHistory(), services.loadExercises()]);
       if (getSession()?.generation !== generation) return;
       setResult(loaded.result);
+      setExercises(exLoaded.exercises);
       setAliases(exLoaded.aliases);
       // Not on the friends list: show only the message.
       setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
@@ -110,6 +112,7 @@ export default function HistoryScreen() {
   // Another account, a sign-out or a denial: clear at once, then load for the new session.
   useSessionChange(() => {
     setRows([]);
+    setExercises([]);
     setAliases({});
     setResult('done');
     setBodyWeightKg(null);
@@ -367,6 +370,7 @@ export default function HistoryScreen() {
           {headerControls}
           <AnalyticsView
             cards={cards}
+            catalog={exercises}
             aliases={aliases}
             language={language}
             weightUnit={weightUnit}
