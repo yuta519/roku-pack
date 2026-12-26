@@ -1,4 +1,4 @@
-import { isPermanentRejection, type ApiClient, type Exercise, type Workout } from '@/infra/api-client';
+import { isPermanentRejection, type ApiClient, type Exercise, type Workout, type WorkoutCard } from '@/infra/api-client';
 
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;
@@ -119,5 +119,19 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
     listFailed: () => oneAtATime(() => readItems(failedKey)),
     removeFailed: (id) => oneAtATime(async () => write(failedKey, (await readItems(failedKey)).filter((i) => i.id !== id))),
     aliases: () => oneAtATime(() => read(aliasesKey, {})),
+  };
+}
+
+// A finished Workout still waiting to be sent, mapped to the WorkoutCard shape History displays.
+export function cardFromQueued(item: Extract<OutboxItem, { kind: 'workout' }>): WorkoutCard {
+  const { workout, exercises } = item;
+  return {
+    ...workout,
+    sets: workout.sets.map((s) => ({
+      ...s,
+      exercise: exercises[s.exercise_id]?.name ?? 'Exercise',
+      exercise_ja: exercises[s.exercise_id]?.name_ja,
+      category: exercises[s.exercise_id]?.category ?? 'other',
+    })),
   };
 }

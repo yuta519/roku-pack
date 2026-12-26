@@ -10,17 +10,23 @@ import {
   type Exercise,
   type FeedItem,
   type History,
+  type ReactionEmoji,
   type Workout,
   type WorkoutCard,
+  type WorkoutComment,
+  type WorkoutSet,
+  type NotificationPrefs,
+  type NotificationsPage,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
-import { cardFromQueued } from '@/domain/cards';
 import type { Category } from '@/domain/categories';
+import type { PetProfile } from '@/domain/pet/pet';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
   addVoiceNote,
   addVoiceNotes,
+  duplicateItem,
   finishWorkout,
   removeItem,
   startWorkout,
@@ -30,7 +36,7 @@ import {
 } from '@/domain/current-workout';
 import { findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
-import { createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
+import { cardFromQueued, createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
 export type SyncResult = 'done' | 'offline' | 'needsSignIn' | 'notMember' | 'notConfigured' | 'failed' | 'stale';
@@ -234,6 +240,20 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     return (await checkMembership(ctx)) === 'done' && ctx.current();
   }
 
+  async function runOnlineMutation<T>(fn: (ctx: RequestContext & { token: string }) => Promise<T>): Promise<{ result: SyncResult; value?: T }> {
+    const ctx = await captureFresh();
+    if (!ctx) return { result: 'needsSignIn' };
+    if (!isOnline()) return { result: 'offline' };
+    if (!ctx.token) return { result: 'needsSignIn' };
+    try {
+      const value = await fn(ctx as RequestContext & { token: string });
+      ctx.check();
+      return { result: 'done', value };
+    } catch (error) {
+      return { result: await handleError(error, ctx) };
+    }
+  }
+
   return {
     api,
     outboxFor,
@@ -379,6 +399,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     addVoiceNote: (text: string) => addToWorkout((w) => addVoiceNote(w, text, new Date())),
     addVoiceNotes: (texts: string[]) => addToWorkout((w) => addVoiceNotes(w, texts, new Date())),
     addSets: (sets: NewSet[]) => addToWorkout((w) => addSets(w, sets, new Date())),
+    repeatWorkoutItem: (itemId: string) => addToWorkout((w) => duplicateItem(w, itemId, new Date())),
 
     async removeWorkoutItem(itemId: string): Promise<OpenWorkout | null> {
       const result = await changeWorkout((current) => ({ workout: current && removeItem(current, itemId) }));
@@ -461,6 +482,115 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async refreshFeed(options: { recheck: boolean }) {
       if (options.recheck && (await this.isMarkedNotMember())) await recheckMembership();
       return this.loadFeed();
+    },
+
+    async convertWorkoutVoiceNotes(workoutId: string): Promise<{ result: SyncResult; converted: number }> {
+      const res = await runOnlineMutation(async (ctx) => (await api.convertVoiceNotes(workoutId, ctx.token)).converted);
+      return { result: res.result, converted: res.value ?? 0 };
+    },
+
+    async deleteWorkout(workoutId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteWorkout(workoutId, ctx.token));
+      return res.result;
+    },
+
+    async updateWorkoutSets(workoutId: string, sets: WorkoutSet[]): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.updateWorkoutSets(workoutId, sets, ctx.token));
+      return res.result;
+    },
+
+    async toggleReaction(
+      workoutId: string,
+      emoji: ReactionEmoji,
+    ): Promise<{ result: SyncResult; active?: boolean; emoji?: ReactionEmoji | null }> {
+      const res = await runOnlineMutation((ctx) => api.toggleReaction(workoutId, emoji, ctx.token));
+      return { result: res.result, active: res.value?.active, emoji: res.value?.emoji };
+    },
+
+    async addComment(workoutId: string, body: string): Promise<{ result: SyncResult; comment?: WorkoutComment }> {
+      const res = await runOnlineMutation((ctx) => api.addComment(workoutId, body, ctx.token));
+      return { result: res.result, comment: res.value };
+    },
+
+    async deleteComment(commentId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteComment(commentId, ctx.token));
+      return res.result;
+    },
+
+    async loadNotifications(): Promise<{ result: SyncResult; page?: NotificationsPage }> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn' };
+      if (!isOnline()) return { result: 'offline' };
+      try {
+        const page = await api.listNotifications(ctx.token);
+        ctx.check();
+        return { result: 'done', page };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result };
+      }
+    },
+
+    async markNotificationsRead(opts: { ids?: string[]; all?: boolean }): Promise<{ result: SyncResult; updated?: number }> {
+      const res = await runOnlineMutation((ctx) => api.markNotificationsRead(opts, ctx.token));
+      return { result: res.result, updated: res.value?.updated };
+    },
+
+    async loadNotificationPrefs(): Promise<{ result: SyncResult; prefs?: NotificationPrefs }> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn' };
+      if (!isOnline()) return { result: 'offline' };
+      try {
+        const prefs = await api.getNotificationPrefs(ctx.token);
+        ctx.check();
+        return { result: 'done', prefs };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result };
+      }
+    },
+
+    async saveNotificationPrefs(prefs: NotificationPrefs): Promise<{ result: SyncResult; prefs?: NotificationPrefs }> {
+      const res = await runOnlineMutation((ctx) => api.updateNotificationPrefs(prefs, ctx.token));
+      return { result: res.result, prefs: res.value };
+    },
+
+    async getCachedPet(): Promise<PetProfile | null> {
+      const sub = getSession()?.sub;
+      if (!sub) return null;
+      return readJson<PetProfile | null>(`roku-pack.pet.${sub}`, null);
+    },
+
+    async loadPet(): Promise<{ result: SyncResult; pet: PetProfile | null }> {
+      const cached = await this.getCachedPet();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', pet: cached };
+      if (!isOnline()) return { result: 'offline', pet: cached };
+      try {
+        const pet = await api.getPet(ctx.token);
+        ctx.check();
+        if (pet) {
+          await storage.setItem(`roku-pack.pet.${ctx.sub}`, JSON.stringify(pet));
+        } else {
+          await storage.removeItem(`roku-pack.pet.${ctx.sub}`);
+        }
+        return { result: 'done', pet };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, pet: cached };
+      }
+    },
+
+    async savePet(pet: PetProfile): Promise<{ result: SyncResult; pet?: PetProfile }> {
+      const sub = getSession()?.sub;
+      if (sub) {
+        await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(pet));
+      }
+      const res = await runOnlineMutation((ctx) => api.savePet(pet, ctx.token));
+      if (res.result === 'done' && res.value && sub) {
+        await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(res.value));
+      }
+      return { result: res.result, pet: res.value ?? (res.result === 'offline' ? pet : undefined) };
     },
   };
 }

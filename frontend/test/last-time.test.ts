@@ -60,4 +60,9 @@ test('formatting', () => {
   expect(formatPastSet({ set: 1, reps: 10, weight_kg: 60 })).toBe('60 kg × 10');
   expect(formatLastSets(last.sets)).toBe('60 kg × 10, 60 kg × 8');
   expect(lastSetNumbered(last, 2)).toEqual({ set: 2, reps: 8, weight_kg: 60 });
+
+  expect(formatPastSet({ set: 1, reps: 12, weight_kg: 0 }, 'kg')).toBe('BW × 12');
+  expect(formatPastSet({ set: 1, reps: 12, weight_kg: 0 }, 'lb')).toBe('BW × 12');
+  expect(formatPastSet({ set: 1, reps: 5, weight_kg: 61.2 }, 'lb')).toBe('134.9 lb × 5');
+  expect(formatLastSets([{ set: 1, reps: 10, weight_kg: 61.2 }, { set: 2, reps: 8, weight_kg: 0 }], 'lb')).toBe('134.9 lb × 10, BW × 8');
 });

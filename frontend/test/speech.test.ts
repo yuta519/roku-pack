@@ -78,7 +78,7 @@ test('is available with SpeechRecognition or the webkit name, not without', () =
 test('listens continuously in the chosen language while held', () => {
   hold('ja-JP');
 
-  expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: false, started: 1 });
+  expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: true, started: 1 });
 });
 
 test('on release, what was said becomes one line, pauses included', () => {
@@ -103,6 +103,29 @@ test('a final result that arrives just after release is still added', () => {
   FakeRecognition.last.end();
 
   expect(onDone).toHaveBeenCalledWith('squat 80 five reps');
+});
+
+test('interim-only speech survives release when no final arrives (Android stop race)', () => {
+  const { session, onDone } = hold();
+  FakeRecognition.last.say('bench', false);
+  FakeRecognition.last.say('bench 60 kilo', false);
+
+  session.release();
+  FakeRecognition.last.end();
+
+  expect(onDone).toHaveBeenCalledWith('bench 60 kilo');
+});
+
+test('a final supersedes the interim instead of duplicating it', () => {
+  const { session, onDone } = hold();
+  FakeRecognition.last.say('bench 60', false);
+  FakeRecognition.last.say('bench 60 kilo');
+
+  session.release();
+  FakeRecognition.last.end();
+
+  expect(onDone).toHaveBeenCalledWith('bench 60 kilo');
+  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
 test('if the browser ends while still held, it restarts quietly and keeps what was said', () => {

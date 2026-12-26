@@ -1,20 +1,61 @@
 import type { Category } from '@/domain/categories';
+import type { PetProfile } from '@/domain/pet/pet';
+import type {
+  AuthorPet,
+  CardSet,
+  FeedItem,
+  Kudos,
+  ReactionEmoji,
+  VoiceNote,
+  Workout,
+  WorkoutCard,
+  WorkoutComment,
+  WorkoutSet,
+} from '@/domain/workout/types';
+
+export type {
+  AuthorPet,
+  CardSet,
+  FeedItem,
+  Kudos,
+  ReactionEmoji,
+  VoiceNote,
+  Workout,
+  WorkoutCard,
+  WorkoutComment,
+  WorkoutSet,
+};
 
 // Calls to the Roku Pack Apps Script web app (backend/Code.js).
 
 export type Exercise = { id: string; category: Category; name: string; name_ja?: string };
-// A set as sent: position is its order in the whole Workout (1..N).
-export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
-export type VoiceNote = { text: string; created_at: string };
-// A finished Workout, as sent with saveWorkout.
-export type Workout = { id: string; date: string; started_at: string; finished_at: string; sets: WorkoutSet[]; voice_notes: VoiceNote[] };
-
-// A Workout as History and Activity show it: each set with its exercise's name and category.
-export type CardSet = WorkoutSet & { exercise: string; exercise_ja?: string; category: string };
-export type WorkoutCard = Omit<Workout, 'sets'> & { sets: CardSet[] };
 export type History = { workouts: WorkoutCard[] };
-export type FeedItem = WorkoutCard & { author: string; isYou: boolean };
 export type FeedPage = { items: FeedItem[]; nextCursor: string | null };
+
+export type NotificationType = 'friend_activity' | 'kudos' | 'comments';
+
+export type AppNotification = {
+  id: string;
+  actor_id: string;
+  actor_name: string;
+  type: NotificationType;
+  workout_id: string;
+  message: string;
+  read: boolean;
+  created_at: string;
+};
+
+export type NotificationPrefs = {
+  enabled: boolean;
+  friend_activity: boolean;
+  kudos: boolean;
+  comments: boolean;
+};
+
+export type NotificationsPage = {
+  notifications: AppNotification[];
+  unread_count: number;
+};
 
 // The script refused the sign-in (missing, invalid or expired token).
 export class AuthError extends Error {}
@@ -35,8 +76,20 @@ export type ApiClient = {
   // The canonical exercise: the existing one with the same name in the category, or this one.
   addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
   saveWorkout(workout: Workout, idToken?: string): Promise<void>;
+  convertVoiceNotes(workoutId: string, idToken?: string): Promise<{ converted: number }>;
+  deleteWorkout(workoutId: string, idToken?: string): Promise<void>;
+  updateWorkoutSets(workoutId: string, sets: WorkoutSet[], idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
   feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
+  toggleReaction(workoutId: string, emoji: ReactionEmoji, idToken?: string): Promise<{ active: boolean; emoji: ReactionEmoji | null }>;
+  addComment(workoutId: string, body: string, idToken?: string): Promise<WorkoutComment>;
+  deleteComment(commentId: string, idToken?: string): Promise<void>;
+  listNotifications(idToken?: string): Promise<NotificationsPage>;
+  markNotificationsRead(opts: { ids?: string[]; all?: boolean }, idToken?: string): Promise<{ updated: number }>;
+  getNotificationPrefs(idToken?: string): Promise<NotificationPrefs>;
+  updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
+  getPet(idToken?: string): Promise<PetProfile | null>;
+  savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -99,6 +152,16 @@ export function createApiClient(options: {
     async saveWorkout(workout, idToken) {
       await call('saveWorkout', { workout }, idToken);
     },
+    async convertVoiceNotes(workoutId, idToken) {
+      const data = await call('convertVoiceNotes', { workoutId }, idToken);
+      return { converted: typeof data.converted === 'number' ? data.converted : 0 };
+    },
+    async deleteWorkout(workoutId, idToken) {
+      await call('deleteWorkout', { workoutId }, idToken);
+    },
+    async updateWorkoutSets(workoutId, sets, idToken) {
+      await call('updateWorkoutSets', { workoutId, sets }, idToken);
+    },
     async history(idToken) {
       const data = await call('history', {}, idToken);
       return { workouts: data.workouts ?? [] };
@@ -106,6 +169,50 @@ export function createApiClient(options: {
     async feed(cursor, idToken) {
       const data = await call('feed', cursor ? { cursor } : {}, idToken);
       return { items: data.items ?? [], nextCursor: data.nextCursor ?? null };
+    },
+    async toggleReaction(workoutId, emoji, idToken) {
+      const data = await call('toggleReaction', { workoutId, emoji }, idToken);
+      return { active: Boolean(data.active), emoji: (data.emoji ?? null) as ReactionEmoji | null };
+    },
+    async addComment(workoutId, body, idToken) {
+      const data = await call('addComment', { workoutId, body }, idToken);
+      if (!data.comment || typeof data.comment.id !== 'string') throw new ApiError('bad_response');
+      return data.comment;
+    },
+    async deleteComment(commentId, idToken) {
+      await call('deleteComment', { commentId }, idToken);
+    },
+    async listNotifications(idToken) {
+      const data = await call('listNotifications', {}, idToken);
+      return {
+        notifications: Array.isArray(data.notifications) ? data.notifications : [],
+        unread_count: typeof data.unread_count === 'number' ? data.unread_count : 0,
+      };
+    },
+    async markNotificationsRead(opts, idToken) {
+      const data = await call('markNotificationsRead', opts, idToken);
+      return { updated: typeof data.updated === 'number' ? data.updated : 0 };
+    },
+    async getNotificationPrefs(idToken) {
+      const data = await call('getNotificationPrefs', {}, idToken);
+      if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
+      return data.prefs as NotificationPrefs;
+    },
+    async updateNotificationPrefs(prefs, idToken) {
+      const data = await call('updateNotificationPrefs', prefs, idToken);
+      if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
+      return data.prefs as NotificationPrefs;
+    },
+    async getPet(idToken) {
+      const data = await call('getPet', {}, idToken);
+      if (data.pet === null || data.pet === undefined) return null;
+      if (typeof data.pet !== 'object') throw new ApiError('bad_response');
+      return data.pet as PetProfile;
+    },
+    async savePet(pet, idToken) {
+      const data = await call('savePet', pet, idToken);
+      if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
+      return data.pet as PetProfile;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { monthCells, shiftMonth } from '@/domain/calendar';
+import { monthCells, shiftMonth } from '@/features/history/calendar';
 
 test('December 2026: starts Tuesday, 31 days, active and today marked', () => {
   const cells = monthCells(2026, 11, new Set(['2026-12-16', '2026-12-19']), '2026-12-19');

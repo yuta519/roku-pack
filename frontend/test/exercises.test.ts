@@ -1,5 +1,15 @@
-import type { Exercise } from '@/infra/api-client';
-import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
+import type { Exercise, WorkoutCard } from '@/infra/api-client';
+import {
+  addExerciseOffer,
+  closeMatch,
+  exerciseDisplayName,
+  exercisesIn,
+  findSameName,
+  mergeCatalog,
+  normaliseName,
+  recentExercises,
+  searchAllExercises,
+} from '@/domain/exercises';
 
 const ex = (id: string, category: Exercise['category'], name: string): Exercise => ({ id, category, name });
 const catalog = [ex('1', 'chest', 'Incline press'), ex('2', 'chest', 'Bench press'), ex('3', 'legs', 'Squat'), ex('4', 'chest', 'Dip')];
@@ -66,5 +76,66 @@ describe('Japanese names', () => {
     expect(exercisesIn([bench, dip], 'chest', 'プレス').map((e) => e.id)).toEqual(['2']);
     expect(findSameName([bench], 'chest', 'ベンチプレス')?.id).toBe('2');
     expect(addExerciseOffer([bench], 'chest', 'ベンチプレス')).toBe('none');
+  });
+});
+
+describe('searchAllExercises', () => {
+  const bilingual: Exercise[] = [
+    { id: '1', category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' },
+    { id: '2', category: 'legs', name: 'Squat', name_ja: 'スクワット' },
+    { id: '3', category: 'back', name: 'Lat pulldown', name_ja: 'ラットプルダウン' },
+    { id: '4', category: 'legs', name: 'Leg press' },
+  ];
+
+  test('returns empty for blank queries', () => {
+    expect(searchAllExercises(bilingual, '')).toEqual([]);
+    expect(searchAllExercises(bilingual, '   ')).toEqual([]);
+  });
+
+  test('matches across all categories by English or Japanese name, sorted by English name', () => {
+    expect(searchAllExercises(bilingual, 'press').map((e) => e.id)).toEqual(['1', '4']);
+    expect(searchAllExercises(bilingual, 'スクワ').map((e) => e.id)).toEqual(['2']);
+    expect(searchAllExercises(bilingual, 'プル').map((e) => e.id)).toEqual(['3']);
+  });
+});
+
+describe('recentExercises', () => {
+  const items: Exercise[] = [
+    ex('1', 'chest', 'Bench press'),
+    ex('2', 'legs', 'Squat'),
+    ex('3', 'back', 'Row'),
+    ex('4', 'shoulders', 'Overhead press'),
+    ex('5', 'arms', 'Curl'),
+    ex('6', 'core', 'Plank'),
+    ex('7', 'cardio', 'Run'),
+  ];
+
+  const card = (id: string, started_at: string, exerciseIds: string[]): WorkoutCard => ({
+    id,
+    date: started_at.slice(0, 10),
+    started_at,
+    finished_at: started_at,
+    voice_notes: [],
+    sets: exerciseIds.map((exercise_id, i) => ({
+      exercise_id,
+      position: i + 1,
+      reps: 10,
+      weight_kg: 50,
+      exercise: exercise_id,
+      category: 'other',
+    })),
+  });
+
+  test('orders most-recently-used first, deduplicates via aliases, skips missing catalog items, and caps at limit', () => {
+    const history = [
+      card('w1', '2026-12-01T10:00:00Z', ['1', '2', '3']),
+      card('w2', '2026-12-03T10:00:00Z', ['4', 'local-1', 'missing']),
+      card('w3', '2026-12-02T10:00:00Z', ['5', '6', '7']),
+    ];
+    const aliases = { 'local-1': '1' };
+
+    expect(recentExercises(history, items, aliases).map((e) => e.id)).toEqual(['4', '1', '5', '6', '7', '2']);
+    expect(recentExercises(history, items, aliases, 3).map((e) => e.id)).toEqual(['4', '1', '5']);
+    expect(recentExercises([], items, aliases)).toEqual([]);
   });
 });

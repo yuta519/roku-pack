@@ -2,6 +2,7 @@ import type { CardSet, WorkoutCard } from '@/infra/api-client';
 import { exerciseDisplayName } from '@/domain/exercises';
 import type { SpeechLanguage } from '@/infra/speech';
 import { formatShortDate } from '@/domain/last-time';
+import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { OutboxItem } from '@/infra/outbox';
 import { localDate } from '@/domain/time';
 
@@ -34,14 +35,14 @@ export function workoutDuration(startedAt: string, finishedAt: string): string {
 }
 
 // Big numbers on the card. Null for a voice-only Workout.
-export function cardStats(sets: CardSet[]): { exercises: number; sets: number; kg: string } | null {
+export function cardStats(sets: CardSet[], unit: WeightUnit = 'kg'): { exercises: number; sets: number; kg: string } | null {
   if (sets.length === 0) return null;
-  const kg = sets.reduce((sum, s) => sum + s.reps * s.weight_kg, 0);
-  return { exercises: new Set(sets.map((s) => s.exercise_id)).size, sets: sets.length, kg: kg.toLocaleString('en-US', { maximumFractionDigits: 1 }) };
+  const total = sets.reduce((sum, s) => sum + s.reps * toDisplayWeight(s.weight_kg, unit), 0);
+  return { exercises: new Set(sets.map((s) => s.exercise_id)).size, sets: sets.length, kg: total.toLocaleString('en-US', { maximumFractionDigits: 1 }) };
 }
 
 // "Squat 80 kg × 8, × 8 · 85 kg × 6": one line per exercise, in workout order; a repeated weight is not written again.
-export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US'): { exercise_id: string; exercise: string; detail: string }[] {
+export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US', unit: WeightUnit = 'kg'): { exercise_id: string; exercise: string; detail: string }[] {
   const groups = new Map<string, { exercise: string; sets: CardSet[] }>();
   for (const s of [...sets].sort((a, b) => a.position - b.position)) {
     const group = groups.get(s.exercise_id) ?? { exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language), sets: [] };
@@ -52,11 +53,51 @@ export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US'): {
     let detail = '';
     let lastKg: number | null = null;
     for (const s of group.sets) {
-      detail += s.weight_kg === lastKg ? `, × ${s.reps}` : `${detail ? ' · ' : ''}${s.weight_kg} kg × ${s.reps}`;
+      if (s.weight_kg === lastKg) {
+        detail += `, × ${s.reps}`;
+      } else {
+        const label = s.weight_kg === 0 ? 'BW' : `${toDisplayWeight(s.weight_kg, unit)} ${unit}`;
+        detail += `${detail ? ' · ' : ''}${label} × ${s.reps}`;
+      }
       lastKg = s.weight_kg;
     }
     return { exercise_id, exercise: group.exercise, detail };
   });
+}
+
+export function formatSetWeight(weight: number): string {
+  return Number.isFinite(weight) ? weight.toFixed(1) : '0.0';
+}
+
+// Grouped sets in workout order for set-per-row card rendering (no unit suffix; card header states the unit).
+export function exerciseGroups(
+  sets: CardSet[],
+  language: SpeechLanguage = 'en-US',
+  unit: WeightUnit = 'kg',
+): { exercise_id: string; exercise: string; exerciseName: string; category: string; sets: { setNumber: number; reps: number; weight_kg: number; value: string }[] }[] {
+  const groups = new Map<string, { exercise: string; exerciseName: string; category: string; sets: CardSet[] }>();
+  for (const s of [...sets].sort((a, b) => a.position - b.position)) {
+    const group = groups.get(s.exercise_id) ?? {
+      exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language),
+      exerciseName: s.exercise,
+      category: s.category,
+      sets: [],
+    };
+    group.sets.push(s);
+    groups.set(s.exercise_id, group);
+  }
+  return [...groups].map(([exercise_id, group]) => ({
+    exercise_id,
+    exercise: group.exercise,
+    exerciseName: group.exerciseName,
+    category: group.category,
+    sets: group.sets.map((s, index) => ({
+      setNumber: index + 1,
+      reps: s.reps,
+      weight_kg: s.weight_kg,
+      value: s.weight_kg === 0 ? `BW × ${s.reps}` : `${formatSetWeight(toDisplayWeight(s.weight_kg, unit))} × ${s.reps}`,
+    })),
+  }));
 }
 
 // For Copy on "Couldn't save".
@@ -75,19 +116,7 @@ export function avatarColorIndex(name: string, count: number): number {
   return hash % count;
 }
 
-// A finished Workout still waiting to be sent, as History shows it.
-export function cardFromQueued(item: Extract<OutboxItem, { kind: 'workout' }>): WorkoutCard {
-  const { workout, exercises } = item;
-  return {
-    ...workout,
-    sets: workout.sets.map((s) => ({
-      ...s,
-      exercise: exercises[s.exercise_id]?.name ?? 'Exercise',
-      exercise_ja: exercises[s.exercise_id]?.name_ja,
-      category: exercises[s.exercise_id]?.category ?? 'other',
-    })),
-  };
-}
+export { cardFromQueued } from '@/infra/outbox';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

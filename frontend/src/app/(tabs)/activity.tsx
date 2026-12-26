@@ -1,37 +1,58 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
-import type { FeedItem } from '@/infra/api-client';
+import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
+import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadLogPreferences } from '@/infra/log-preferences';
+import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
+import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useSessionChange } from '@/ui/use-session';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { WorkoutCard } from '@/ui/WorkoutCard';
+import { UserProfileModal } from '@/ui/UserProfileModal';
+import { RankingsModal } from '@/ui/RankingsModal';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
   const styles = useStyles();
+  const theme = useTheme();
+  const { t } = useI18n();
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [result, setResult] = useState<SyncResult>('done');
-  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const refreshingRef = useRef(false);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+  const [selectedMember, setSelectedMember] = useState<{ author: string; isYou: boolean } | null>(null);
+  const [rankingsOpen, setRankingsOpen] = useState(false);
+  
+  useEffect(() => subscribeWeightUnit(setWeightUnit), []);
+  useEffect(() => subscribeLanguage(setLanguage), []);
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
-    loadLogPreferences().then((p) => setLanguage(p.language));
+    loadLogPreferences().then((p) => {
+      setLanguage(p.language);
+      setWeightUnit(p.weightUnit);
+    });
     if (!getSignedInUser()) {
       router.replace('/');
       return;
     }
+    if (refreshingRef.current) return;
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
-    setLoading(true);
+    refreshingRef.current = true;
+    setRefreshing(true);
     try {
       const loaded = await services.refreshFeed(options);
       if (getSession()?.generation !== generation) return;
@@ -40,14 +61,15 @@ export default function ActivityScreen() {
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     } finally {
-      setLoading(false);
+      refreshingRef.current = false;
+      setRefreshing(false);
     }
   }, []);
 
   async function loadMore() {
-    if (!feed.nextCursor || loading) return;
+    if (!feed.nextCursor || loadingMore || refreshing) return;
     const generation = getSession()?.generation;
-    setLoading(true);
+    setLoadingMore(true);
     try {
       const more = await services.loadMoreFeed(feed.nextCursor);
       if (getSession()?.generation !== generation) return;
@@ -63,16 +85,127 @@ export default function ActivityScreen() {
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
     } finally {
-      setLoading(false);
+      setLoadingMore(false);
     }
   }
 
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
-    setResult('done');
+    setResult('done'); setSelectedMember(null); setRankingsOpen(false);
     refresh();
   });
+
+  const handleToggleReaction = useCallback(async (item: FeedItem, emoji: ReactionEmoji) => {
+    if (!canReactToWorkout(item.isYou)) return;
+    const generation = getSession()?.generation;
+    const previousKudos = item.kudos ?? [];
+    const author = getSignedInUser()?.name ?? 'You';
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, kudos: applyReactionToggle(entry.kudos ?? [], { emoji, author, created_at: new Date().toISOString() }) }
+          : entry,
+      ),
+    }));
+    try {
+      const res = await services.toggleReaction(item.id, emoji);
+      if (getSession()?.generation !== generation) return;
+      if (res.result !== 'done') {
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, kudos: previousKudos } : entry)),
+        }));
+        setResult(res.result);
+      }
+    } catch (error) {
+      if (error instanceof AccountChangedError) return;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, kudos: previousKudos } : entry)),
+      }));
+    }
+  }, []);
+
+  const handleAddComment = useCallback(async (item: FeedItem, body: string): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const previousComments = item.comments ?? [];
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: WorkoutComment = {
+      id: tempId,
+      workout_id: item.id,
+      author: getSignedInUser()?.name ?? 'You',
+      isYou: true,
+      body,
+      created_at: new Date().toISOString(),
+    };
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id ? { ...entry, comments: [...(entry.comments ?? []), optimistic] } : entry,
+      ),
+    }));
+    try {
+      const res = await services.addComment(item.id, body);
+      if (getSession()?.generation !== generation) return false;
+      if (res.result === 'done' && res.comment) {
+        const saved = res.comment;
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) =>
+            entry.id === item.id
+              ? { ...entry, comments: (entry.comments ?? []).map((c) => (c.id === tempId ? saved : c)) }
+              : entry,
+          ),
+        }));
+        return true;
+      }
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+      setResult(res.result);
+      return false;
+    } catch (error) {
+      if (error instanceof AccountChangedError) return false;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+      return false;
+    }
+  }, []);
+
+  const handleDeleteComment = useCallback(async (item: FeedItem, commentId: string) => {
+    const generation = getSession()?.generation;
+    const previousComments = item.comments ?? [];
+    setFeed((current) => ({
+      ...current,
+      items: current.items.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, comments: (entry.comments ?? []).filter((c) => c.id !== commentId) }
+          : entry,
+      ),
+    }));
+    try {
+      const res = await services.deleteComment(commentId);
+      if (getSession()?.generation !== generation) return;
+      if (res !== 'done') {
+        setFeed((current) => ({
+          ...current,
+          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+        }));
+        setResult(res);
+      }
+    } catch (error) {
+      if (error instanceof AccountChangedError) return;
+      setFeed((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+      }));
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,17 +216,24 @@ export default function ActivityScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="Activity"
+        title={t('tabActivity')}
         account
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh the feed"
-            disabled={loading}
-            style={styles.headerButton}
+            accessibilityLabel={t('refresh')}
+            disabled={refreshing}
+            style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
             onPress={() => refresh({ recheck: true })}
           >
-            <Text style={styles.headerButtonText}>↻ Refresh</Text>
+            {refreshing ? (
+              <>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={styles.headerButtonText}>{t('refreshing')}</Text>
+              </>
+            ) : (
+              <Text style={styles.headerButtonText}>{t('refresh')}</Text>
+            )}
           </Pressable>
         }
       />
@@ -102,26 +242,63 @@ export default function ActivityScreen() {
         contentContainerStyle={styles.scrollContent}
         data={feed.items}
         keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => refresh({ recheck: true })}
+            tintColor={theme.accent}
+            colors={[theme.accent]}
+          />
+        }
         ListHeaderComponent={
           <>
-            {result === 'offline' && <Text style={styles.status}>Offline · showing saved feed</Text>}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-start', marginBottom: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Rankings"
+                style={styles.softButton}
+                onPress={() => setRankingsOpen(true)}
+              >
+                <Text style={styles.softButtonText}>Rankings</Text>
+              </Pressable>
+            </View>
+            {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}
             <SyncProblem result={result} onSignedIn={() => refresh()} />
           </>
         }
         ListEmptyComponent={
           // A non-member sees only the message.
-          result === 'notMember' ? undefined : <Text style={styles.note}>{loading ? 'Loading…' : 'No workouts yet.'}</Text>
+          result === 'notMember' ? undefined : <Text style={styles.note}>{refreshing ? t('loading') : t('noWorkoutsYet')}</Text>
         }
         renderItem={({ item }) => (
-          <WorkoutCard card={item} name={item.isYou ? 'You' : item.author} avatarName={item.author} picture={item.isYou ? getSignedInUser()?.picture : undefined} language={language} />
+          <WorkoutCard
+            card={item}
+            name={item.isYou ? t('you') : item.author}
+            avatarName={item.author}
+            picture={item.isYou ? getSignedInUser()?.picture : undefined}
+            language={language}
+            weightUnit={weightUnit}
+            isOwnWorkout={item.isYou}
+            authorPet={item.authorPet}
+            onToggleReaction={item.isYou ? undefined : (emoji) => handleToggleReaction(item, emoji)}
+            onAddComment={(body) => handleAddComment(item, body)}
+            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)} onPressAuthor={() => setSelectedMember({ author: item.author, isYou: item.isYou })}
+          />
         )}
         ListFooterComponent={
           feed.nextCursor ? (
-            <Pressable style={styles.softButton} disabled={loading} onPress={loadMore}>
-              <Text style={styles.softButtonText}>{loading ? 'Loading…' : 'Load more'}</Text>
+            <Pressable style={styles.softButton} disabled={loadingMore} onPress={loadMore}>
+              <Text style={styles.softButtonText}>{loadingMore ? t('loading') : t('loadMore')}</Text>
             </Pressable>
           ) : undefined
         }
+      /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} onClose={() => setSelectedMember(null)} />)}
+      <RankingsModal
+        visible={rankingsOpen}
+        items={feed.items}
+        weightUnit={weightUnit}
+        currentUserPicture={getSignedInUser()?.picture}
+        onClose={() => setRankingsOpen(false)}
       />
     </View>
   );

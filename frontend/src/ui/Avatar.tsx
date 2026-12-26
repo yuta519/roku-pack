@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, Text, View } from 'react-native';
 
-import { avatarColorIndex, avatarInitial } from '@/domain/cards';
+import { avatarColorIndex, avatarInitial } from '@/ui/cards';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 

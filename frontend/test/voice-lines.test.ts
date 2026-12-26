@@ -1,4 +1,4 @@
-import { joinLines, newLine, removeSubmittedLines } from '@/features/log/voice-lines';
+import { duplicateLine, joinLines, newLine, removeSubmittedLines } from '@/features/log/voice-lines';
 
 test('joins the non-empty lines, one per line of text', () => {
   expect(joinLines([newLine(' bench 60 '), newLine(''), newLine('squat 80')])).toBe('bench 60\nsquat 80');
@@ -24,4 +24,18 @@ test('a line changed only by spaces during Save was still submitted, so it is cl
   const current = [{ ...a, text: '  bench 60 ' }];
 
   expect(removeSubmittedLines(current, [a])).toEqual([]);
+});
+
+test('duplicateLine appends a copy with a new id when non-empty, otherwise returns unchanged', () => {
+  const a = newLine('bench 60 for 8');
+  const b = newLine('   ');
+  const lines = [a, b];
+
+  const duplicated = duplicateLine(lines, a.id);
+  expect(duplicated).toHaveLength(3);
+  expect(duplicated[2].text).toBe('bench 60 for 8');
+  expect(duplicated[2].id).not.toBe(a.id);
+
+  expect(duplicateLine(lines, b.id)).toBe(lines);
+  expect(duplicateLine(lines, 999_999)).toBe(lines);
 });

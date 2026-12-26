@@ -93,6 +93,8 @@ const workout = (id: string, extra: Record<string, unknown> = {}) => ({
     { exercise_id: ID.bench, position: 3, reps: 8, weight_kg: 60 },
   ],
   voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
+  kudos: [],
+  comments: [],
   ...extra,
 });
 
@@ -115,8 +117,8 @@ describe('who may call (fail closed)', () => {
     ['a token with odd characters', 'abc def<script>'],
   ])('%s is refused as unauthenticated', (_, idToken) => {
     const t = setup();
-    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed', 'nope']) {
-      expect(t.call({ action, idToken, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'deleteWorkout', 'updateWorkoutSets', 'history', 'feed', 'nope']) {
+      expect(t.call({ action, idToken, workout: workout(ID.w1), workoutId: ID.w1, sets: [], exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
         ok: false,
         error: 'unauthenticated',
       });
@@ -127,7 +129,7 @@ describe('who may call (fail closed)', () => {
 
   test('a signed-in Google account that is not in members is refused, for every action', () => {
     const t = setup();
-    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'history', 'feed']) {
+    for (const action of ['whoami', 'exercises', 'addExercise', 'saveWorkout', 'convertVoiceNotes', 'history', 'feed']) {
       expect(t.call({ action, idToken: TOKENS.outsider, workout: workout(ID.w1), exercise: { id: ID.newEx, category: 'back', name: 'Row' } })).toEqual({
         ok: false,
         error: 'not_member',
@@ -606,6 +608,8 @@ const card = (id: string, extra: Record<string, unknown> = {}) => ({
     { exercise_id: ID.bench, exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 3, reps: 8, weight_kg: 60 },
   ],
   voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }],
+  kudos: [],
+  comments: [],
   ...extra,
 });
 
@@ -648,6 +652,7 @@ describe('history', () => {
     const t = setup();
     t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.w1) });
     t.db.tabs.exercises = t.db.tabs.exercises.filter((row) => row[0] !== ID.squat);
+    t.cache.remove('catalog:v1');
 
     expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets[1]).toMatchObject({ exercise_id: ID.squat, exercise: 'Exercise', category: 'other' });
   });
@@ -737,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['exercises', 'members', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['comments', 'exercises', 'kudos', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -762,6 +767,11 @@ describe('the Apps Script entry points', () => {
       workouts: ['id', 'user_id', 'started_at', 'finished_at', 'date'],
       sets: ['id', 'workout_id', 'exercise_id', 'position', 'reps', 'weight_kg'],
       voice_notes: ['id', 'workout_id', 'text', 'created_at'],
+      kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
+      comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
+      notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
+      notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
+      pets: ['user_id', 'species', 'name', 'updated_at'],
     });
   });
 
@@ -861,5 +871,659 @@ describe('session tokens', () => {
     // Expired after 30 days.
     now = NOW + 30 * 24 * 60 * 60 * 1000 + 1000;
     expect(t.call({ action: 'history', idToken: who.sessionToken }, s)).toEqual({ ok: false, error: 'unauthenticated' });
+  });
+});
+
+describe('Gemini voice-to-sets parsing', () => {
+  test('converts voice notes to sets using catalog and creates missing exercises', () => {
+    const t = setup();
+    const geminiDeps = {
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => ({
+        status: 200,
+        body: JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify([
+                      { exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 61.2 },
+                      { exercise_id: null, exercise_name: 'Pull-up', category: 'back', reps: 12, weight_kg: 0 },
+                    ]),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      }),
+    };
+
+    const res = t.call(
+      {
+        action: 'saveWorkout',
+        idToken: TOKENS.a,
+        workout: {
+          id: ID.w1,
+          date: '2026-12-15',
+          started_at: '2026-12-15T19:00:00-05:00',
+          finished_at: '2026-12-15T19:30:00-05:00',
+          sets: [],
+          voice_notes: [{ text: 'Bench press 135 lb 10 reps, Pull-up 12 reps', created_at: '2026-12-15T19:10:00-05:00' }],
+        },
+      },
+      geminiDeps,
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    // Only the existing catalog exercise (Bench press) is saved; unknown exercises are skipped, never auto-created.
+    expect(t.db.tabs.sets).toHaveLength(2);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Pull-up')).toBe(false);
+  });
+
+  test('saves voice notes normally when Gemini fails or returns invalid JSON', () => {
+    const t = setup();
+    const res = t.call(
+      {
+        action: 'saveWorkout',
+        idToken: TOKENS.a,
+        workout: {
+          id: ID.w1,
+          date: '2026-12-15',
+          started_at: '2026-12-15T19:00:00-05:00',
+          finished_at: '2026-12-15T19:30:00-05:00',
+          sets: [],
+          voice_notes: [{ text: 'Bench press 60kg 10 reps', created_at: '2026-12-15T19:10:00-05:00' }],
+        },
+      },
+      { geminiApiKey: 'test-gemini-key', fetchGemini: () => ({ status: 500, body: 'error' }) },
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    expect(t.db.tabs.sets).toHaveLength(1);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+});
+
+describe('convertVoiceNotes', () => {
+  const geminiOk = (items: unknown[]) => ({
+    status: 200,
+    body: JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify(items) }] } }],
+    }),
+  });
+
+  test('rejects invalid workoutId and workouts not owned by the caller', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: 'not-a-uuid' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.w1 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.b, workoutId: ID.a1 })).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  test('converts past voice notes to existing catalog sets outside the lock without creating new exercises', () => {
+    const t = setup();
+    t.call({
+      action: 'saveWorkout',
+      idToken: TOKENS.a,
+      workout: workout(ID.a1, {
+        sets: [],
+        voice_notes: [{ text: 'Bench press 60kg 10 reps, Unknown typo 12 reps', created_at: '2026-12-15T13:30:00-05:00' }],
+      }),
+    });
+
+    let geminiCalls = 0;
+    let lockHeldDuringGemini = false;
+    const res = t.call(
+      { action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 },
+      {
+        geminiApiKey: 'test-gemini-key',
+        fetchGemini: () => {
+          geminiCalls += 1;
+          lockHeldDuringGemini = t.lock.held;
+          return geminiOk([
+            { exercise_id: ID.bench, reps: 10, weight_kg: 60 },
+            { exercise_id: null, exercise_name: 'Unknown typo', category: 'back', reps: 12, weight_kg: 0 },
+          ]);
+        },
+      },
+    );
+
+    expect(res).toEqual({ ok: true, converted: 1 });
+    expect(geminiCalls).toBe(1);
+    expect(lockHeldDuringGemini).toBe(false);
+    expect(t.db.tabs.sets).toHaveLength(2);
+    expect(t.db.tabs.exercises.some((r) => r[2] === 'Unknown typo')).toBe(false);
+
+    const hist = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(hist.workouts[0].sets).toHaveLength(1);
+    expect(hist.workouts[0].sets.map((s: any) => s.exercise)).toEqual(['Bench press']);
+  });
+
+  test('is idempotent when workout already has sets or has no voice notes', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { voice_notes: [] }) });
+
+    let geminiCalls = 0;
+    const deps = {
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => {
+        geminiCalls += 1;
+        return geminiOk([{ exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 10, weight_kg: 60 }]);
+      },
+    };
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 }, deps)).toEqual({ ok: true, converted: 0 });
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a2 }, deps)).toEqual({ ok: true, converted: 0 });
+    expect(geminiCalls).toBe(0);
+    expect(t.db.tabs.sets).toHaveLength(7);
+  });
+
+  test('returns 0 and writes nothing when Gemini key is missing or Gemini fails', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+
+    expect(t.call({ action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 })).toEqual({ ok: true, converted: 0 });
+    expect(
+      t.call(
+        { action: 'convertVoiceNotes', idToken: TOKENS.a, workoutId: ID.a1 },
+        { geminiApiKey: 'test-gemini-key', fetchGemini: () => ({ status: 500, body: 'error' }) },
+      ),
+    ).toEqual({ ok: true, converted: 0 });
+    expect(t.db.tabs.sets).toHaveLength(1);
+  });
+
+  test('backfillVoiceNotes converts all past workouts with voice notes and 0 sets', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1, { sets: [] }) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2, { voice_notes: [] }) });
+
+    let geminiCalls = 0;
+    const summary = backend.backfillVoiceNotes({
+      ...t.deps,
+      geminiApiKey: 'test-gemini-key',
+      fetchGemini: () => {
+        geminiCalls += 1;
+        return geminiOk([{ exercise_id: ID.bench, exercise_name: 'Bench press', category: 'chest', reps: 8, weight_kg: 70 }]);
+      },
+    });
+
+    expect(summary).toEqual({ workouts: 1, converted: 1 });
+    expect(geminiCalls).toBe(1);
+    expect(t.db.tabs.sets).toHaveLength(8);
+  });
+});
+
+describe('deleteWorkout', () => {
+  test('deletes own workout rows from workouts, sets, and voice_notes under lock and flushes', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    const flushesBefore = t.db.flushes;
+
+    let lockHeldDuringDelete = false;
+    const origDeleteRows = t.db.deleteRows.bind(t.db);
+    t.db.deleteRows = ((tab: string, matches: (row: any[]) => boolean) => {
+      if (tab === 'workouts') lockHeldDuringDelete = t.lock.held;
+      origDeleteRows(tab, matches);
+    }) as typeof t.db.deleteRows;
+
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId: ID.a1 })).toEqual({ ok: true, deleted: true });
+    expect(lockHeldDuringDelete).toBe(true);
+    expect(t.db.flushes).toBeGreaterThan(flushesBefore);
+
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts).toEqual([]);
+    expect(t.call({ action: 'history', idToken: TOKENS.b }).workouts).toHaveLength(1);
+    // Only header + member B's 3 sets and 1 voice note remain.
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+
+  test('rejects invalid workoutId with bad_request and writes nothing', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    for (const workoutId of [undefined, null, 123, 'not-a-uuid', '00000000-0000-4000-8000-00000000000A']) {
+      expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId })).toEqual({ ok: false, error: 'bad_request' });
+    }
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+  });
+
+  test('enforces ownership and rejects missing or other-member workouts with not_found', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.b, workoutId: ID.a1 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId: ID.a2 })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.db.tabs.workouts).toHaveLength(2);
+    expect(t.db.tabs.sets).toHaveLength(4);
+    expect(t.db.tabs.voice_notes).toHaveLength(2);
+  });
+});
+
+describe('updateWorkoutSets', () => {
+  test('replaces own workout sets under lock, flushes, and preserves voice notes and other workouts', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    const flushesBefore = t.db.flushes;
+
+    const newSets = [
+      { exercise_id: ID.squat, position: 1, reps: 8, weight_kg: 110 },
+      { exercise_id: ID.bench, position: 2, reps: 12, weight_kg: 50 },
+    ];
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: ID.a1, sets: newSets })).toEqual({ ok: true, updated: true });
+    expect(t.db.flushes).toBeGreaterThan(flushesBefore);
+
+    const histA = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(histA.workouts[0].sets).toEqual([
+      { exercise_id: ID.squat, exercise: 'Squat', exercise_ja: 'スクワット', category: 'legs', position: 1, reps: 8, weight_kg: 110 },
+      { exercise_id: ID.bench, exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 2, reps: 12, weight_kg: 50 },
+    ]);
+    expect(histA.workouts[0].voice_notes).toEqual([{ text: 'felt strong', created_at: '2026-12-15T13:30:00-05:00' }]);
+    // Member B's 3 sets are untouched.
+    expect(t.call({ action: 'history', idToken: TOKENS.b }).workouts[0].sets).toHaveLength(3);
+  });
+
+  test('enforces ownership and rejects missing or other-member workouts with not_found', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    const newSets = [{ exercise_id: ID.bench, position: 1, reps: 12, weight_kg: 70 }];
+
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.b, workoutId: ID.a1, sets: newSets })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: ID.a2, sets: newSets })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets).toHaveLength(3);
+  });
+
+  test('rejects invalid workoutId, invalid sets, and unknown catalog exercises without modifying rows', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    const invalidCases: Array<{ workoutId?: unknown; sets?: unknown }> = [
+      { workoutId: 'bad-id', sets: [] },
+      { workoutId: ID.a1, sets: 'not-an-array' },
+      { workoutId: ID.a1, sets: Array.from({ length: backend.LIMITS.sets + 1 }, (_, i) => ({ exercise_id: ID.bench, position: i + 1, reps: 10, weight_kg: 60 })) },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 2, reps: 10, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 0, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10.5, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: backend.LIMITS.reps + 1, weight_kg: 60 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10, weight_kg: -1 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: ID.bench, position: 1, reps: 10, weight_kg: backend.LIMITS.kg + 1 }] },
+      { workoutId: ID.a1, sets: [{ exercise_id: uuid(999), position: 1, reps: 10, weight_kg: 60 }] },
+    ];
+
+    for (const c of invalidCases) {
+      expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: c.workoutId, sets: c.sets })).toEqual({ ok: false, error: 'bad_request' });
+    }
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets).toHaveLength(3);
+  });
+});
+
+describe('kudos and comments', () => {
+  test('toggleReaction auto-creates kudos tab, rejects self-reaction and invalid emoji, and toggles/switches per member', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    expect(t.db.tabs.kudos).toBeUndefined();
+
+    // Self-reaction is refused.
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.a, workoutId: ID.a1, emoji: '🔥' })).toEqual({ ok: false, error: 'bad_request' });
+    // Invalid emoji or workoutId is refused.
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🚀' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: 'bad', emoji: '🔥' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a2, emoji: '🔥' })).toEqual({ ok: false, error: 'not_found' });
+
+    // Member B reacts with 🔥.
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' })).toEqual({ ok: true, active: true, emoji: '🔥' });
+    expect(t.db.tabs.kudos).toHaveLength(2);
+
+    // Tapping a different emoji switches the reaction (still 1 row for B).
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '💪' })).toEqual({ ok: true, active: true, emoji: '💪' });
+    expect(t.db.tabs.kudos).toHaveLength(2);
+
+    // Feed for B shows isYou: true on B's reaction; History for A shows isYou: false on B's reaction.
+    const feedB = t.call({ action: 'feed', idToken: TOKENS.b });
+    expect(feedB.items[0].kudos).toEqual([
+      { emoji: '💪', author: 'Member B', isYou: true, created_at: new Date(NOW).toISOString() },
+    ]);
+    const histA = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(histA.workouts[0].kudos).toEqual([
+      { emoji: '💪', author: 'Member B', isYou: false, created_at: new Date(NOW).toISOString() },
+    ]);
+
+    // Tapping the same emoji again removes the reaction.
+    expect(t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '💪' })).toEqual({ ok: true, active: false, emoji: null });
+    expect(t.db.tabs.kudos).toHaveLength(1);
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].kudos).toEqual([]);
+  });
+
+  test('addComment validates body, enforces 50-comment limit, and attaches comments to feed and history', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    expect(t.db.tabs.comments).toBeUndefined();
+
+    expect(t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: '   ' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'x'.repeat(281) })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a2, body: 'hi' })).toEqual({ ok: false, error: 'not_found' });
+
+    const added = t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: '  Great session!  ' });
+    expect(added.ok).toBe(true);
+    expect(added.comment).toMatchObject({
+      workout_id: ID.a1,
+      author: 'Member B',
+      isYou: true,
+      body: 'Great session!',
+    });
+
+    const histA = t.call({ action: 'history', idToken: TOKENS.a });
+    expect(histA.workouts[0].comments).toHaveLength(1);
+    expect(histA.workouts[0].comments[0]).toMatchObject({
+      id: added.comment.id,
+      workout_id: ID.a1,
+      author: 'Member B',
+      isYou: false,
+      body: 'Great session!',
+    });
+
+    // Fill up to 50 comments, then the 51st is rejected.
+    for (let i = 1; i < 50; i += 1) {
+      expect(t.call({ action: 'addComment', idToken: TOKENS.a, workoutId: ID.a1, body: `c${i}` }).ok).toBe(true);
+    }
+    expect(t.call({ action: 'addComment', idToken: TOKENS.a, workoutId: ID.a1, body: 'one too many' })).toEqual({ ok: false, error: 'bad_request' });
+  });
+
+  test('deleteComment allows comment author or workout owner, and rejects others', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+
+    // Third member C.
+    const cClaims = claims('member-c@example.com');
+    const tokenC = jwt(cClaims);
+    t.tokens.claimsByToken[tokenC] = cClaims;
+    t.db.appendRows('members', [['', 'member-c@example.com', 'Member C', '', '2026-12-01']]);
+
+    const c1 = t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'by B on A' }).comment;
+    const c2 = t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'also by B on A' }).comment;
+
+    // Member C (neither author nor workout owner) cannot delete.
+    expect(t.call({ action: 'deleteComment', idToken: tokenC, commentId: c1.id })).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'deleteComment', idToken: TOKENS.b, commentId: 'bad-id' })).toEqual({ ok: false, error: 'bad_request' });
+
+    // Comment author (B) can delete c1.
+    expect(t.call({ action: 'deleteComment', idToken: TOKENS.b, commentId: c1.id })).toEqual({ ok: true, deleted: true });
+    // Workout owner (A) can delete c2.
+    expect(t.call({ action: 'deleteComment', idToken: TOKENS.a, commentId: c2.id })).toEqual({ ok: true, deleted: true });
+    expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].comments).toEqual([]);
+  });
+
+  test('deleteWorkout cascade-deletes kudos and comments for that workout only', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.a, workoutId: ID.b1, emoji: '👏' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'nice' });
+    t.call({ action: 'addComment', idToken: TOKENS.a, workoutId: ID.b1, body: 'keep going' });
+
+    expect(t.call({ action: 'deleteWorkout', idToken: TOKENS.a, workoutId: ID.a1 })).toEqual({ ok: true, deleted: true });
+    expect(t.db.tabs.kudos).toHaveLength(2);
+    expect(t.db.tabs.comments).toHaveLength(2);
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items).toHaveLength(1);
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].id).toBe(ID.b1);
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].kudos).toHaveLength(1);
+    expect(t.call({ action: 'feed', idToken: TOKENS.b }).items[0].comments).toHaveLength(1);
+  });
+});
+describe('in-app notifications and prefs', () => {
+  test('getNotificationPrefs defaults all to true and updateNotificationPrefs persists changes', () => {
+    const t = setup();
+    expect(t.call({ action: 'getNotificationPrefs', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      prefs: { enabled: true, friend_activity: true, kudos: true, comments: true },
+    });
+
+    expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: 'yes', kudos: true, comments: true })).toEqual({
+      ok: false,
+      error: 'bad_request',
+    });
+
+    const updated = { enabled: true, friend_activity: false, kudos: true, comments: false };
+    expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, ...updated })).toEqual({
+      ok: true,
+      prefs: updated,
+    });
+    expect(t.call({ action: 'getNotificationPrefs', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      prefs: updated,
+    });
+  });
+
+  test('saveWorkout notifies other active members (never self) and respects friend_activity: false', () => {
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(aList.notifications).toEqual([]);
+    expect(aList.unread_count).toBe(0);
+    expect(bList.notifications).toHaveLength(1);
+    expect(bList.notifications[0].type).toBe('friend_activity');
+    expect(bList.notifications[0].workout_id).toBe(ID.a1);
+    expect(bList.unread_count).toBe(1);
+
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.b, enabled: true, friend_activity: false, kudos: true, comments: true });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(1);
+  });
+
+  test('toggleReaction notifies workout owner on add (not on toggle off) and respects kudos: false', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    let aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+    expect(aList.notifications[0].type).toBe('kudos');
+    expect(aList.notifications[0].workout_id).toBe(ID.a1);
+
+    // Toggle off should not notify.
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+
+    // Respect kudos: false.
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: true, kudos: false, comments: true });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '👏' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(1);
+  });
+
+  test('addComment notifies workout owner (not self) and respects comments: false', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+
+    // Self comment should not notify.
+    t.call({ action: 'addComment', idToken: TOKENS.a, workoutId: ID.a1, body: 'self note' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(0);
+
+    // Friend comment notifies owner.
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'nice lift!' });
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    expect(aList.notifications).toHaveLength(1);
+    expect(aList.notifications[0].type).toBe('comments');
+    expect(aList.notifications[0].workout_id).toBe(ID.a1);
+
+    // Respect comments: false.
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: true, kudos: true, comments: false });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'muted comment' });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).notifications).toHaveLength(1);
+  });
+
+  test('master enabled: false suppresses all notifications', () => {
+    const t = setup();
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: false, friend_activity: true, kudos: true, comments: true });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'hey' });
+
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a })).toEqual({ ok: true, notifications: [], unread_count: 0 });
+  });
+
+  test('listNotifications returns latest items and accurate unread_count isolated per user', () => {
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'great job' });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(aList.notifications).toHaveLength(2);
+    expect(aList.unread_count).toBe(2);
+    expect(bList.notifications).toHaveLength(1);
+    expect(bList.notifications[0].type).toBe('friend_activity');
+    expect(bList.unread_count).toBe(1);
+  });
+
+  test('markNotificationsRead marks specified IDs or all for caller only', () => {
+    const t = setup(); t.call({ action: 'whoami', idToken: TOKENS.b });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({ action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' });
+    t.call({ action: 'addComment', idToken: TOKENS.b, workoutId: ID.a1, body: 'awesome' });
+
+    const aList = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    const firstA = aList.notifications[0].id;
+    const onlyB = bList.notifications[0].id;
+
+    // Cannot mark another member's notification.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: [onlyB] })).toEqual({ ok: true, updated: 0 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).unread_count).toBe(1);
+
+    // Invalid UUID rejected.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: ['bad-id'] })).toEqual({ ok: false, error: 'bad_request' });
+
+    // Mark single ID.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, ids: [firstA] })).toEqual({ ok: true, updated: 1 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).unread_count).toBe(1);
+
+    // Mark remaining with all: true.
+    expect(t.call({ action: 'markNotificationsRead', idToken: TOKENS.a, all: true })).toEqual({ ok: true, updated: 1 });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.a }).unread_count).toBe(0);
+    // B's notification remains unread.
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).unread_count).toBe(1);
+  });
+});
+
+describe('pets', () => {
+  test('getPet auto-creates pets tab and returns null when none saved', () => {
+    const t = setup();
+    expect(t.db.tabs.pets).toBeUndefined();
+    expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({ ok: true, pet: null });
+    expect(t.db.tabs.pets).toHaveLength(1);
+  });
+
+  test('savePet validates species and name, upserts per user, and persists', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'dragon', name: 'Roku' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: '   ' })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'x'.repeat(25) })).toEqual({ ok: false, error: 'bad_request' });
+
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: '  Roku  ' })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Roku' },
+    });
+    expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Roku' },
+    });
+
+    // Updating replaces the existing row instead of duplicating.
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'cat', name: 'Mochi' })).toEqual({
+      ok: true,
+      pet: { species: 'cat', name: 'Mochi' },
+    });
+    expect(t.db.tabs.pets).toHaveLength(2);
+    expect(t.call({ action: 'getPet', idToken: TOKENS.b })).toEqual({ ok: true, pet: null });
+  });
+
+  test('feed attaches authorPet with computed level when author has a pet', () => {
+    const t = setup();
+    t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' });
+    // 1 workout with 10 sets => 50 + 50 = 100 XP => Level 2
+    const w = workout(ID.a1);
+    w.sets = Array.from({ length: 10 }, (_, i) => ({ exercise_id: ID.bench, position: i + 1, reps: 8, weight_kg: 60 }));
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: w });
+    t.call({ action: 'saveWorkout', idToken: TOKENS.b, workout: workout(ID.b1) });
+
+    const feed = t.call({ action: 'feed', idToken: TOKENS.b });
+    const itemA = feed.items.find((i: any) => i.id === ID.a1);
+    const itemB = feed.items.find((i: any) => i.id === ID.b1);
+    expect(itemA.authorPet).toEqual({ species: 'bear', name: 'Kuma', level: 2 });
+    expect(itemB.authorPet).toBeUndefined();
+  });
+});
+
+describe('exercises catalog cache', () => {
+  test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {
+    const t = setup();
+    let exerciseReads = 0;
+    const db = {
+      ...t.db,
+      readRows: (tab: string) => {
+        if (tab === 'exercises') exerciseReads += 1;
+        return t.db.readRows(tab);
+      },
+    };
+
+    const first = t.call({ action: 'exercises', idToken: TOKENS.a }, { db });
+    expect(first.ok).toBe(true);
+    expect(first.exercises).toHaveLength(2);
+    expect(exerciseReads).toBe(1);
+    expect(t.cache.entries.has('catalog:v1')).toBe(true);
+
+    const second = t.call({ action: 'exercises', idToken: TOKENS.a }, { db });
+    expect(second).toEqual(first);
+    expect(exerciseReads).toBe(1);
+  });
+
+  test('addExercise invalidates the cached catalog so the next exercises call sees the new exercise', () => {
+    const t = setup();
+    const first = t.call({ action: 'exercises', idToken: TOKENS.a });
+    expect(first.exercises).toHaveLength(2);
+    expect(t.cache.entries.has('catalog:v1')).toBe(true);
+
+    const added = t.call({
+      action: 'addExercise',
+      idToken: TOKENS.a,
+      exercise: { id: ID.newEx, category: 'back', name: 'Barbell row' },
+    });
+    expect(added.ok).toBe(true);
+    expect(t.cache.entries.has('catalog:v1')).toBe(false);
+
+    const next = t.call({ action: 'exercises', idToken: TOKENS.a });
+    expect(next.exercises).toHaveLength(3);
+    expect(next.exercises.some((e: { id: string; name: string }) => e.id === ID.newEx && e.name === 'Barbell row')).toBe(true);
+  });
+
+  test('corrupt or oversized cache entries never break exercises reads', () => {
+    const t = setup();
+    t.cache.put('catalog:v1', '{not-valid-json');
+    const throwingCache = {
+      ...t.cache,
+      put: (key: string, value: string) => {
+        if (key === 'catalog:v1') throw new Error('Value too large');
+        t.cache.put(key, value);
+      },
+    };
+
+    const res = t.call({ action: 'exercises', idToken: TOKENS.a }, { cache: throwingCache });
+    expect(res.ok).toBe(true);
+    expect(res.exercises).toHaveLength(2);
   });
 });

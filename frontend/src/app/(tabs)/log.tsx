@@ -5,40 +5,41 @@ import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
-import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/domain/cards';
+import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
 import { categoryName, type Category } from '@/domain/categories';
 import { copyText } from '@/infra/clipboard';
 import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
-import { mergeCatalog } from '@/domain/exercises';
+import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
+import { computePetState, type PetProfile } from '@/domain/pet/pet';
+import { PetCard } from '@/features/pet/PetCard';
+import { PetPickerModal } from '@/features/pet/PetPickerModal';
 import {
   DEFAULT_IDLE_MINUTES,
-  IDLE_TIMEOUT_OPTIONS,
   evaluateIdleWorkout,
 } from '@/domain/idle-workout';
-import { loadLogPreferences, saveIdleMinutes, saveLogMode, saveSpeechLanguage, type LogMode } from '@/infra/log-preferences';
+import { loadLogPreferences, saveLogMode, saveSpeechLanguage, subscribeIdleMinutes, subscribeLanguage, subscribeWeightUnit, type LogMode } from '@/infra/log-preferences';
+import type { WeightUnit } from '@/domain/weight-unit';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
-import { canFinish, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
+import { canFinish, needsDiscardConfirm, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
 import { syncThenReadSheet } from '@/features/log/open-log';
 import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { Segmented } from '@/ui/Segmented';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
+import { RestTimer } from '@/features/log/RestTimer';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { useSessionChange } from '@/ui/use-session';
 
-const MODES: { value: LogMode; label: string }[] = [
-  { value: 'voice', label: '🎙️ Voice' },
-  { value: 'form', label: 'Form' },
-];
 const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
   { value: 'en-US', label: 'EN' },
   { value: 'ja-JP', label: '日本語' },
@@ -50,7 +51,36 @@ const failedText = (item: OutboxItem) =>
 
 export default function LogScreen() {
   const styles = useStyles();
-  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number } | null>(null);
+  const { t } = useI18n();
+  const modes: { value: LogMode; label: string }[] = [
+    { value: 'voice', label: t('modeVoice') },
+    { value: 'form', label: t('modeForm') },
+  ];
+  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number; weightUnit: WeightUnit } | null>(null);
+
+  useEffect(
+    () =>
+      subscribeWeightUnit((weightUnit) => {
+        setPreferences((current) => (current ? { ...current, weightUnit } : current));
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      subscribeIdleMinutes((idleMinutes) => {
+        setPreferences((current) => (current ? { ...current, idleMinutes } : current));
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      subscribeLanguage((language) => {
+        setPreferences((current) => (current ? { ...current, language } : current));
+      }),
+    [],
+  );
   const [message, setMessage] = useState<string | null>(null);
   // The open Workout; undefined while it is being read.
   const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
@@ -62,6 +92,11 @@ export default function LogScreen() {
   // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
   const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
+  const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
+  const [petLoading, setPetLoading] = useState(false);
+  const [petPickerOpen, setPetPickerOpen] = useState(false);
+  const [petSaving, setPetSaving] = useState(false);
+  const [petError, setPetError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
@@ -141,17 +176,68 @@ export default function LogScreen() {
     [history, catalog.aliases],
   );
 
+  const recent = useMemo(
+    () => recentExercises([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
+    [history, catalog.exercises, catalog.aliases],
+  );
+
+  const petState = useMemo(
+    () => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]),
+    [history],
+  );
+
+  const refreshPet = useCallback(async () => {
+    const generation = getSession()?.generation;
+    setPetLoading(true);
+    try {
+      const loaded = await services.loadPet();
+      if (getSession()?.generation !== generation) return;
+      if (loaded.result === 'done' || loaded.pet !== null) {
+        setPet(loaded.pet);
+      }
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) throw error;
+    } finally {
+      setPetLoading(false);
+    }
+  }, []);
+
+  async function handleSavePet(nextPet: PetProfile) {
+    setPetSaving(true);
+    setPetError(null);
+    try {
+      const res = await services.savePet(nextPet);
+      if (res.pet) {
+        setPet(res.pet);
+        setPetPickerOpen(false);
+      } else {
+        setPetError(t('couldNotSavePartner'));
+      }
+    } catch {
+      setPetError(t('couldNotSavePartner'));
+    } finally {
+      setPetSaving(false);
+    }
+  }
+
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
   const open = useCallback(async () => {
     if (!getSignedInUser() || (await services.isMarkedNotMember())) {
       router.replace('/');
       return;
     }
+    const generation = getSession()?.generation;
+    services.getCachedPet().then((cached) => {
+      if (getSession()?.generation === generation && cached !== null) {
+        setPet(cached);
+      }
+    });
+    void refreshPet();
     await forThisSession(services.openWorkout, setWorkout);
     await syncThenReadSheet(sync, async () => {
       await Promise.all([refreshHistory(), refreshCatalog()]);
     });
-  }, [forThisSession, sync, refreshHistory, refreshCatalog]);
+  }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshPet]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
@@ -177,6 +263,7 @@ export default function LogScreen() {
     draftOwner.current.sessionChanged(getSession()?.sub ?? null);
     setDraftKey(draftOwner.current.key());
     setWorkout(undefined);
+    setPet(undefined);
     setHistory({ rows: null, waiting: [] });
     setCatalog({ exercises: [], aliases: {} });
     setWaiting([]);
@@ -205,7 +292,7 @@ export default function LogScreen() {
       setMessage(done ?? null);
       return true;
     } catch {
-      setMessage('Could not save on this phone. Please try again.');
+      setMessage(t('savePhoneError'));
       return false;
     } finally {
       busy.current = false;
@@ -217,12 +304,16 @@ export default function LogScreen() {
     const started = await services.startWorkout();
     return started && { ok: true, workout: started };
   });
-  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), 'Added to this workout');
-  const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), 'Added to this workout');
+  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
+  const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
   const remove = (itemId: string) => change(async () => {
     const left = await services.removeWorkoutItem(itemId);
     return left && { ok: true, workout: left };
   });
+  const repeat = (itemId: string) => {
+    noteActivity();
+    return change(() => services.repeatWorkoutItem(itemId), t('addedToWorkout'));
+  };
 
   // Called straight from the Finish tap: queued on the phone, then sent.
   async function finish() {
@@ -304,11 +395,6 @@ export default function LogScreen() {
     saveSpeechLanguage(language);
   }
 
-  function changeIdleMinutes(idleMinutes: number) {
-    setPreferences((current) => current && { ...current, idleMinutes });
-    saveIdleMinutes(idleMinutes);
-  }
-
   const noteActivity = useCallback(() => {
     setMessage(null);
     setLastEditMs(Date.now());
@@ -355,7 +441,7 @@ export default function LogScreen() {
         });
       } else {
         void discard().then(() => {
-          setMessage('Empty workout discarded after inactivity.');
+          setMessage(t('emptyAutoDiscarded'));
           autoFinishing.current = false;
         });
       }
@@ -368,7 +454,7 @@ export default function LogScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="Log"
+        title={t('tabLog')}
         account
         right={showLanguage && <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />}
       />
@@ -378,17 +464,30 @@ export default function LogScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {workout === null && (
-          <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
-            <Text style={styles.startButtonText}>Start workout</Text>
-            <Text style={styles.startButtonHint}>Works offline. Finish posts it.</Text>
-          </Pressable>
+          <>
+            <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
+              <Text style={styles.startButtonText}>{t('startWorkout')}</Text>
+              <Text style={styles.startButtonHint}>{t('startWorkoutHint')}</Text>
+            </Pressable>
+            <PetCard
+              pet={pet}
+              state={petState}
+              loading={petLoading}
+              onPressPick={() => {
+                setPetError(null);
+                setPetPickerOpen(true);
+              }}
+            />
+          </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
           <View style={styles.card}>
-            <Text style={styles.dayTitle}>Still working out?</Text>
+            <Text style={styles.dayTitle}>{t('stillWorkingOut')}</Text>
             <Text style={styles.note}>
-              No activity for {preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES} min. Auto-finishes in{' '}
-              {idleStatus.state === 'waiting' ? idleStatus.remainingMinutes : 30} min if you don't reply.
+              {t('idlePromptBody', {
+                minutes: preferences?.idleMinutes ?? DEFAULT_IDLE_MINUTES,
+                remaining: idleStatus.state === 'waiting' ? idleStatus.remainingMinutes : 30,
+              })}
             </Text>
             <View style={styles.buttonRow}>
               <Pressable
@@ -397,7 +496,7 @@ export default function LogScreen() {
                 style={[styles.softButton, styles.buttonInRow]}
                 onPress={() => (workout.items.length > 0 ? requestFinish() : discard())}
               >
-                <Text style={styles.softButtonText}>Finish workout</Text>
+                <Text style={styles.softButtonText}>{t('finishWorkout')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -405,7 +504,7 @@ export default function LogScreen() {
                 style={[styles.softButton, styles.buttonInRow]}
                 onPress={noteActivity}
               >
-                <Text style={styles.softButtonText}>Keep going</Text>
+                <Text style={styles.softButtonText}>{t('keepGoing')}</Text>
               </Pressable>
             </View>
           </View>
@@ -413,18 +512,22 @@ export default function LogScreen() {
         {workout && stale && (
           <>
             <View style={styles.card}>
-              <Text style={styles.dayTitle}>Finish or discard?</Text>
+              <Text style={styles.dayTitle}>{t('staleTitle')}</Text>
               <Text style={styles.note}>
-                This workout started {formatMinutes(minutesSince(workout, now))} ago. You can still add anything you forgot below, then Finish.
-                Finish ends it at the last thing you added, within 12 hours of the start.
+                {t('staleBody', { duration: formatMinutes(minutesSince(workout, now)) })}
               </Text>
             </View>
           </>
         )}
         {workout && preferences && (
           <>
-            {!stale && <Text style={styles.inProgress}>Workout in progress · {formatMinutes(minutesSince(workout, now))}</Text>}
-            <Segmented options={MODES} value={preferences.mode} onChange={changeMode} />
+            {!stale && (
+              <Text style={styles.inProgress}>
+                {t('workoutInProgress', { duration: formatMinutes(minutesSince(workout, now)) })}
+              </Text>
+            )}
+            <Segmented options={modes} value={preferences.mode} onChange={changeMode} />
+            <RestTimer key={workout.id} />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
@@ -441,7 +544,9 @@ export default function LogScreen() {
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
               <WorkoutForm
                 catalog={catalog.exercises}
+                recent={recent}
                 language={preferences.language}
+                weightUnit={preferences.weightUnit}
                 aliases={catalog.aliases}
                 lastTime={lastTime}
                 onSave={addSets}
@@ -455,16 +560,16 @@ export default function LogScreen() {
             {message && <Text style={styles.status}>{message}</Text>}
             {askDrafts && (
               <View style={styles.card}>
-                <Text style={styles.entryText}>Add the unsaved items to this workout first?</Text>
+                <Text style={styles.entryText}>{t('unsavedPrompt')}</Text>
                 <Pressable accessibilityRole="button" style={styles.button} onPress={() => requestFinish('add')}>
-                  <Text style={styles.buttonText}>Add and finish</Text>
+                  <Text style={styles.buttonText}>{t('addAndFinish')}</Text>
                 </Pressable>
                 <View style={styles.buttonRow}>
                   <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('without')}>
-                    <Text style={styles.softButtonText}>Finish without them</Text>
+                    <Text style={styles.softButtonText}>{t('finishWithoutThem')}</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('cancel')}>
-                    <Text style={styles.softButtonText}>Cancel</Text>
+                    <Text style={styles.softButtonText}>{t('cancel')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -472,9 +577,12 @@ export default function LogScreen() {
             <ThisWorkout
               workout={workout}
               language={preferences.language}
+              weightUnit={preferences.weightUnit}
               busy={busyShown}
               canFinish={canFinish(workout.items.length, drafts)}
+              confirmDiscard={needsDiscardConfirm(workout.items.length, drafts)}
               onRemove={remove}
+              onRepeat={repeat}
               onFinish={() => requestFinish()}
               onDiscard={discard}
             />
@@ -485,8 +593,8 @@ export default function LogScreen() {
         <SyncProblem result={result} onSignedIn={sync} />
         {failed.length > 0 && (
           <View style={styles.card}>
-            <Text style={styles.dayTitle}>Couldn't save</Text>
-            <Text style={styles.note}>These were refused and will not be sent. Copy the text to keep it.</Text>
+            <Text style={styles.dayTitle}>{t('couldNotSaveTitle')}</Text>
+            <Text style={styles.note}>{t('couldNotSaveDesc')}</Text>
             {failed.map((item) => (
               <View key={item.id} style={styles.entry}>
                 <Text style={styles.entryText}>{failedText(item)}</Text>
@@ -497,7 +605,7 @@ export default function LogScreen() {
                     style={styles.useButton}
                     onPress={async () => setCopied((await copyText(failedText(item))) ? item.id : null)}
                   >
-                    <Text style={styles.useLink}>{copied === item.id ? 'Copied' : 'Copy'}</Text>
+                    <Text style={styles.useLink}>{copied === item.id ? t('copied') : t('copy')}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
@@ -507,34 +615,22 @@ export default function LogScreen() {
                       setFailed(await services.failedItems());
                     }}
                   >
-                    <Text style={styles.useLink}>Remove</Text>
+                    <Text style={styles.useLink}>{t('delete')}</Text>
                   </Pressable>
                 </View>
               </View>
             ))}
           </View>
         )}
-        {preferences && (
-          <View style={styles.card}>
-            <Text style={styles.categoryLabel}>AUTO-FINISH IDLE WORKOUT</Text>
-            <View style={styles.chips} accessibilityRole="radiogroup">
-              {IDLE_TIMEOUT_OPTIONS.map((mins) => (
-                <Pressable
-                  key={mins}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: preferences.idleMinutes === mins }}
-                  style={[styles.chip, preferences.idleMinutes === mins && styles.chipSelected]}
-                  onPress={() => changeIdleMinutes(mins)}
-                >
-                  <Text style={[styles.chipText, preferences.idleMinutes === mins && styles.chipTextSelected]}>
-                    {mins === 0 ? 'Off' : `${mins}m`}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        )}
       </ScrollView>
+      <PetPickerModal
+        visible={petPickerOpen}
+        initialPet={pet ?? null}
+        saving={petSaving}
+        error={petError}
+        onSave={handleSavePet}
+        onClose={() => setPetPickerOpen(false)}
+      />
     </View>
   );
 }

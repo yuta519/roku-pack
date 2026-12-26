@@ -57,8 +57,10 @@ export function startHoldToTalk(
   const Recognition = recognitionClass()!;
   // Japanese is written without spaces between phrases.
   const separator = language === 'ja-JP' ? '' : ' ';
-  // Final phrases of each recognition round (one round per restart).
-  const rounds: string[][] = [];
+  // Each recognition round (one per restart): final phrases, plus the latest interim transcript.
+  // On Android, releasing the hold can end recognition before any final arrives, so the interim
+  // is kept as a fallback for rounds with no final; a final supersedes it (never duplicated).
+  const rounds: { finals: string[]; interim: string }[] = [];
   let held = true;
   let finished = false;
   let recognition: Recognition | null = null;
@@ -70,7 +72,7 @@ export function startHoldToTalk(
 
   const heardText = () =>
     rounds
-      .map((round) => round.join(separator))
+      .map((round) => (round.finals.length ? round.finals.join(separator) : round.interim))
       .filter(Boolean)
       .join(separator);
 
@@ -114,19 +116,21 @@ export function startHoldToTalk(
 
   function begin() {
     restartTimer = null;
-    const round: string[] = [];
+    const round = { finals: [] as string[], interim: '' };
     rounds.push(round);
     roundStartedAt = Date.now();
     try {
       recognition = new Recognition();
       recognition.lang = language;
       recognition.continuous = true;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
           const text = result?.[0]?.transcript.trim();
-          if (text && result.isFinal !== false) addFinal(round, text);
+          if (!text) continue;
+          if (result.isFinal === false) round.interim = text;
+          else addFinal(round.finals, text);
         }
       };
       recognition.onerror = (event) => {
@@ -142,7 +146,8 @@ export function startHoldToTalk(
           done();
           return;
         }
-        const quickAndEmpty = round.length === 0 && Date.now() - roundStartedAt < QUICK_END_MS;
+        const quickAndEmpty =
+          round.finals.length === 0 && !round.interim && Date.now() - roundStartedAt < QUICK_END_MS;
         quickEmptyEnds = quickAndEmpty ? quickEmptyEnds + 1 : 0;
         if (quickEmptyEnds >= MAX_QUICK_EMPTY_ENDS) fail('failed');
         else restartTimer = setTimeout(begin, RESTART_DELAY_MS);

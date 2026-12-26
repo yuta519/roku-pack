@@ -1,5 +1,5 @@
 import type { CardSet, WorkoutCard } from '@/infra/api-client';
-import { avatarColorIndex, avatarInitial, cardStats, formatCardTime, formatMinutes, setLines, waitingText, workoutDuration, workoutText } from '@/domain/cards';
+import { avatarColorIndex, avatarInitial, cardStats, exerciseGroups, formatCardTime, formatMinutes, formatSetWeight, setLines, waitingText, workoutDuration, workoutText } from '@/ui/cards';
 
 const s = (exercise_id: string, exercise: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,
@@ -21,6 +21,75 @@ test('set lines: grouped by exercise in workout order, sets in position order, a
     { exercise_id: 'b', exercise: 'Bench press', detail: '62.5 kg × 10, × 8' },
     { exercise_id: 'sq', exercise: 'Squat', detail: '80 kg × 8, × 8 · 85 kg × 6' },
   ]);
+});
+
+test('set lines: formats bodyweight as BW and converts to lb when selected', () => {
+  const mixed = [s('pu', 'Pull-up', 1, 12, 0), s('pu', 'Pull-up', 2, 10, 0), s('bp', 'Bench press', 3, 5, 61.2)];
+  expect(setLines(mixed, 'en-US', 'kg')).toEqual([
+    { exercise_id: 'pu', exercise: 'Pull-up', detail: 'BW × 12, × 10' },
+    { exercise_id: 'bp', exercise: 'Bench press', detail: '61.2 kg × 5' },
+  ]);
+  expect(setLines(mixed, 'en-US', 'lb')).toEqual([
+    { exercise_id: 'pu', exercise: 'Pull-up', detail: 'BW × 12, × 10' },
+    { exercise_id: 'bp', exercise: 'Bench press', detail: '134.9 lb × 5' },
+  ]);
+  expect(cardStats([s('bp', 'Bench press', 1, 5, 61.2)], 'lb')).toEqual({ exercises: 1, sets: 1, kg: '674.5' });
+});
+
+describe('exerciseGroups', () => {
+  test('groups sets by exercise in workout order with 1-based setNumber', () => {
+    expect(exerciseGroups(SETS)).toEqual([
+      {
+        exercise_id: 'b',
+        exercise: 'Bench press', exerciseName: 'Bench press', category: 'chest',
+        sets: [
+          { setNumber: 1, reps: 10, weight_kg: 62.5, value: '62.5 × 10' },
+          { setNumber: 2, reps: 8, weight_kg: 62.5, value: '62.5 × 8' },
+        ],
+      },
+      {
+        exercise_id: 'sq',
+        exercise: 'Squat', exerciseName: 'Squat', category: 'chest',
+        sets: [
+          { setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' },
+          { setNumber: 2, reps: 8, weight_kg: 80, value: '80.0 × 8' },
+          { setNumber: 3, reps: 6, weight_kg: 85, value: '85.0 × 6' },
+        ],
+      },
+    ]);
+  });
+
+  test('formats weights to one decimal place without kg suffix', () => {
+    expect(formatSetWeight(79.4)).toBe('79.4');
+    expect(formatSetWeight(75)).toBe('75.0');
+    const sets = [s('bp', 'Bench press', 1, 6, 79.4), s('bp', 'Bench press', 2, 8, 75)];
+    expect(exerciseGroups(sets)[0].sets.map((set) => set.value)).toEqual(['79.4 × 6', '75.0 × 8']);
+  });
+
+  test('renders bodyweight sets (weight_kg === 0) as BW × <reps>', () => {
+    const sets = [s('pu', 'Pull-up', 1, 12, 0), s('pu', 'Pull-up', 2, 10, 0)];
+    expect(exerciseGroups(sets)).toEqual([
+      {
+        exercise_id: 'pu',
+        exercise: 'Pull-up', exerciseName: 'Pull-up', category: 'chest',
+        sets: [
+          { setNumber: 1, reps: 12, weight_kg: 0, value: 'BW × 12' },
+          { setNumber: 2, reps: 10, weight_kg: 0, value: 'BW × 10' },
+        ],
+      },
+    ]);
+  });
+
+  test('respects ja-JP language via exerciseDisplayName', () => {
+    const jaSets: CardSet[] = [{ ...s('sq', 'Squat', 1, 8, 80), exercise_ja: 'スクワット' }];
+    expect(exerciseGroups(jaSets, 'ja-JP')).toEqual([
+      {
+        exercise_id: 'sq',
+        exercise: 'スクワット', exerciseName: 'Squat', category: 'chest',
+        sets: [{ setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' }],
+      },
+    ]);
+  });
 });
 
 test('the start time: today, yesterday, or the weekday and date, in the phone time', () => {
