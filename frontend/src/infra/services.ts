@@ -25,6 +25,8 @@ import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tok
 import type { PetProfile } from '@/domain/pet/pet';
 import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
 import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
+import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
+import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
 import { isOnline } from '@/infra/connectivity';
 import {
   addSets,
@@ -677,6 +679,37 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         return { result: 'done', profile: synced };
       }
       return { result: res.result, profile: localSaved };
+    },
+
+    async loadCommunity(): Promise<{ result: SyncResult; state: CommunityState }> {
+      const cached = await loadCommunityState();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', state: cached };
+      if (!isOnline()) return { result: 'offline', state: cached };
+      try {
+        const remote = await api.getCommunityState(ctx.token);
+        ctx.check();
+        const clean = await saveCommunityState(sanitizeCommunityState(remote as unknown as Record<string, unknown>));
+        return { result: 'done', state: clean };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, state: cached };
+      }
+    },
+
+    async toggleFollowMember(targetUserId: string): Promise<{ result: SyncResult; followingIds?: string[]; followerIds?: string[] }> {
+      const res = await runOnlineMutation((ctx) => api.toggleFollow(targetUserId, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const cached = await loadCommunityState();
+        await saveCommunityState({ ...cached, followingIds: res.value.followingIds, followerIds: res.value.followerIds });
+        return { result: 'done', followingIds: res.value.followingIds, followerIds: res.value.followerIds };
+      }
+      return { result: res.result };
+    },
+
+    async setGroupSessionRsvp(sessionId: string, status: RsvpStatus): Promise<{ result: SyncResult }> {
+      const res = await runOnlineMutation((ctx) => api.setSessionRsvp(sessionId, status, ctx.token));
+      return { result: res.result };
     },
   };
 }
