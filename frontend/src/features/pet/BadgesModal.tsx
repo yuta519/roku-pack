@@ -5,6 +5,13 @@ import { PET_STARTERS, type PetProfile } from '@/domain/pet/pet';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
+function formatUnlockDate(iso?: string): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export function BadgesModal(props: {
   visible: boolean;
   summary: BadgesAndCollectionSummary;
@@ -73,7 +80,7 @@ export function BadgesModal(props: {
                     <Text style={styles.notifMeta}>{badge.description}</Text>
                   </View>
                   <Text style={[styles.notifMeta, badge.unlocked && { color: theme.accent }]}>
-                    {badge.unlocked ? 'Unlocked' : `${badge.progress}/${badge.target}`}
+                    {badge.unlocked ? (badge.unlockedAt ? `Unlocked · ${formatUnlockDate(badge.unlockedAt)}` : 'Unlocked') : `${badge.progress}/${badge.target}`}
                   </Text>
                 </View>
               ))}
@@ -95,14 +102,14 @@ export function BadgesModal(props: {
                     <Text style={styles.notifMeta}>{entry.unlockHint}</Text>
                   </View>
                   <Text style={[styles.notifMeta, entry.unlocked && { color: theme.accent }]}>
-                    {entry.unlocked ? 'Owned' : 'Locked'}
+                    {entry.unlocked ? (entry.unlockedAt ? `Owned · ${formatUnlockDate(entry.unlockedAt)}` : 'Owned') : 'Locked'}
                   </Text>
                 </View>
               ))}
             </View>
 
             <Text style={styles.notifMeta}>
-              Phase 1 derives badges & evolution from your loaded workout history. Sheets persistence and original illustrations are coming in later phases.
+              Phase 2 syncs unlocked badges and companions to Google Sheets when online, with graceful offline fallback. Original illustrations are coming in Phase 3.
             </Text>
           </ScrollView>
         </View>
