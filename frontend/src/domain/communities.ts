@@ -69,7 +69,7 @@ function normalizeRsvps(raw: unknown): Record<string, CommunityEventRsvp> {
 }
 
 // Sanitizes raw JSON into a clean CommunitiesState and strips any unknown or email/auth metadata.
-// Separate from GymGroup (#102): no mutual-friend requirement exists here.
+// Separate from GymGroup (issue 102): no mutual-friend requirement exists here.
 export function sanitizeCommunitiesState(raw?: Record<string, unknown> | null): CommunitiesState {
   if (!raw || typeof raw !== 'object') {
     return { communities: [], events: [] };
