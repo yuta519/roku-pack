@@ -24,7 +24,8 @@ import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateS
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
-import type { PetProfile } from '@/domain/pet/pet';
+import type { PetProfile, PetSpecies } from '@/domain/pet/pet';
+import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
 import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
 import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
@@ -603,6 +604,52 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         await storage.setItem(`roku-pack.pet.${sub}`, JSON.stringify(res.value));
       }
       return { result: res.result, pet: res.value ?? (res.result === 'offline' ? pet : undefined) };
+    },
+
+    async getCachedPartnerProgress(): Promise<PartnerProgressMap> {
+      const sub = getSession()?.sub;
+      if (!sub) return {};
+      return readJson<PartnerProgressMap>(`roku-pack.partnerProgress.${sub}`, {});
+    },
+
+    async loadPartnerProgress(): Promise<{ result: SyncResult; progress: PartnerProgressMap }> {
+      const cached = await this.getCachedPartnerProgress();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', progress: cached };
+      if (!isOnline()) return { result: 'offline', progress: cached };
+      try {
+        const progress = await api.getPartnerProgress(ctx.token);
+        ctx.check();
+        await storage.setItem(`roku-pack.partnerProgress.${ctx.sub}`, JSON.stringify(progress));
+        return { result: 'done', progress };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, progress: cached };
+      }
+    },
+
+    async setPartnerSkin(
+      species: PetSpecies,
+      skin: PartnerSkinId,
+    ): Promise<{ result: SyncResult; progress?: PartnerProgressMap }> {
+      const cached = await this.getCachedPartnerProgress();
+      const res = await runOnlineMutation((ctx) => api.setPartnerSkin(species, skin, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const next: PartnerProgressMap = {
+          ...cached,
+          [species]: {
+            species: res.value.species,
+            xp: res.value.xp,
+            activeSkin: res.value.activeSkin,
+          },
+        };
+        const sub = getSession()?.sub;
+        if (sub) {
+          await storage.setItem(`roku-pack.partnerProgress.${sub}`, JSON.stringify(next));
+        }
+        return { result: 'done', progress: next };
+      }
+      return { result: res.result };
     },
 
     async createMcpToken(label: string, scopes: McpScope): Promise<{ result: SyncResult; created?: CreatedMcpToken }> {

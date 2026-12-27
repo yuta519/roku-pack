@@ -1,10 +1,12 @@
 // Core workout, feed, kudos, and comment domain types.
 import type { PetSpecies } from '@/domain/pet/pet';
+import type { PartnerSkinId } from '@/domain/pet/skins';
 
 export type AuthorPet = {
   species: PetSpecies;
   name: string;
   level: number;
+  skin?: PartnerSkinId;
 };
 
 export type WorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };

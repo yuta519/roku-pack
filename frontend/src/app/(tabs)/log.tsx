@@ -12,7 +12,8 @@ import { isOnline, onOnline } from '@/infra/connectivity';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { findLastTime } from '@/domain/last-time';
-import { computePetState, type PetProfile } from '@/domain/pet/pet';
+import { computePetState, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
+import { activeSkinForSpecies, partnerXpForSpecies, type PartnerProgressMap, type PartnerSkinId } from '@/domain/pet/skins';
 import { PetCard } from '@/features/pet/PetCard';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
 import { computeBadgesAndCollection, type PersistedBadgeUnlocks } from '@/domain/badges';
@@ -103,6 +104,8 @@ export default function LogScreen() {
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
   const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
   const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
+  const [partnerProgress, setPartnerProgress] = useState<PartnerProgressMap>({});
+  const [skinSaving, setSkinSaving] = useState(false);
   const [petLoading, setPetLoading] = useState(false);
   const [petPickerOpen, setPetPickerOpen] = useState(false);
   const [badgesOpen, setBadgesOpen] = useState(false);
@@ -301,10 +304,16 @@ export default function LogScreen() {
     const generation = getSession()?.generation;
     setPetLoading(true);
     try {
-      const loaded = await services.loadPet();
+      const [loaded, progLoaded] = await Promise.all([
+        services.loadPet(),
+        services.loadPartnerProgress(),
+      ]);
       if (getSession()?.generation !== generation) return;
       if (loaded.result === 'done' || loaded.pet !== null) {
         setPet(loaded.pet);
+      }
+      if (progLoaded.result === 'done' || Object.keys(progLoaded.progress).length > 0) {
+        setPartnerProgress(progLoaded.progress);
       }
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
@@ -331,6 +340,24 @@ export default function LogScreen() {
     }
   }
 
+  async function handleSelectSkin(species: PetSpecies, skin: PartnerSkinId) {
+    setSkinSaving(true);
+    setPetError(null);
+    try {
+      const res = await services.setPartnerSkin(species, skin);
+      if (res.result === 'done' && res.progress) {
+        setPartnerProgress(res.progress);
+        setPet((prev) => (prev && prev.species === species ? { ...prev, skin } : prev));
+      } else {
+        setPetError(t('skinSaveError'));
+      }
+    } catch {
+      setPetError(t('skinSaveError'));
+    } finally {
+      setSkinSaving(false);
+    }
+  }
+
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
   const open = useCallback(async () => {
     if (!getSignedInUser() || (await services.isMarkedNotMember())) {
@@ -341,6 +368,11 @@ export default function LogScreen() {
     services.getCachedPet().then((cached) => {
       if (getSession()?.generation === generation && cached !== null) {
         setPet(cached);
+      }
+    });
+    services.getCachedPartnerProgress().then((cached) => {
+      if (getSession()?.generation === generation && Object.keys(cached).length > 0) {
+        setPartnerProgress(cached);
       }
     });
     void refreshPet();
@@ -375,6 +407,7 @@ export default function LogScreen() {
     setDraftKey(draftOwner.current.key());
     setWorkout(undefined);
     setPet(undefined);
+    setPartnerProgress({});
     setHistory({ rows: null, waiting: [] });
     setCatalog({ exercises: [], aliases: {} });
     setWaiting([]);
@@ -600,9 +633,11 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
             <PetCard
               pet={pet}
               state={petState}
+              partnerXp={pet ? partnerXpForSpecies(partnerProgress, pet.species, petState.xp) : undefined}
+              skin={pet ? (partnerProgress[pet.species] ? activeSkinForSpecies(partnerProgress, pet.species) : pet.skin) : undefined}
               loading={petLoading}
-                    badgeCount={badgesSummary.unlockedBadgeCount}
-                    onPressBadges={() => setBadgesOpen(true)}
+              badgeCount={badgesSummary.unlockedBadgeCount}
+              onPressBadges={() => setBadgesOpen(true)}
               onPressPick={() => {
                 setPetError(null);
                 setPetPickerOpen(true);
@@ -800,9 +835,13 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
       <PetPickerModal
         visible={petPickerOpen}
         initialPet={pet ?? null}
+        progress={partnerProgress}
+        personalXp={petState.xp}
         saving={petSaving}
+        skinSaving={skinSaving}
         error={petError}
         onSave={handleSavePet}
+        onSelectSkin={handleSelectSkin}
         onClose={() => setPetPickerOpen(false)}
       />
       <Modal visible={confirmFinishOpen} transparent animationType="fade" onRequestClose={() => setConfirmFinishOpen(false)}>

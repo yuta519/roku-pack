@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'pets', 'push_subscriptions', 'sets', 'training_plans', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'partner_progress', 'pets', 'push_subscriptions', 'sets', 'training_plans', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -783,6 +783,7 @@ describe('the Apps Script entry points', () => {
       community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
       push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
       training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
+      partner_progress: ['user_id', 'species', 'xp', 'active_skin', 'updated_at'],
     });
   });
 
@@ -1451,7 +1452,7 @@ describe('pets', () => {
     });
     expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
       ok: true,
-      pet: { species: 'shiba', name: 'Roku' },
+      pet: { species: 'shiba', name: 'Roku', skin: 'classic' },
     });
 
     // Updating replaces the existing row instead of duplicating.
@@ -1475,7 +1476,7 @@ describe('pets', () => {
     const feed = t.call({ action: 'feed', idToken: TOKENS.b });
     const itemA = feed.items.find((i: any) => i.id === ID.a1);
     const itemB = feed.items.find((i: any) => i.id === ID.b1);
-    expect(itemA.authorPet).toEqual({ species: 'bear', name: 'Kuma', level: 2 });
+    expect(itemA.authorPet).toEqual({ species: 'bear', name: 'Kuma', level: 2, skin: 'classic' });
     expect(itemB.authorPet).toBeUndefined();
   });
 });
@@ -2197,6 +2198,85 @@ describe('training_plans', () => {
     expect(t.call({ action: 'deleteTrainingPlan', idToken: rwTok, planId: created.plan.id })).toEqual({
       ok: true,
       deleted: true,
+    });
+  });
+});
+
+describe('partner progress & skins (#138)', () => {
+  test('saveWorkout increments active partner XP independently per species', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'Roku' }).ok).toBe(true);
+    // 3 sets -> 50 + 15 = 65 XP
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) }).ok).toBe(true);
+
+    // Switch active partner to bear
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) }).ok).toBe(true);
+
+    const res = t.call({ action: 'getPartnerProgress', idToken: TOKENS.a });
+    expect(res).toEqual({
+      ok: true,
+      progress: {
+        shiba: { species: 'shiba', xp: 65, active_skin: 'classic' },
+        bear: { species: 'bear', xp: 65, active_skin: 'classic' },
+      },
+    });
+  });
+
+  test('getPartnerProgress seeds historical XP for existing user with no partner_progress rows', () => {
+    const t = setup();
+    // Save workout before selecting pet so partner_progress is empty
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) }).ok).toBe(true);
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'cat', name: 'Mochi' }).ok).toBe(true);
+
+    const res = t.call({ action: 'getPartnerProgress', idToken: TOKENS.a });
+    expect(res).toEqual({
+      ok: true,
+      progress: {
+        cat: { species: 'cat', xp: 65, active_skin: 'classic' },
+      },
+    });
+  });
+
+  test('setPartnerSkin enforces 150 XP threshold and persists equipped skin', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'Roku' }).ok).toBe(true);
+    // 1 workout (3 sets = 65 XP) -> suit locked
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) }).ok).toBe(true);
+    expect(t.call({ action: 'setPartnerSkin', idToken: TOKENS.a, species: 'shiba', skin: 'suit' })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+
+    // 2 more workouts -> 195 XP >= 150 XP -> suit unlocked
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(444)) }).ok).toBe(true);
+    expect(t.call({ action: 'setPartnerSkin', idToken: TOKENS.a, species: 'shiba', skin: 'suit' })).toEqual({
+      ok: true,
+      species: 'shiba',
+      xp: 195,
+      active_skin: 'suit',
+    });
+
+    expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      pet: { species: 'shiba', name: 'Roku', skin: 'suit' },
+    });
+  });
+
+  test('feed authorPet includes equipped skin', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a2) }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(445)) }).ok).toBe(true);
+    expect(t.call({ action: 'setPartnerSkin', idToken: TOKENS.a, species: 'bear', skin: 'suit' }).ok).toBe(true);
+
+    const feed = t.call({ action: 'feed', idToken: TOKENS.b });
+    expect(feed.items[0].authorPet).toMatchObject({
+      species: 'bear',
+      name: 'Kuma',
+      skin: 'suit',
     });
   });
 });

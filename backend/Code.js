@@ -34,9 +34,11 @@ var TABS = {
   community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
   push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
   training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
+  partner_progress: ['user_id', 'species', 'xp', 'active_skin', 'updated_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
+var PARTNER_PROGRESS = { userId: 0, species: 1, xp: 2, activeSkin: 3, updatedAt: 4 };
 var MCP_TOKEN = { id: 0, userId: 1, label: 2, tokenHash: 3, scopes: 4, createdAt: 5, expiresAt: 6, revokedAt: 7, lastUsedAt: 8 };
 var TRAINING_PLAN = { id: 0, userId: 1, title: 2, notes: 3, exercisesJson: 4, source: 5, createdAt: 6, updatedAt: 7 };
 var TRAINING_PLAN_LIMITS = {
@@ -53,6 +55,8 @@ var TRAINING_PLAN_SOURCES = ['manual', 'ai'];
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
 var PET_SPECIES = ['shiba', 'bear', 'cat'];
+var PARTNER_SKINS = { classic: 0, suit: 150 };
+var PARTNER_SKIN_IDS = ['classic', 'suit'];
 var BADGE_IDS = ['first_workout', 'workouts_5', 'workouts_25', 'sets_50', 'sets_250', 'streak_3w', 'variety_4', 'volume_5000'];
 var COMPANION_IDS = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl'];
 var PROFILE_AGE_BRACKETS = ['', 'under-20', '20-29', '30-39', '40-49', '50+'];
@@ -654,6 +658,20 @@ var ACTIONS = new Map([
         deps.flush();
         appendWithRoom(deps.db, 'workouts', [[asText(workout.id), asText(caller.me.userId), asText(workout.started_at), asText(workout.finished_at), asText(workout.date)]]);
         deps.flush();
+        try {
+          var activePet = readActivePetForUser(deps.db, caller.me.userId);
+          if (activePet) {
+            deps.db.ensureTab('partner_progress', TABS.partner_progress);
+            var progMap = readPartnerProgressMap(deps.db, caller.me.userId);
+            var existingProg = progMap[activePet.species];
+            var nextXp = (existingProg ? existingProg.xp : 0) + petWorkoutXp(allSets.length);
+            var nextSkin = existingProg ? existingProg.active_skin : 'classic';
+            upsertPartnerProgressRow(deps.db, caller.me.userId, activePet.species, nextXp, nextSkin, new Date(deps.nowMs()).toISOString());
+            deps.flush();
+          }
+        } catch (e) {
+          // Partner progress errors must never break workout saves.
+        }
         var notified = false;
         var notifiedUserIds = [];
         caller.members.forEach(function (m) {
@@ -1130,17 +1148,49 @@ var ACTIONS = new Map([
     'getPet',
     function (_body, caller, deps) {
       deps.db.ensureTab('pets', TABS.pets);
-      var rows = deps.db.readRows('pets');
-      for (var i = 0; i < rows.length; i++) {
-        if (cellText(rows[i][0]) === caller.me.userId) {
-          var species = cellText(rows[i][1]);
-          var name = cellText(rows[i][2]);
-          if (PET_SPECIES.indexOf(species) !== -1 && name) {
-            return ok({ pet: { species: species, name: name } });
-          }
-        }
+      var activePet = readActivePetForUser(deps.db, caller.me.userId);
+      if (activePet) {
+        var prog = readPartnerProgressMap(deps.db, caller.me.userId)[activePet.species];
+        var skin = prog ? prog.active_skin : 'classic';
+        return ok({ pet: { species: activePet.species, name: activePet.name, skin: skin } });
       }
       return ok({ pet: null });
+    },
+  ],
+  [
+    'getPartnerProgress',
+    function (_body, caller, deps) {
+      var progress = seedActivePartnerProgressIfNeeded(deps, caller.me.userId);
+      return ok({ progress: progress });
+    },
+  ],
+  [
+    'setPartnerSkin',
+    function (body, caller, deps) {
+      var species = typeof body.species === 'string' ? body.species.trim() : '';
+      var skin = typeof body.skin === 'string' ? body.skin.trim() : '';
+      if (PET_SPECIES.indexOf(species) === -1 || PARTNER_SKIN_IDS.indexOf(skin) === -1) {
+        return fail('bad_request');
+      }
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('partner_progress', TABS.partner_progress);
+        var map = seedActivePartnerProgressIfNeeded(deps, caller.me.userId);
+        var current = map[species] || { species: species, xp: 0, active_skin: 'classic' };
+        var requiredXp = PARTNER_SKINS[skin];
+        if (current.xp < requiredXp) {
+          return fail('forbidden');
+        }
+        upsertPartnerProgressRow(
+          deps.db,
+          caller.me.userId,
+          species,
+          current.xp,
+          skin,
+          new Date(deps.nowMs()).toISOString(),
+        );
+        deps.flush();
+        return ok({ species: species, xp: current.xp, active_skin: skin });
+      });
     },
   ],
   [
@@ -1772,6 +1822,104 @@ function petLevelFromXp(xp) {
   }
 }
 
+function normalizePartnerSkin(value) {
+  return value === 'suit' ? 'suit' : 'classic';
+}
+
+function readActivePetForUser(db, userId) {
+  var rows = [];
+  try {
+    rows = db.readRows('pets') || [];
+  } catch (e) {
+    return null;
+  }
+  for (var i = 0; i < rows.length; i++) {
+    if (cellText(rows[i][0]) === userId) {
+      var species = cellText(rows[i][1]);
+      var name = cellText(rows[i][2]);
+      if (PET_SPECIES.indexOf(species) !== -1 && name) {
+        return { species: species, name: name };
+      }
+    }
+  }
+  return null;
+}
+
+function readPartnerProgressMap(db, userId) {
+  var map = {};
+  var rows = [];
+  try {
+    rows = db.readRows('partner_progress') || [];
+  } catch (e) {
+    return map;
+  }
+  for (var i = 0; i < rows.length; i++) {
+    if (cellText(rows[i][PARTNER_PROGRESS.userId]) !== userId) continue;
+    var species = cellText(rows[i][PARTNER_PROGRESS.species]);
+    if (PET_SPECIES.indexOf(species) === -1) continue;
+    var rawXp = Number(rows[i][PARTNER_PROGRESS.xp]);
+    var xp = Number.isFinite(rawXp) && rawXp > 0 ? Math.floor(rawXp) : 0;
+    var skin = normalizePartnerSkin(cellText(rows[i][PARTNER_PROGRESS.activeSkin]));
+    map[species] = { species: species, xp: xp, active_skin: skin };
+  }
+  return map;
+}
+
+function upsertPartnerProgressRow(db, userId, species, xp, activeSkin, nowIso) {
+  db.ensureTab('partner_progress', TABS.partner_progress);
+  db.deleteRows('partner_progress', function (row) {
+    return cellText(row[PARTNER_PROGRESS.userId]) === userId && cellText(row[PARTNER_PROGRESS.species]) === species;
+  });
+  appendWithRoom(db, 'partner_progress', [[
+    asText(userId),
+    asText(species),
+    Math.max(0, Math.floor(xp)),
+    asText(normalizePartnerSkin(activeSkin)),
+    asText(nowIso),
+  ]]);
+}
+
+function computeHistoricalWorkoutXp(db, userId) {
+  var setCountByWorkout = new Map();
+  var setRows = [];
+  try {
+    setRows = db.readRows('sets') || [];
+  } catch (e) {
+    setRows = [];
+  }
+  for (var s = 0; s < setRows.length; s++) {
+    var wid = cellText(setRows[s][1]);
+    setCountByWorkout.set(wid, (setCountByWorkout.get(wid) || 0) + 1);
+  }
+  var workoutRows = [];
+  try {
+    workoutRows = db.readRows('workouts') || [];
+  } catch (e) {
+    workoutRows = [];
+  }
+  var total = 0;
+  for (var w = 0; w < workoutRows.length; w++) {
+    if (cellText(workoutRows[w][WORKOUT.userId]) !== userId) continue;
+    var workoutId = cellText(workoutRows[w][WORKOUT.id]);
+    total += petWorkoutXp(setCountByWorkout.get(workoutId) || 0);
+  }
+  return total;
+}
+
+function seedActivePartnerProgressIfNeeded(deps, userId) {
+  deps.db.ensureTab('partner_progress', TABS.partner_progress);
+  var map = readPartnerProgressMap(deps.db, userId);
+  if (Object.keys(map).length > 0) return map;
+  var activePet = readActivePetForUser(deps.db, userId);
+  if (!activePet) return map;
+  var historicalXp = computeHistoricalWorkoutXp(deps.db, userId);
+  var nowIso = new Date(deps.nowMs()).toISOString();
+  upsertPartnerProgressRow(deps.db, userId, activePet.species, historicalXp, 'classic', nowIso);
+  deps.flush();
+  map[activePet.species] = { species: activePet.species, xp: historicalXp, active_skin: 'classic' };
+  return map;
+}
+
 function memberPetsMap(db, memberByUserId) {
   var pets = new Map();
   var petRows = db.readRows('pets');
@@ -1784,6 +1932,24 @@ function memberPetsMap(db, memberByUserId) {
     }
   }
   if (pets.size === 0) return new Map();
+
+  var progressByUser = new Map();
+  try {
+    var progRows = db.readRows('partner_progress') || [];
+    for (var p = 0; p < progRows.length; p++) {
+      var pUid = cellText(progRows[p][PARTNER_PROGRESS.userId]);
+      if (!pets.has(pUid)) continue;
+      var pSpecies = cellText(progRows[p][PARTNER_PROGRESS.species]);
+      if (PET_SPECIES.indexOf(pSpecies) === -1) continue;
+      var rawXp = Number(progRows[p][PARTNER_PROGRESS.xp]);
+      var pXp = Number.isFinite(rawXp) && rawXp > 0 ? Math.floor(rawXp) : 0;
+      var pSkin = normalizePartnerSkin(cellText(progRows[p][PARTNER_PROGRESS.activeSkin]));
+      if (!progressByUser.has(pUid)) progressByUser.set(pUid, {});
+      progressByUser.get(pUid)[pSpecies] = { xp: pXp, active_skin: pSkin };
+    }
+  } catch (e) {
+    progressByUser = new Map();
+  }
 
   var setCountByWorkout = new Map();
   var setRows = db.readRows('sets');
@@ -1804,10 +1970,13 @@ function memberPetsMap(db, memberByUserId) {
 
   var result = new Map();
   pets.forEach(function (pet, uid) {
+    var userProg = progressByUser.get(uid);
+    var entry = userProg ? userProg[pet.species] : null;
     result.set(uid, {
       species: pet.species,
       name: pet.name,
-      level: petLevelFromXp(xpByUser.get(uid) || 0),
+      level: petLevelFromXp(entry ? entry.xp : (xpByUser.get(uid) || 0)),
+      skin: entry ? entry.active_skin : 'classic',
     });
   });
   return result;
