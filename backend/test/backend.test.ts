@@ -2279,4 +2279,26 @@ describe('partner progress & skins (#138)', () => {
       skin: 'suit',
     });
   });
+
+  test('savePet and getPartnerProgress accept unlockable species fox, otter, and owl', () => {
+    const t = setup();
+    for (const [species, name] of [
+      ['fox', 'Kitsune'],
+      ['otter', 'Kawa'],
+      ['owl', 'Fuku'],
+    ] as const) {
+      expect(t.call({ action: 'savePet', idToken: TOKENS.a, species, name })).toEqual({
+        ok: true,
+        pet: { species, name },
+      });
+      expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
+        ok: true,
+        pet: { species, name, skin: 'classic' },
+      });
+    }
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(446)) }).ok).toBe(true);
+    const progressRes = t.call({ action: 'getPartnerProgress', idToken: TOKENS.a });
+    expect(progressRes.ok).toBe(true);
+    expect(progressRes.progress.owl).toEqual({ species: 'owl', xp: 65, active_skin: 'classic' });
+  });
 });

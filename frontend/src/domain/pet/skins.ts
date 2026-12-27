@@ -43,6 +43,12 @@ export function partnerXpForSpecies(
   return Math.max(0, Math.floor(fallbackPersonalXp));
 }
 
+export function hasSkinArt(species: PetSpecies, skinId: PartnerSkinId): boolean {
+  if (skinId === 'classic') return true;
+  if (skinId === 'suit') return species === 'shiba' || species === 'bear' || species === 'cat';
+  return false;
+}
+
 export function activeSkinForSpecies(
   progress: PartnerProgressMap,
   species: PetSpecies,

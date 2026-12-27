@@ -6,9 +6,12 @@ export const PARTNER_AVATARS: Record<PetSpecies, ImageSourcePropType> = {
   shiba: require('../../assets/partners/shiba.jpg'),
   bear: require('../../assets/partners/bear.jpg'),
   cat: require('../../assets/partners/cat.jpg'),
+  fox: require('../../assets/partners/fox.jpg'),
+  otter: require('../../assets/partners/otter.jpg'),
+  owl: require('../../assets/partners/owl.jpg'),
 };
 
-export const PARTNER_SUIT_AVATARS: Record<PetSpecies, ImageSourcePropType> = {
+export const PARTNER_SUIT_AVATARS: Partial<Record<PetSpecies, ImageSourcePropType>> = {
   shiba: require('../../assets/partners/shiba-suit.jpg'),
   bear: require('../../assets/partners/bear-suit.jpg'),
   cat: require('../../assets/partners/cat-suit.jpg'),
@@ -18,8 +21,8 @@ export function partnerAvatar(species: string | undefined, skin?: string): Image
   if (!species) return null;
   if (Object.prototype.hasOwnProperty.call(PARTNER_AVATARS, species)) {
     const sp = species as PetSpecies;
-    if (skin === 'suit') {
-      return PARTNER_SUIT_AVATARS[sp];
+    if (skin === 'suit' && PARTNER_SUIT_AVATARS[sp]) {
+      return PARTNER_SUIT_AVATARS[sp]!;
     }
     return PARTNER_AVATARS[sp];
   }

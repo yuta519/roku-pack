@@ -1,7 +1,7 @@
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
-import type { PetProfile, PetSpecies } from '@/domain/pet/pet';
+import { PET_SPECIES_LIST, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
 import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
@@ -291,7 +291,7 @@ export function createApiClient(options: {
       const data = await call('getPartnerProgress', {}, idToken);
       const raw = data.progress && typeof data.progress === 'object' ? (data.progress as Record<string, any>) : {};
       const out: PartnerProgressMap = {};
-      for (const sp of ['shiba', 'bear', 'cat'] as const) {
+      for (const sp of PET_SPECIES_LIST) {
         const entry = raw[sp];
         if (entry && typeof entry === 'object') {
           out[sp] = {

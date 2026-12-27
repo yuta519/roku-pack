@@ -12,6 +12,7 @@ import {
 } from '@/domain/pet/pet';
 import {
   activeSkinForSpecies,
+  hasSkinArt,
   isSkinUnlocked,
   PARTNER_SKIN_CATALOG,
   partnerXpForSpecies,
@@ -27,13 +28,20 @@ const SPECIES_KEYS: Record<PetSpecies, I18nKey> = {
   shiba: 'petShiba',
   bear: 'petBear',
   cat: 'petCat',
+  fox: 'speciesFox',
+  otter: 'speciesOtter',
+  owl: 'speciesOwl',
 };
+
+const DEFAULT_UNLOCKED = new Set<PetSpecies>(['shiba', 'bear', 'cat']);
 
 export function PetPickerModal(props: {
   visible: boolean;
   initialPet: PetProfile | null;
   progress: PartnerProgressMap;
   personalXp: number;
+  unlockedSpecies?: Set<PetSpecies>;
+  unlockHints?: Partial<Record<PetSpecies, string>>;
   saving?: boolean;
   skinSaving?: boolean;
   error?: string | null;
@@ -41,7 +49,20 @@ export function PetPickerModal(props: {
   onSelectSkin: (species: PetSpecies, skin: PartnerSkinId) => Promise<void>;
   onClose: () => void;
 }) {
-  const { visible, initialPet, progress, personalXp, saving, skinSaving, error: externalError, onSave, onSelectSkin, onClose } = props;
+  const {
+    visible,
+    initialPet,
+    progress,
+    personalXp,
+    unlockedSpecies = DEFAULT_UNLOCKED,
+    unlockHints,
+    saving,
+    skinSaving,
+    error: externalError,
+    onSave,
+    onSelectSkin,
+    onClose,
+  } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t } = useI18n();
@@ -101,19 +122,28 @@ export function PetPickerModal(props: {
             <View style={styles.petStarterRow} accessibilityRole="radiogroup">
               {PET_SPECIES_LIST.map((sp) => {
                 const starter = PET_STARTERS[sp];
+                const unlocked = unlockedSpecies.has(sp);
                 const selected = species === sp;
                 const spXp = partnerXpForSpecies(progress, sp, 0);
                 const spLevel = levelFromXp(spXp).level;
                 const spSkin = activeSkinForSpecies(progress, sp);
                 const avatar = partnerAvatar(sp, spSkin);
+                const hint = unlockHints?.[sp];
                 return (
                   <Pressable
                     key={sp}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    disabled={saving}
-                    style={[styles.petStarterOption, selected && styles.petStarterOptionSelected]}
-                    onPress={() => selectSpecies(sp)}
+                    accessibilityState={{ selected, disabled: saving || !unlocked }}
+                    disabled={saving || !unlocked}
+                    style={[
+                      styles.petStarterOption,
+                      selected && styles.petStarterOptionSelected,
+                      !unlocked && styles.petStarterOptionLocked,
+                    ]}
+                    onPress={() => {
+                      if (!unlocked) return;
+                      selectSpecies(sp);
+                    }}
                   >
                     {avatar ? (
                       <Image
@@ -127,10 +157,12 @@ export function PetPickerModal(props: {
                       <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
                     )}
                     <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
-                      {t(SPECIES_KEYS[sp])}
+                      {!unlocked ? '🔒 ' : ''}{t(SPECIES_KEYS[sp])}
                     </Text>
-                    <Text style={styles.petStarterSub}>
-                      {t('partnerLvXp', { level: spLevel, xp: spXp })}
+                    <Text style={styles.petStarterSub} numberOfLines={2}>
+                      {unlocked
+                        ? t('partnerLvXp', { level: spLevel, xp: spXp })
+                        : (hint ?? t('lockedPartner'))}
                     </Text>
                   </Pressable>
                 );
@@ -139,7 +171,7 @@ export function PetPickerModal(props: {
 
             <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
             <View style={styles.petSkinRow} accessibilityRole="radiogroup">
-              {PARTNER_SKIN_CATALOG.map((skinMeta) => {
+              {PARTNER_SKIN_CATALOG.filter((skinMeta) => hasSkinArt(species, skinMeta.id)).map((skinMeta) => {
                 const unlocked = isSkinUnlocked(skinMeta.id, selectedXp);
                 const equipped = selectedSkin === skinMeta.id;
                 const thumb = partnerAvatar(species, skinMeta.id);

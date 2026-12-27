@@ -837,6 +837,19 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
         initialPet={pet ?? null}
         progress={partnerProgress}
         personalXp={petState.xp}
+        unlockedSpecies={
+          new Set<PetSpecies>([
+            'shiba',
+            'bear',
+            'cat',
+            ...badgesSummary.collection
+              .filter((c) => c.unlocked && (c.id === 'fox' || c.id === 'otter' || c.id === 'owl'))
+              .map((c) => c.id as PetSpecies),
+          ])
+        }
+        unlockHints={Object.fromEntries(
+          badgesSummary.collection.map((c) => [c.id, c.unlockHint]),
+        ) as Partial<Record<PetSpecies, string>>}
         saving={petSaving}
         skinSaving={skinSaving}
         error={petError}
