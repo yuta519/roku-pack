@@ -2,9 +2,10 @@ import { createHmac } from 'node:crypto';
 
 import { CATEGORIES } from '../../packages/domain/src/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from './helpers/fake-backend';
+import { loadBackend } from './helpers/load-backend';
 
 // The Apps Script code, run under Node.
-const backend = require('../Code.js');
+const backend = loadBackend();
 
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const NOW = Date.parse('2026-12-15T20:00:00Z');
