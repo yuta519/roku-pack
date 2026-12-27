@@ -1,7 +1,17 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-import { type CommunitiesState, DEFAULT_COMMUNITIES_STATE } from '@/domain/communities';
+import {
+  type CommunitiesState,
+  type CommunityEventRsvp,
+  type CommunityVisibility,
+  DEFAULT_COMMUNITIES_STATE,
+  createCommunity as createLocalCommunity,
+  createCommunityEvent as createLocalCommunityEvent,
+  joinCommunity as joinLocalCommunity,
+  leaveCommunity as leaveLocalCommunity,
+  rsvpCommunityEvent as rsvpLocalCommunityEvent,
+} from '@/domain/communities';
 import { type CommunityState, DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow } from '@/domain/community';
 import type { VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { WeightUnit } from '@/domain/weight-unit';
@@ -45,6 +55,7 @@ export default function ActivityScreen() {
   const [community, setCommunity] = useState<CommunityState>(DEFAULT_COMMUNITY_STATE);
   const [communitiesOpen, setCommunitiesOpen] = useState(false);
   const [communities, setCommunities] = useState<CommunitiesState>(DEFAULT_COMMUNITIES_STATE);
+  const [communitiesViewerId, setCommunitiesViewerId] = useState<string | null>(null);
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
@@ -62,7 +73,10 @@ export default function ActivityScreen() {
     services
       .loadCommunities()
       .then((res) => {
-        if (res.result === 'done') setCommunities(res.state);
+        if (res.result === 'done') {
+          setCommunities(res.state);
+          if (res.viewerId) setCommunitiesViewerId(res.viewerId);
+        }
       })
       .catch(() => {});
   }, []);
@@ -107,6 +121,164 @@ export default function ActivityScreen() {
     setCommunities(next);
     saveCommunitiesState(next).catch(() => {});
   }, []);
+
+  const communitiesViewerHandle = communitiesViewerId ?? getSignedInUser()?.name ?? 'You';
+
+  const handleCreateCommunity = useCallback(
+    async (input: { name: string; description: string }): Promise<boolean> => {
+      const previous = communities;
+      const local = createLocalCommunity(previous, {
+        name: input.name,
+        description: input.description,
+        hostId: communitiesViewerHandle,
+      });
+      if (!local.ok) return false;
+      setCommunities(local.state);
+      saveCommunitiesState(local.state).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.createCommunity({ name: input.name, description: input.description });
+        if (getSession()?.generation !== generation) return true;
+        if (res.result === 'done' && res.community) {
+          const saved = res.community;
+          setCommunitiesViewerId(saved.hostId);
+          const synced: CommunitiesState = {
+            ...local.state,
+            communities: local.state.communities.map((c) => (c.id === local.community.id ? saved : c)),
+          };
+          setCommunities(synced);
+          saveCommunitiesState(synced).catch(() => {});
+          return true;
+        }
+        if (res.result === 'offline') return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      } catch (error) {
+        if (error instanceof AccountChangedError) return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
+
+  const handleToggleCommunityMembership = useCallback(
+    async (communityId: string, isMember: boolean): Promise<boolean> => {
+      const previous = communities;
+      const optimistic = isMember
+        ? leaveLocalCommunity(previous, communityId, communitiesViewerHandle)
+        : joinLocalCommunity(previous, communityId, communitiesViewerHandle);
+      setCommunities(optimistic);
+      saveCommunitiesState(optimistic).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = isMember
+          ? await services.leaveCommunity(communityId)
+          : await services.joinCommunity(communityId);
+        if (getSession()?.generation !== generation) return true;
+        if (res.result === 'done' && res.community) {
+          const saved = res.community;
+          const synced: CommunitiesState = {
+            ...optimistic,
+            communities: optimistic.communities.map((c) => (c.id === saved.id ? saved : c)),
+          };
+          setCommunities(synced);
+          saveCommunitiesState(synced).catch(() => {});
+          return true;
+        }
+        if (res.result === 'offline') return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      } catch (error) {
+        if (error instanceof AccountChangedError) return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
+
+  const handleCreateCommunityEvent = useCallback(
+    async (input: {
+      communityId: string;
+      title: string;
+      date: string;
+      time: string;
+      location: string;
+      visibility: CommunityVisibility;
+    }): Promise<boolean> => {
+      const previous = communities;
+      const local = createLocalCommunityEvent(previous, { ...input, hostId: communitiesViewerHandle });
+      if (!local.ok) return false;
+      setCommunities(local.state);
+      saveCommunitiesState(local.state).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.createCommunityEvent(input);
+        if (getSession()?.generation !== generation) return true;
+        if (res.result === 'done' && res.event) {
+          const saved = res.event;
+          setCommunitiesViewerId(saved.hostId);
+          const synced: CommunitiesState = {
+            ...local.state,
+            events: local.state.events.map((e) => (e.id === local.event.id ? saved : e)),
+          };
+          setCommunities(synced);
+          saveCommunitiesState(synced).catch(() => {});
+          return true;
+        }
+        if (res.result === 'offline') return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      } catch (error) {
+        if (error instanceof AccountChangedError) return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
+
+  const handleRsvpCommunityEvent = useCallback(
+    async (eventId: string, status: CommunityEventRsvp): Promise<boolean> => {
+      const previous = communities;
+      const local = rsvpLocalCommunityEvent(previous, eventId, communitiesViewerHandle, status);
+      if (!local.ok) return false;
+      setCommunities(local.state);
+      saveCommunitiesState(local.state).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.rsvpCommunityEvent(eventId, status);
+        if (getSession()?.generation !== generation) return true;
+        if (res.result === 'done' && res.event) {
+          const saved = res.event;
+          const synced: CommunitiesState = {
+            ...local.state,
+            events: local.state.events.map((e) => (e.id === saved.id ? saved : e)),
+          };
+          setCommunities(synced);
+          saveCommunitiesState(synced).catch(() => {});
+          return true;
+        }
+        if (res.result === 'offline') return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      } catch (error) {
+        if (error instanceof AccountChangedError) return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
   const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
@@ -173,6 +345,7 @@ export default function ActivityScreen() {
     setRankingsOpen(false);
     setCommunityOpen(false);
     setCommunitiesOpen(false);
+    setCommunitiesViewerId(null);
     refresh();
   });
 
@@ -437,9 +610,13 @@ export default function ActivityScreen() {
       />
       <CommunitiesModal
         visible={communitiesOpen}
-        viewerHandle={getSignedInUser()?.name ?? 'You'}
+        viewerHandle={communitiesViewerHandle}
         state={communities}
         onChange={updateCommunities}
+        onCreateCommunity={handleCreateCommunity}
+        onToggleCommunityMembership={handleToggleCommunityMembership}
+        onCreateCommunityEvent={handleCreateCommunityEvent}
+        onRsvpCommunityEvent={handleRsvpCommunityEvent}
         onClose={() => setCommunitiesOpen(false)}
       />
     </View>

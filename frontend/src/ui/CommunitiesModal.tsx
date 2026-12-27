@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
@@ -12,41 +12,75 @@ import {
   leaveCommunity,
   rsvpCommunityEvent,
 } from '@/domain/communities';
+import { useI18n } from '@/ui/i18n';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
 type TabKey = 'communities' | 'events';
 
-const TAB_OPTIONS: { value: TabKey; label: string }[] = [
-  { value: 'communities', label: 'Communities' },
-  { value: 'events', label: 'Events' },
-];
-
-const VISIBILITY_OPTIONS: { value: CommunityVisibility; label: string }[] = [
-  { value: 'public', label: 'Public' },
-  { value: 'closed', label: 'Closed' },
-];
-
 export function CommunitiesModal(props: {
   visible: boolean;
   viewerHandle: string;
   state: CommunitiesState;
   onChange: (next: CommunitiesState) => void;
+  onCreateCommunity?: (input: { name: string; description: string }) => Promise<boolean>;
+  onToggleCommunityMembership?: (communityId: string, isMember: boolean) => Promise<boolean>;
+  onCreateCommunityEvent?: (input: {
+    communityId: string;
+    title: string;
+    date: string;
+    time: string;
+    location: string;
+    visibility: CommunityVisibility;
+  }) => Promise<boolean>;
+  onRsvpCommunityEvent?: (eventId: string, status: CommunityEventRsvp) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const { visible, viewerHandle, state, onChange, onClose } = props;
+  const {
+    visible,
+    viewerHandle,
+    state,
+    onChange,
+    onCreateCommunity,
+    onToggleCommunityMembership,
+    onCreateCommunityEvent,
+    onRsvpCommunityEvent,
+    onClose,
+  } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
   const [tab, setTab] = useState<TabKey>('communities');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [eventTime, setEventTime] = useState('');
   const [eventLocation, setEventLocation] = useState('');
   const [eventVisibility, setEventVisibility] = useState<CommunityVisibility>('public');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (state.communities.length === 0) {
+      if (selectedCommunityId) setSelectedCommunityId('');
+      return;
+    }
+    if (!state.communities.some((c) => c.id === selectedCommunityId)) {
+      setSelectedCommunityId(state.communities[0].id);
+    }
+  }, [state.communities, selectedCommunityId]);
+
+  const tabOptions: { value: TabKey; label: string }[] = [
+    { value: 'communities', label: t('clubsTabClubs') },
+    { value: 'events', label: t('clubsTabEvents') },
+  ];
+
+  const visibilityOptions: { value: CommunityVisibility; label: string }[] = [
+    { value: 'public', label: t('clubsPublic') },
+    { value: 'closed', label: t('clubsClosed') },
+  ];
 
   const inputStyle = {
     backgroundColor: theme.field,
@@ -59,79 +93,135 @@ export function CommunitiesModal(props: {
     fontSize: 14,
   };
 
-  function handleCreateCommunity() {
+  async function handleCreateCommunity() {
     setFeedback(null);
-    const res = createCommunity(state, { name, description, hostId: viewerHandle });
+    const trimmedName = name.trim();
+    const trimmedDesc = description.trim();
+    const res = createCommunity(state, { name: trimmedName, description: trimmedDesc, hostId: viewerHandle });
     if (!res.ok) {
       setFeedback(res.error);
       return;
     }
-    onChange(res.state);
+    if (onCreateCommunity) {
+      const ok = await onCreateCommunity({ name: trimmedName, description: trimmedDesc });
+      if (!ok) {
+        setFeedback(t('clubsSaveError'));
+        return;
+      }
+    } else {
+      onChange(res.state);
+    }
     setName('');
     setDescription('');
-    setFeedback(`Created "${res.community.name}".`);
+    setFeedback(t('clubsCreated', { name: res.community.name }));
   }
 
-  function handleCreateEvent() {
+  async function handleToggleMembership(communityId: string, isMember: boolean) {
     setFeedback(null);
-    const communityId = state.communities[0]?.id;
-    if (!communityId) {
-      setFeedback('Create a community first.');
+    if (onToggleCommunityMembership) {
+      const ok = await onToggleCommunityMembership(communityId, isMember);
+      if (!ok) setFeedback(t('clubsSaveError'));
       return;
     }
-    const res = createCommunityEvent(state, {
+    onChange(
+      isMember ? leaveCommunity(state, communityId, viewerHandle) : joinCommunity(state, communityId, viewerHandle),
+    );
+  }
+
+  async function handleCreateEvent() {
+    setFeedback(null);
+    const communityId = state.communities.some((c) => c.id === selectedCommunityId)
+      ? selectedCommunityId
+      : state.communities[0]?.id;
+    if (!communityId) {
+      setFeedback(t('clubsCreateFirst'));
+      return;
+    }
+    const payload = {
       communityId,
-      title: eventTitle,
-      date: eventDate,
-      time: eventTime,
-      location: eventLocation,
+      title: eventTitle.trim(),
+      date: eventDate.trim(),
+      time: eventTime.trim(),
+      location: eventLocation.trim(),
       visibility: eventVisibility,
-      hostId: viewerHandle,
-    });
+    };
+    const res = createCommunityEvent(state, { ...payload, hostId: viewerHandle });
     if (!res.ok) {
       setFeedback(res.error);
       return;
     }
-    onChange(res.state);
+    if (onCreateCommunityEvent) {
+      const ok = await onCreateCommunityEvent(payload);
+      if (!ok) {
+        setFeedback(t('clubsSaveError'));
+        return;
+      }
+    } else {
+      onChange(res.state);
+    }
     setEventTitle('');
     setEventDate('');
     setEventTime('');
     setEventLocation('');
-    setFeedback(`Posted "${res.event.title}".`);
+    setFeedback(t('clubsEventPosted', { title: res.event.title }));
+  }
+
+  async function handleRsvp(eventId: string, status: CommunityEventRsvp) {
+    setFeedback(null);
+    const res = rsvpCommunityEvent(state, eventId, viewerHandle, status);
+    if (!res.ok) {
+      setFeedback(res.error);
+      return;
+    }
+    if (onRsvpCommunityEvent) {
+      const ok = await onRsvpCommunityEvent(eventId, status);
+      if (!ok) setFeedback(t('clubsSaveError'));
+      return;
+    }
+    onChange(res.state);
+  }
+
+  function rsvpLabel(status: CommunityEventRsvp): string {
+    if (status === 'going') return t('clubsRsvpGoing');
+    if (status === 'maybe') return t('clubsRsvpMaybe');
+    return t('clubsRsvpDeclined');
   }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close communities" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel={t('clubsCloseLabel')} style={styles.backdrop} onPress={onClose} />
         <View style={[styles.card, { width: '100%', maxWidth: 440, maxHeight: '85%' }]}>
           <View style={styles.calendarHeader}>
-            <Text style={styles.menuName}>Communities</Text>
+            <Text style={styles.menuName}>{t('clubsTitle')}</Text>
             <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
-              <Text style={styles.softButtonText}>Close</Text>
+              <Text style={styles.softButtonText}>{t('clubsClose')}</Text>
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            <Segmented<TabKey> options={TAB_OPTIONS} value={tab} onChange={setTab} />
+            <Segmented<TabKey> options={tabOptions} value={tab} onChange={setTab} />
             {feedback ? <Text style={styles.notifMeta}>{feedback}</Text> : null}
 
             {tab === 'communities' && (
               <View style={{ gap: 12 }}>
                 <View style={styles.notifSection}>
-                  <Text style={styles.notifSectionTitle}>Communities ({state.communities.length})</Text>
+                  <Text style={styles.notifSectionTitle}>
+                    {t('clubsSectionCount', { count: state.communities.length })}
+                  </Text>
                   {state.communities.length === 0 ? (
-                    <Text style={styles.notifMeta}>No communities yet.</Text>
+                    <Text style={styles.notifMeta}>{t('clubsEmpty')}</Text>
                   ) : (
                     state.communities.map((c) => {
                       const isMember = c.memberIds.includes(viewerHandle);
                       const isHost = c.hostId === viewerHandle;
+                      const memberUnit = c.memberIds.length === 1 ? t('clubsMemberSingular') : t('clubsMemberPlural');
                       return (
                         <View key={c.id} style={styles.notifRow}>
                           <View style={styles.notifBody}>
                             <Text style={styles.notifMessage}>{c.name}</Text>
                             <Text style={styles.notifMeta}>
-                              {c.memberIds.length} {c.memberIds.length === 1 ? 'member' : 'members'}
+                              {c.memberIds.length} {memberUnit}
                               {c.description ? ` · ${c.description}` : ''}
                             </Text>
                           </View>
@@ -139,16 +229,10 @@ export function CommunitiesModal(props: {
                             <Pressable
                               accessibilityRole="button"
                               style={[styles.chip, isMember && styles.chipSelected]}
-                              onPress={() =>
-                                onChange(
-                                  isMember
-                                    ? leaveCommunity(state, c.id, viewerHandle)
-                                    : joinCommunity(state, c.id, viewerHandle),
-                                )
-                              }
+                              onPress={() => void handleToggleMembership(c.id, isMember)}
                             >
                               <Text style={[styles.chipText, isMember && styles.chipTextSelected]}>
-                                {isMember ? 'Leave' : 'Join'}
+                                {isMember ? t('clubsLeave') : t('clubsJoin')}
                               </Text>
                             </Pressable>
                           )}
@@ -159,23 +243,26 @@ export function CommunitiesModal(props: {
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text style={styles.notifSectionTitle}>Create community (open — no mutual friends required)</Text>
+                  <Text style={styles.notifSectionTitle}>{t('clubsCreateTitle')}</Text>
                   <TextInput
                     style={inputStyle}
                     value={name}
                     onChangeText={setName}
-                    placeholder="Community name"
+                    placeholder={t('clubsNamePlaceholder')}
                     placeholderTextColor={theme.placeholder}
                   />
                   <TextInput
                     style={inputStyle}
                     value={description}
                     onChangeText={setDescription}
-                    placeholder="Short description (optional)"
+                    placeholder={t('clubsDescPlaceholder')}
                     placeholderTextColor={theme.placeholder}
                   />
-                  <Pressable style={[styles.softButton, { alignSelf: 'flex-start' }]} onPress={handleCreateCommunity}>
-                    <Text style={styles.softButtonText}>Create</Text>
+                  <Pressable
+                    style={[styles.softButton, { alignSelf: 'flex-start' }]}
+                    onPress={() => void handleCreateCommunity()}
+                  >
+                    <Text style={styles.softButtonText}>{t('clubsCreate')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -184,9 +271,11 @@ export function CommunitiesModal(props: {
             {tab === 'events' && (
               <View style={{ gap: 12 }}>
                 <View style={styles.notifSection}>
-                  <Text style={styles.notifSectionTitle}>Events ({state.events.length})</Text>
+                  <Text style={styles.notifSectionTitle}>
+                    {t('clubsEventsSectionCount', { count: state.events.length })}
+                  </Text>
                   {state.events.length === 0 ? (
-                    <Text style={styles.notifMeta}>No events posted yet.</Text>
+                    <Text style={styles.notifMeta}>{t('clubsEventsEmpty')}</Text>
                   ) : (
                     state.events.map((e) => {
                       const canJoin = canJoinCommunityEvent(e, viewerHandle);
@@ -199,7 +288,7 @@ export function CommunitiesModal(props: {
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                             <Text style={styles.notifMessage}>{e.title}</Text>
                             <Text style={[styles.notifMeta, e.visibility === 'public' && { color: theme.accent }]}>
-                              {e.visibility === 'public' ? 'Public' : 'Closed'}
+                              {e.visibility === 'public' ? t('clubsPublic') : t('clubsClosed')}
                             </Text>
                           </View>
                           <Text style={styles.notifMeta}>
@@ -212,20 +301,16 @@ export function CommunitiesModal(props: {
                                 <Pressable
                                   key={status}
                                   style={[styles.chip, myRsvp === status && styles.chipSelected]}
-                                  onPress={() => {
-                                    const res = rsvpCommunityEvent(state, e.id, viewerHandle, status);
-                                    if (res.ok) onChange(res.state);
-                                    else setFeedback(res.error);
-                                  }}
+                                  onPress={() => void handleRsvp(e.id, status)}
                                 >
                                   <Text style={[styles.chipText, myRsvp === status && styles.chipTextSelected]}>
-                                    {status === 'going' ? 'Going' : status === 'maybe' ? 'Maybe' : 'Declined'}
+                                    {rsvpLabel(status)}
                                   </Text>
                                 </Pressable>
                               ))}
                             </View>
                           ) : (
-                            <Text style={styles.notifMeta}>Closed event — invite only.</Text>
+                            <Text style={styles.notifMeta}>{t('clubsClosedInviteOnly')}</Text>
                           )}
                         </View>
                       );
@@ -235,9 +320,25 @@ export function CommunitiesModal(props: {
 
                 {state.communities.length > 0 && (
                   <View style={{ gap: 8 }}>
-                    <Text style={styles.notifSectionTitle}>Post event</Text>
+                    <Text style={styles.notifSectionTitle}>{t('clubsPostEventTitle')}</Text>
+                    <Text style={styles.notifMeta}>{t('clubsSelectClub')}</Text>
+                    <View style={styles.chips}>
+                      {state.communities.map((c) => {
+                        const selected = c.id === selectedCommunityId;
+                        return (
+                          <Pressable
+                            key={c.id}
+                            accessibilityRole="button"
+                            style={[styles.chip, selected && styles.chipSelected]}
+                            onPress={() => setSelectedCommunityId(c.id)}
+                          >
+                            <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.name}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
                     <Segmented<CommunityVisibility>
-                      options={VISIBILITY_OPTIONS}
+                      options={visibilityOptions}
                       value={eventVisibility}
                       onChange={setEventVisibility}
                     />
@@ -245,42 +346,40 @@ export function CommunitiesModal(props: {
                       style={inputStyle}
                       value={eventTitle}
                       onChangeText={setEventTitle}
-                      placeholder="Event title"
+                      placeholder={t('clubsEventTitlePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={eventDate}
                       onChangeText={setEventDate}
-                      placeholder="Date (YYYY-MM-DD)"
+                      placeholder={t('clubsEventDatePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={eventTime}
                       onChangeText={setEventTime}
-                      placeholder="Time (HH:mm)"
+                      placeholder={t('clubsEventTimePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={eventLocation}
                       onChangeText={setEventLocation}
-                      placeholder="Location (optional)"
+                      placeholder={t('clubsEventLocationPlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
-                    <Pressable style={[styles.softButton, { alignSelf: 'flex-start' }]} onPress={handleCreateEvent}>
-                      <Text style={styles.softButtonText}>Post event</Text>
+                    <Pressable
+                      style={[styles.softButton, { alignSelf: 'flex-start' }]}
+                      onPress={() => void handleCreateEvent()}
+                    >
+                      <Text style={styles.softButtonText}>{t('clubsPostEventButton')}</Text>
                     </Pressable>
                   </View>
                 )}
               </View>
             )}
-
-            <Text style={styles.notifMeta}>
-              Communities & events are separate from mutual-only Gym Groups (issue 102). Phase 2 syncs to Google Sheets
-              when online with graceful offline fallback.
-            </Text>
           </ScrollView>
         </View>
       </View>
