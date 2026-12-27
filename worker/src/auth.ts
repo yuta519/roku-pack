@@ -2,9 +2,7 @@ import type { Env } from './env.js';
 
 export type RelayAuthResult = 'ok' | 'unconfigured' | 'unauthorized';
 
-export type McpTokenResult =
-  | { ok: true; idToken: string }
-  | { ok: false; status: 401 | 503; error: string };
+export type McpTokenResult = { ok: true; idToken: string } | { ok: false; status: 401 | 503; error: string };
 
 const encoder = new TextEncoder();
 

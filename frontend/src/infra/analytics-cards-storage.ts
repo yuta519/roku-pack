@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { sanitizeCustomAnalyticsCards, type AnalyticsCardConfig } from '@/domain/analytics-cards';
+import { type AnalyticsCardConfig, sanitizeCustomAnalyticsCards } from '@/domain/analytics-cards';
 import { getSession } from '@/infra/auth';
 
 const STORAGE_PREFIX = 'roku-pack.analyticsCards.';

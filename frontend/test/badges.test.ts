@@ -76,7 +76,15 @@ describe('badges and companion evolution', () => {
 
     // 1 workout with 15 sets -> 50 + 75 = 125 XP -> halfway through baby -> rookie (125 / 250 = 50%)
     const halfBaby = computeEvolutionProgress(
-      computePetState([makeWorkout('2026-12-25', Array.from({ length: 15 }, () => ({ category: 'legs', reps: 5, weight_kg: 50 })))], now),
+      computePetState(
+        [
+          makeWorkout(
+            '2026-12-25',
+            Array.from({ length: 15 }, () => ({ category: 'legs', reps: 5, weight_kg: 50 })),
+          ),
+        ],
+        now,
+      ),
     );
     expect(halfBaby.currentStage).toBe('baby');
     expect(halfBaby.xpInStage).toBe(125);
@@ -84,7 +92,10 @@ describe('badges and companion evolution', () => {
 
     // Many maxed workouts (200 XP each * 30 = 6000 XP) -> legend (100%, nextStage null)
     const many = Array.from({ length: 30 }, (_, i) =>
-      makeWorkout(`2026-11-${String((i % 28) + 1).padStart(2, '0')}`, Array.from({ length: 30 }, () => ({ category: 'legs', reps: 5, weight_kg: 50 }))),
+      makeWorkout(
+        `2026-11-${String((i % 28) + 1).padStart(2, '0')}`,
+        Array.from({ length: 30 }, () => ({ category: 'legs', reps: 5, weight_kg: 50 })),
+      ),
     );
     const legend = computeEvolutionProgress(computePetState(many, now));
     expect(legend.currentStage).toBe('legend');
@@ -94,8 +105,14 @@ describe('badges and companion evolution', () => {
 
   test('unlocks River Otter at 100 total sets', () => {
     const workouts = [
-      makeWorkout('2026-12-20', Array.from({ length: 50 }, () => ({ category: 'chest', reps: 5, weight_kg: 20 }))),
-      makeWorkout('2026-12-22', Array.from({ length: 50 }, () => ({ category: 'back', reps: 5, weight_kg: 20 }))),
+      makeWorkout(
+        '2026-12-20',
+        Array.from({ length: 50 }, () => ({ category: 'chest', reps: 5, weight_kg: 20 })),
+      ),
+      makeWorkout(
+        '2026-12-22',
+        Array.from({ length: 50 }, () => ({ category: 'back', reps: 5, weight_kg: 20 })),
+      ),
     ];
     const summary = computeBadgesAndCollection(workouts, now);
     expect(summary.totals.sets).toBe(100);

@@ -6,20 +6,20 @@ import {
   MAX_PET_NAME_CHARS,
   PET_SPECIES_LIST,
   PET_STARTERS,
-  validatePetName,
   type PetProfile,
   type PetSpecies,
+  validatePetName,
 } from '@/domain/pet/pet';
 import {
   activeSkinForSpecies,
   hasSkinArt,
   isSkinUnlocked,
   PARTNER_SKIN_CATALOG,
-  partnerXpForSpecies,
   type PartnerProgressMap,
   type PartnerSkinId,
+  partnerXpForSpecies,
 } from '@/domain/pet/skins';
-import { useI18n, type I18nKey } from '@/ui/i18n';
+import { type I18nKey, useI18n } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -157,12 +157,11 @@ export function PetPickerModal(props: {
                       <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
                     )}
                     <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
-                      {!unlocked ? '🔒 ' : ''}{t(SPECIES_KEYS[sp])}
+                      {!unlocked ? '🔒 ' : ''}
+                      {t(SPECIES_KEYS[sp])}
                     </Text>
                     <Text style={styles.petStarterSub} numberOfLines={2}>
-                      {unlocked
-                        ? t('partnerLvXp', { level: spLevel, xp: spXp })
-                        : (hint ?? t('lockedPartner'))}
+                      {unlocked ? t('partnerLvXp', { level: spLevel, xp: spXp }) : (hint ?? t('lockedPartner'))}
                     </Text>
                   </Pressable>
                 );

@@ -1,53 +1,63 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
-
-import {
-  ApiError,
-  AuthError,
-  createApiClient,
-  NotMemberError,
-  type ApiClient,
-  type Exercise,
-  type FeedItem,
-  type History,
-  type ReactionEmoji,
-  type Workout,
-  type WorkoutCard,
-  type WorkoutComment,
-  type WorkoutSet,
-  type NotificationPrefs,
-  type NotificationsPage,
-  type PushSubscriptionInput,
-  type PushSubscriptionStatus,
-} from '@/infra/api-client';
-import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
-import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
-import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
-import type { PetProfile, PetSpecies } from '@/domain/pet/pet';
-import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
-import { sanitizeEditableProfile, type EditableMemberProfile, type VisibleProfileSnapshot } from '@/domain/editable-profile';
-import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
-import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
-import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
-import { sanitizeCommunitiesState, type CommunitiesState, type CommunityEventRsvp } from '@/domain/communities';
-import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
-import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
-import { isOnline } from '@/infra/connectivity';
+import type { Category } from '@/domain/categories';
+import { type CommunitiesState, type CommunityEventRsvp, sanitizeCommunitiesState } from '@/domain/communities';
+import { type CommunityState, type RsvpStatus, sanitizeCommunityState } from '@/domain/community';
 import {
+  type Added,
   addSets,
   addVoiceNote,
   addVoiceNotes,
   duplicateItem,
   finishWorkout,
-  removeItem,
-  startWorkout,
-  type Added,
   type NewSet,
   type OpenWorkout,
+  removeItem,
+  startWorkout,
 } from '@/domain/current-workout';
+import {
+  type EditableMemberProfile,
+  sanitizeEditableProfile,
+  type VisibleProfileSnapshot,
+} from '@/domain/editable-profile';
 import { findSameName, mergeCatalog, normaliseName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
+import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
+import type { PetProfile, PetSpecies } from '@/domain/pet/pet';
+import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
+import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
+import {
+  type ApiClient,
+  ApiError,
+  AuthError,
+  createApiClient,
+  type Exercise,
+  type FeedItem,
+  type History,
+  type NotificationPrefs,
+  type NotificationsPage,
+  NotMemberError,
+  type PushSubscriptionInput,
+  type PushSubscriptionStatus,
+  type ReactionEmoji,
+  type Workout,
+  type WorkoutCard,
+  type WorkoutComment,
+  type WorkoutSet,
+} from '@/infra/api-client';
+import {
+  acceptSessionToken,
+  clearIdTokenIf,
+  getIdToken,
+  getSession,
+  invalidateSession,
+  renewSignIn,
+} from '@/infra/auth';
+import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
+import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
+import { isOnline } from '@/infra/connectivity';
+import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { cardFromQueued, createOutbox, type FailedItem, type Outbox, type OutboxItem } from '@/infra/outbox';
 
 // 'stale': the session changed while the request was in flight; the screen ignores it.
@@ -92,7 +102,9 @@ function capture(): RequestContext | null {
 }
 
 // How the open Workout is stored: `finishing` once Finish has begun, with what it sends.
-type StoredWorkout = OpenWorkout & { finishing?: { workout: Workout; exercises: Record<string, { name: string; category: string }> } };
+type StoredWorkout = OpenWorkout & {
+  finishing?: { workout: Workout; exercises: Record<string, { name: string; category: string }> };
+};
 
 const waitingExercises = (items: OutboxItem[]) => items.flatMap((i) => (i.kind === 'exercise' ? [i.exercise] : []));
 
@@ -114,7 +126,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
   const chains = new Map<string, Promise<unknown>>();
   function oneAtATimeFor<T>(sub: string, work: () => Promise<T>): Promise<T> {
     const run = (chains.get(sub) ?? Promise.resolve()).then(work);
-    chains.set(sub, run.catch(() => {}));
+    chains.set(
+      sub,
+      run.catch(() => {}),
+    );
     return run;
   }
 
@@ -159,7 +174,9 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
   }
 
   // The open Workout of the account signed in now. Changes to it run one at a time for that account.
-  async function changeWorkout<T extends { workout: OpenWorkout | null }>(change: (current: OpenWorkout | null) => T): Promise<T | null> {
+  async function changeWorkout<T extends { workout: OpenWorkout | null }>(
+    change: (current: OpenWorkout | null) => T,
+  ): Promise<T | null> {
     // Local-only: never wait on Google renewal to read/write the open workout.
     const ctx = capture();
     if (!ctx) return null;
@@ -253,7 +270,9 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     return (await checkMembership(ctx)) === 'done' && ctx.current();
   }
 
-  async function runOnlineMutation<T>(fn: (ctx: RequestContext & { token: string }) => Promise<T>): Promise<{ result: SyncResult; value?: T }> {
+  async function runOnlineMutation<T>(
+    fn: (ctx: RequestContext & { token: string }) => Promise<T>,
+  ): Promise<{ result: SyncResult; value?: T }> {
     const ctx = await captureFresh();
     if (!ctx) return { result: 'needsSignIn' };
     if (!isOnline()) return { result: 'offline' };
@@ -368,7 +387,8 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const loaded = await api.exercises(ctx.token);
         ctx.check();
         await oneAtATimeFor(ctx.sub, async () => {
-          if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(exercisesKey(ctx.sub), JSON.stringify(loaded));
+          if (!deniedSubs.has(ctx.sub) && ctx.current())
+            await storage.setItem(exercisesKey(ctx.sub), JSON.stringify(loaded));
         });
         ctx.check();
         return { result: 'done', exercises: withWaiting(loaded), aliases };
@@ -380,7 +400,11 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
 
     // "+ Add exercise": the existing one if the category has the name (ignoring case and spaces), otherwise a
     // new one queued for everyone. Works offline; the caller syncs.
-    async addExercise(category: Category, typed: string, typedJa = ''): Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }> {
+    async addExercise(
+      category: Category,
+      typed: string,
+      typedJa = '',
+    ): Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }> {
       const name = normaliseName(typed);
       const name_ja = normaliseName(typedJa);
       if (!name) return { ok: false, error: 'Give the exercise a name.' };
@@ -391,7 +415,8 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       if (!ctx) return { ok: false, error: 'Sign in first.' };
       const outbox = outboxFor(ctx.sub);
       const known = mergeCatalog(await savedExercisesFor(ctx.sub), waitingExercises(await outbox.list()));
-      const same = findSameName(known, category, name) ?? (name_ja ? findSameName(known, category, name_ja) : undefined);
+      const same =
+        findSameName(known, category, name) ?? (name_ja ? findSameName(known, category, name_ja) : undefined);
       if (same) return { ok: true, exercise: same };
       const exercise: Exercise = { id: randomUUID(), category, name, ...(name_ja ? { name_ja } : {}) };
       await outbox.add({ kind: 'exercise', id: exercise.id, exercise });
@@ -448,7 +473,12 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     // The feed's first page (or the saved copy offline). Throws AccountChangedError if the session changed.
-    async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> }> {
+    async loadFeed(): Promise<{
+      result: SyncResult;
+      items: FeedItem[];
+      nextCursor: string | null;
+      memberProfiles?: Record<string, VisibleProfileSnapshot>;
+    }> {
       const ctx = await captureFresh();
       if (!ctx) return { result: 'needsSignIn', items: [], nextCursor: null };
       const marked = await isMarked(ctx.sub);
@@ -466,7 +496,8 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         ctx.check();
         // Saved for the account it was asked for, to show offline; not if it was denied meanwhile.
         await oneAtATimeFor(ctx.sub, async () => {
-          if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
+          if (!deniedSubs.has(ctx.sub) && ctx.current())
+            await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
         });
         ctx.check();
         return { result: 'done', items: page.items, nextCursor: page.nextCursor, memberProfiles: page.memberProfiles };
@@ -477,7 +508,12 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     // The next page. Throws AccountChangedError if the session changed.
-    async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> }> {
+    async loadMoreFeed(cursor: string): Promise<{
+      result: SyncResult;
+      items: FeedItem[];
+      nextCursor: string | null;
+      memberProfiles?: Record<string, VisibleProfileSnapshot>;
+    }> {
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', items: [], nextCursor: cursor };
       try {
@@ -544,7 +580,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async markNotificationsRead(opts: { ids?: string[]; all?: boolean }): Promise<{ result: SyncResult; updated?: number }> {
+    async markNotificationsRead(opts: {
+      ids?: string[];
+      all?: boolean;
+    }): Promise<{ result: SyncResult; updated?: number }> {
       const res = await runOnlineMutation((ctx) => api.markNotificationsRead(opts, ctx.token));
       return { result: res.result, updated: res.value?.updated };
     },
@@ -689,7 +728,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async syncBadgeUnlocks(input: { badges: string[]; companions: string[] }): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
+    async syncBadgeUnlocks(input: {
+      badges: string[];
+      companions: string[];
+    }): Promise<{ result: SyncResult; unlocks: PersistedBadgeUnlocks }> {
       const cached = await this.getCachedBadgeUnlocks();
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', unlocks: cached };
@@ -714,8 +756,14 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const res = await api.getMemberProfile(undefined, ctx.token);
         ctx.check();
         if (res.isSelf) {
-          const clean = await saveEditableProfile(sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>));
-          return { result: 'done', profile: clean, ...(typeof res.displayName === 'string' ? { displayName: res.displayName } : {}) };
+          const clean = await saveEditableProfile(
+            sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>),
+          );
+          return {
+            result: 'done',
+            profile: clean,
+            ...(typeof res.displayName === 'string' ? { displayName: res.displayName } : {}),
+          };
         }
         return { result: 'done', profile: cached };
       } catch (error) {
@@ -724,7 +772,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async saveMyProfile(profile: EditableMemberProfile, displayName?: string): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
+    async saveMyProfile(
+      profile: EditableMemberProfile,
+      displayName?: string,
+    ): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
       const localSaved = await saveEditableProfile(profile);
       const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token, displayName));
       if (res.result === 'done' && res.value) {
@@ -750,11 +801,17 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async toggleFollowMember(targetUserId: string): Promise<{ result: SyncResult; followingIds?: string[]; followerIds?: string[] }> {
+    async toggleFollowMember(
+      targetUserId: string,
+    ): Promise<{ result: SyncResult; followingIds?: string[]; followerIds?: string[] }> {
       const res = await runOnlineMutation((ctx) => api.toggleFollow(targetUserId, ctx.token));
       if (res.result === 'done' && res.value) {
         const cached = await loadCommunityState();
-        await saveCommunityState({ ...cached, followingIds: res.value.followingIds, followerIds: res.value.followerIds });
+        await saveCommunityState({
+          ...cached,
+          followingIds: res.value.followingIds,
+          followerIds: res.value.followerIds,
+        });
         return { result: 'done', followingIds: res.value.followingIds, followerIds: res.value.followerIds };
       }
       return { result: res.result };
@@ -773,7 +830,9 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       try {
         const remote = await api.getCommunitiesState(ctx.token);
         ctx.check();
-        const clean = await saveCommunitiesState(sanitizeCommunitiesState(remote as unknown as Record<string, unknown>));
+        const clean = await saveCommunitiesState(
+          sanitizeCommunitiesState(remote as unknown as Record<string, unknown>),
+        );
         return { result: 'done', state: clean };
       } catch (error) {
         const result = await handleError(error, ctx);
@@ -801,13 +860,17 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async savePushSubscription(input: PushSubscriptionInput): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
+    async savePushSubscription(
+      input: PushSubscriptionInput,
+    ): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
       const res = await runOnlineMutation((ctx) => api.savePushSubscription(input, ctx.token));
       if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
       return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
     },
 
-    async removePushSubscription(endpoint?: string): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
+    async removePushSubscription(
+      endpoint?: string,
+    ): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
       const res = await runOnlineMutation((ctx) => api.removePushSubscription(endpoint, ctx.token));
       if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
       return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
@@ -841,7 +904,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const sub = getSession()?.sub;
         if (sub) {
           const cached = await readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
-          await storage.setItem(trainingPlansKey(sub), JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]));
+          await storage.setItem(
+            trainingPlansKey(sub),
+            JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]),
+          );
         }
         return { result: 'done', plan: res.value };
       }
@@ -854,7 +920,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const sub = getSession()?.sub;
         if (sub) {
           const cached = await readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
-          await storage.setItem(trainingPlansKey(sub), JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]));
+          await storage.setItem(
+            trainingPlansKey(sub),
+            JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]),
+          );
         }
         return { result: 'done', plan: res.value };
       }

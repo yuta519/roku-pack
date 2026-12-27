@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState, type ComponentRef, type MutableRefObject } from 'react';
+import { type ComponentRef, type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-
-import { isSpeechAvailable, startHoldToTalk, type SpeechLanguage } from '@/infra/speech';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import { attachHoldPress } from '@/features/log/hold-press';
+import { createMicHold } from '@/features/log/mic-hold';
+import { type DraftHandle, MAX_NOTE_LENGTH, type SaveNote } from '@/features/log/save-note';
+import { TextNoteInput } from '@/features/log/TextNoteInput';
+import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
+import { isSpeechAvailable, type SpeechLanguage, startHoldToTalk } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
-import { attachHoldPress } from '@/features/log/hold-press';
-import { createMicHold } from '@/features/log/mic-hold';
-import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from '@/features/log/save-note';
-import { createDraftSnapshot } from '@/features/log/draft-snapshot';
-import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
-import { TextNoteInput } from '@/features/log/TextNoteInput';
-import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
 
 export function VoiceInput(props: {
   language: SpeechLanguage;
@@ -36,7 +35,14 @@ export function VoiceInput(props: {
     edited.current = true;
     setLinesState(draft.update(change));
   };
-  useDraftAutosave(draftKey, lines, serializeVoiceDraft, parseVoiceDraft, (restored) => setLinesState(draft.update(() => restored)), edited);
+  useDraftAutosave(
+    draftKey,
+    lines,
+    serializeVoiceDraft,
+    parseVoiceDraft,
+    (restored) => setLinesState(draft.update(() => restored)),
+    edited,
+  );
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const micButton = useRef<ComponentRef<typeof View>>(null);
@@ -63,9 +69,12 @@ export function VoiceInput(props: {
 
   // Drop the hold when the language changes, Form is shown, or the screen closes.
   useEffect(() => () => mic.current!.cancel(), [language, visible]);
-  useEffect(() => () => {
-    if (handle) handle.current = null;
-  }, [handle]);
+  useEffect(
+    () => () => {
+      if (handle) handle.current = null;
+    },
+    [handle],
+  );
   const hasLines = !!joinLines(lines);
   useEffect(() => {
     if (isSpeechAvailable()) onDraftChange?.(hasLines);
@@ -75,7 +84,13 @@ export function VoiceInput(props: {
     return (
       <>
         <Text style={styles.note}>Voice input isn't available here.</Text>
-        <TextNoteInput onSave={onSave} onEdit={onEdit} handle={handle} onDraftChange={onDraftChange} draftKey={textDraftKey} />
+        <TextNoteInput
+          onSave={onSave}
+          onEdit={onEdit}
+          handle={handle}
+          onDraftChange={onDraftChange}
+          draftKey={textDraftKey}
+        />
       </>
     );
   }
@@ -129,7 +144,10 @@ export function VoiceInput(props: {
       {filledLines > 0 && (
         <Pressable style={styles.button} onPress={save}>
           <Text style={styles.buttonText}>
-            {t('addToWorkoutCount', { count: filledLines, unit: filledLines === 1 ? t('lineSingular') : t('linePlural') })}
+            {t('addToWorkoutCount', {
+              count: filledLines,
+              unit: filledLines === 1 ? t('lineSingular') : t('linePlural'),
+            })}
           </Text>
         </Pressable>
       )}
@@ -137,7 +155,9 @@ export function VoiceInput(props: {
         <View key={line.id} style={styles.lineCard}>
           <LineInput
             text={line.text}
-            onChangeText={(text) => changeLines((current) => current.map((l) => (l.id === line.id ? { ...l, text } : l)))}
+            onChangeText={(text) =>
+              changeLines((current) => current.map((l) => (l.id === line.id ? { ...l, text } : l)))
+            }
           />
           {line.text.trim().length > 0 && (
             <Pressable

@@ -4,8 +4,8 @@ import {
   DEFAULT_EDITABLE_PROFILE,
   DEFAULT_PROFILE_VISIBILITY,
   EDITABLE_PROFILE_STORAGE_KEY,
-  sanitizeEditableProfile,
   type EditableMemberProfile,
+  sanitizeEditableProfile,
 } from '@/domain/editable-profile';
 
 type EditableProfileListener = (profile: EditableMemberProfile) => void;

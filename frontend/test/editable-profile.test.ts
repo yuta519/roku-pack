@@ -3,10 +3,13 @@ import {
   filterVisibleProfileFields,
   formatProfileWeight,
   MAX_BIO_CHARS,
+  MAX_DISPLAY_NAME_CHARS,
   MAX_HOBBIES_CHARS,
   MAX_REGION_CHARS,
   PROFILE_FIELD_KEYS,
-  sanitizeEditableProfile, MAX_DISPLAY_NAME_CHARS, sanitizeDisplayName, validateDisplayName,
+  sanitizeDisplayName,
+  sanitizeEditableProfile,
+  validateDisplayName,
 } from '@/domain/editable-profile';
 
 describe('editable member profile', () => {
@@ -94,5 +97,17 @@ describe('editable member profile', () => {
     expect(formatProfileWeight(null, 'kg')).toBeNull();
     expect(formatProfileWeight(80, 'kg')).toBe(80);
     expect(formatProfileWeight(80, 'lb')).toBeCloseTo(176.4, 1);
-  }); test('sanitizeDisplayName trims and strips control chars/newlines', () => { expect(sanitizeDisplayName('  Alice\nBob\u0000\u001F  ')).toBe('Alice Bob'); expect(sanitizeDisplayName('A'.repeat(MAX_DISPLAY_NAME_CHARS + 10))).toHaveLength(MAX_DISPLAY_NAME_CHARS); }); test('validateDisplayName rejects empty and >40 char names and accepts valid names', () => { expect(validateDisplayName('').ok).toBe(false); expect(validateDisplayName('   \n\t  ').ok).toBe(false); expect(validateDisplayName('A'.repeat(MAX_DISPLAY_NAME_CHARS + 1)).ok).toBe(false); const ok = validateDisplayName('  Yuta\nSato  '); expect(ok.ok).toBe(true); if (ok.ok) expect(ok.value).toBe('Yuta Sato'); });
+  });
+  test('sanitizeDisplayName trims and strips control chars/newlines', () => {
+    expect(sanitizeDisplayName('  Alice\nBob\u0000\u001F  ')).toBe('Alice Bob');
+    expect(sanitizeDisplayName('A'.repeat(MAX_DISPLAY_NAME_CHARS + 10))).toHaveLength(MAX_DISPLAY_NAME_CHARS);
+  });
+  test('validateDisplayName rejects empty and >40 char names and accepts valid names', () => {
+    expect(validateDisplayName('').ok).toBe(false);
+    expect(validateDisplayName('   \n\t  ').ok).toBe(false);
+    expect(validateDisplayName('A'.repeat(MAX_DISPLAY_NAME_CHARS + 1)).ok).toBe(false);
+    const ok = validateDisplayName('  Yuta\nSato  ');
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value).toBe('Yuta Sato');
+  });
 });

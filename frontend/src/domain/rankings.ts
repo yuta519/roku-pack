@@ -1,7 +1,7 @@
 import {
-  filterVisibleProfileFields,
   type AgeBracket,
   type EditableMemberProfile,
+  filterVisibleProfileFields,
   type VisibleProfileSnapshot,
 } from '@/domain/editable-profile';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
@@ -118,7 +118,10 @@ export function computeRankings(
     const visibleRegion = visible?.region ? visible.region.trim() : undefined;
     const visibleBracket = visible?.ageBracket ? visible.ageBracket : undefined;
     const visibleWeightKg =
-      visible?.weightKg !== undefined && visible.weightKg !== null && Number.isFinite(visible.weightKg) && visible.weightKg > 0
+      visible?.weightKg !== undefined &&
+      visible.weightKg !== null &&
+      Number.isFinite(visible.weightKg) &&
+      visible.weightKg > 0
         ? visible.weightKg
         : null;
 

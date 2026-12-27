@@ -57,7 +57,10 @@ type InternalExerciseData = {
   prs: ExercisePrs;
 };
 
-function buildProgressMap(cards: WorkoutCard[], aliases: Record<string, string> = {}): Map<string, InternalExerciseData> {
+function buildProgressMap(
+  cards: WorkoutCard[],
+  aliases: Record<string, string> = {},
+): Map<string, InternalExerciseData> {
   const chronological = [...cards].sort((a, b) => startedMs(a) - startedMs(b));
   const map = new Map<string, InternalExerciseData>();
 
@@ -92,7 +95,10 @@ function buildProgressMap(cards: WorkoutCard[], aliases: Record<string, string> 
 
       const maxWeightKg = Math.max(...sets.map((s) => (Number.isFinite(s.weight_kg) ? s.weight_kg : 0)));
       const est1rmKg = Math.max(...sets.map((s) => estimate1rmKg(s.weight_kg, s.reps)));
-      const sessionVolumeKg = sets.reduce((sum, s) => sum + (Number.isFinite(s.weight_kg) ? s.weight_kg : 0) * s.reps, 0);
+      const sessionVolumeKg = sets.reduce(
+        (sum, s) => sum + (Number.isFinite(s.weight_kg) ? s.weight_kg : 0) * s.reps,
+        0,
+      );
 
       // Weight PR requires > 0 kg (ignoring bodyweight-only sets) and strictly greater than all earlier workouts.
       const isWeightPr = maxWeightKg > 0 && maxWeightKg > entry.prs.maxWeightKg;

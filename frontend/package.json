@@ -17,6 +17,7 @@
     "react-native-web": "^0.21.4"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
     "jest": "~30.5.2",
@@ -27,6 +28,8 @@
     "start": "expo start --localhost",
     "web": "expo start --web --localhost",
     "test": "TZ=America/Toronto jest",
+    "lint": "biome check ../packages/domain/src src test ../worker/src ../worker/test",
+    "format": "biome check --write ../packages/domain/src src test ../worker/src ../worker/test",
     "export:web": "expo export --platform web && node scripts/add-service-worker.mjs"
   },
   "private": true,

@@ -90,7 +90,8 @@ export function sanitizeCommunitiesState(raw?: Record<string, unknown> | null): 
       communities.push({
         id,
         name,
-        description: typeof obj.description === 'string' ? obj.description.trim().slice(0, MAX_COMMUNITY_DESC_CHARS) : '',
+        description:
+          typeof obj.description === 'string' ? obj.description.trim().slice(0, MAX_COMMUNITY_DESC_CHARS) : '',
         hostId,
         memberIds,
         createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
@@ -254,9 +255,7 @@ export function rsvpCommunityEvent(
     ok: true,
     state: {
       ...state,
-      events: state.events.map((e) =>
-        e.id === eventId ? { ...e, rsvps: { ...e.rsvps, [memberId]: status } } : e,
-      ),
+      events: state.events.map((e) => (e.id === eventId ? { ...e, rsvps: { ...e.rsvps, [memberId]: status } } : e)),
     },
   };
 }

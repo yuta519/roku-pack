@@ -1,5 +1,17 @@
 import type { CardSet, WorkoutCard } from '@/infra/api-client';
-import { avatarColorIndex, avatarInitial, cardStats, exerciseGroups, formatCardTime, formatMinutes, formatSetWeight, setLines, waitingText, workoutDuration, workoutText } from '@/ui/cards';
+import {
+  avatarColorIndex,
+  avatarInitial,
+  cardStats,
+  exerciseGroups,
+  formatCardTime,
+  formatMinutes,
+  formatSetWeight,
+  setLines,
+  waitingText,
+  workoutDuration,
+  workoutText,
+} from '@/ui/cards';
 
 const s = (exercise_id: string, exercise: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,
@@ -9,7 +21,13 @@ const s = (exercise_id: string, exercise: string, position: number, reps: number
   reps,
   weight_kg,
 });
-const SETS = [s('sq', 'Squat', 2, 8, 80), s('b', 'Bench press', 1, 10, 62.5), s('sq', 'Squat', 4, 6, 85), s('sq', 'Squat', 3, 8, 80), s('b', 'Bench press', 5, 8, 62.5)];
+const SETS = [
+  s('sq', 'Squat', 2, 8, 80),
+  s('b', 'Bench press', 1, 10, 62.5),
+  s('sq', 'Squat', 4, 6, 85),
+  s('sq', 'Squat', 3, 8, 80),
+  s('b', 'Bench press', 5, 8, 62.5),
+];
 
 test('stats: distinct exercises, sets, and total kg (reps × kg); none for a voice-only Workout', () => {
   expect(cardStats(SETS)).toEqual({ exercises: 2, sets: 5, kg: '2,915' });
@@ -41,7 +59,9 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(SETS)).toEqual([
       {
         exercise_id: 'b',
-        exercise: 'Bench press', exerciseName: 'Bench press', category: 'chest',
+        exercise: 'Bench press',
+        exerciseName: 'Bench press',
+        category: 'chest',
         sets: [
           { setNumber: 1, reps: 10, weight_kg: 62.5, value: '62.5 × 10' },
           { setNumber: 2, reps: 8, weight_kg: 62.5, value: '62.5 × 8' },
@@ -49,7 +69,9 @@ describe('exerciseGroups', () => {
       },
       {
         exercise_id: 'sq',
-        exercise: 'Squat', exerciseName: 'Squat', category: 'chest',
+        exercise: 'Squat',
+        exerciseName: 'Squat',
+        category: 'chest',
         sets: [
           { setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' },
           { setNumber: 2, reps: 8, weight_kg: 80, value: '80.0 × 8' },
@@ -71,7 +93,9 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(sets)).toEqual([
       {
         exercise_id: 'pu',
-        exercise: 'Pull-up', exerciseName: 'Pull-up', category: 'chest',
+        exercise: 'Pull-up',
+        exerciseName: 'Pull-up',
+        category: 'chest',
         sets: [
           { setNumber: 1, reps: 12, weight_kg: 0, value: 'BW × 12' },
           { setNumber: 2, reps: 10, weight_kg: 0, value: 'BW × 10' },
@@ -85,7 +109,9 @@ describe('exerciseGroups', () => {
     expect(exerciseGroups(jaSets, 'ja-JP')).toEqual([
       {
         exercise_id: 'sq',
-        exercise: 'スクワット', exerciseName: 'Squat', category: 'chest',
+        exercise: 'スクワット',
+        exerciseName: 'Squat',
+        category: 'chest',
         sets: [{ setNumber: 1, reps: 8, weight_kg: 80, value: '80.0 × 8' }],
       },
     ]);

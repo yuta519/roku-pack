@@ -26,7 +26,11 @@ const entry = (n: number, exerciseId = 'bench'): OutboxItem => ({
   workout: workout(n, exerciseId),
   exercises: { [exerciseId]: { name: 'Bench press', category: 'chest' } },
 });
-const exerciseItem = (id: string, name = 'Row'): OutboxItem => ({ kind: 'exercise', id, exercise: { id, category: 'back', name } });
+const exerciseItem = (id: string, name = 'Row'): OutboxItem => ({
+  kind: 'exercise',
+  id,
+  exercise: { id, category: 'back', name },
+});
 
 // A fake script: records what was sent and the token each was sent with; can fail on demand.
 function fakeApi() {
@@ -136,7 +140,7 @@ test('a "Couldn\'t save" entry can be removed', async () => {
   expect(await outbox.listFailed()).toEqual([]);
 });
 
-test('every entry of a drain is sent with that drain\'s token', async () => {
+test("every entry of a drain is sent with that drain's token", async () => {
   const { api, outbox } = setup();
   await outbox.add(entry(1));
   await outbox.add(entry(2));

@@ -1,20 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { computePetState, levelFromXp, PET_STARTERS, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
 import {
-  PET_STARTERS,
-  computePetState,
-  levelFromXp,
-  type PetProfile,
-  type PetSpecies,
-} from '@/domain/pet/pet';
-import {
-  PARTNER_SKIN_CATALOG,
   activeSkinForSpecies,
   hasSkinArt,
-  partnerXpForSpecies,
+  PARTNER_SKIN_CATALOG,
   type PartnerProgressMap,
   type PartnerSkinId,
+  partnerXpForSpecies,
 } from '@/domain/pet/skins';
 import { services } from '@/infra/services';
 import { useI18n } from '@/ui/i18n';
@@ -41,7 +35,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
 
     Promise.all([
       services.getCachedPet().catch(() => null),
-      services.getCachedPartnerProgress().catch(() => ({} as PartnerProgressMap)),
+      services.getCachedPartnerProgress().catch(() => ({}) as PartnerProgressMap),
     ]).then(([cachedPet, cachedProgress]) => {
       if (!active) return;
       if (cachedPet) setPet(cachedPet);
@@ -95,9 +89,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
 
           <ScrollView contentContainerStyle={{ gap: 16 }}>
             <View style={styles.notifSection}>
-              <Text style={styles.notifSectionTitle}>
-                {isJa ? 'ユーザーレベル・XP' : 'User Level & XP'}
-              </Text>
+              <Text style={styles.notifSectionTitle}>{isJa ? 'ユーザーレベル・XP' : 'User Level & XP'}</Text>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <Text style={styles.menuName}>{`Lv.${levelInfo.level}`}</Text>
                 <Text style={styles.notifMeta}>
@@ -116,9 +108,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
             </View>
 
             <View style={styles.notifSection}>
-              <Text style={styles.notifSectionTitle}>
-                {isJa ? 'パートナー・スキン' : 'Partners & Skins'}
-              </Text>
+              <Text style={styles.notifSectionTitle}>{isJa ? 'パートナー・スキン' : 'Partners & Skins'}</Text>
               <View style={{ gap: 10 }}>
                 {ALL_SPECIES.map((species: PetSpecies) => {
                   const starter = PET_STARTERS[species];
@@ -127,9 +117,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
                   const partnerXp = partnerXpForSpecies(progress, species, 0);
                   const partnerLevel = levelFromXp(partnerXp).level;
                   const isActive = pet?.species === species;
-                  const availableSkins = PARTNER_SKIN_CATALOG.filter((skin) =>
-                    hasSkinArt(species, skin.id),
-                  );
+                  const availableSkins = PARTNER_SKIN_CATALOG.filter((skin) => hasSkinArt(species, skin.id));
 
                   return (
                     <View key={species} style={[styles.card, { gap: 8, padding: 12 }]}>
@@ -156,9 +144,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
                               </View>
                             ) : null}
                           </View>
-                          <Text style={styles.notifMeta}>
-                            {`Lv.${partnerLevel} · ${partnerXp} XP`}
-                          </Text>
+                          <Text style={styles.notifMeta}>{`Lv.${partnerLevel} · ${partnerXp} XP`}</Text>
                           <Text style={styles.notifMeta}>
                             {`${isJa ? '現在のスキン' : 'Skin'}: ${skinLabel(activeSkin)}`}
                           </Text>
@@ -168,10 +154,7 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
                         {availableSkins.map((skin) => {
                           const selected = skin.id === activeSkin;
                           return (
-                            <View
-                              key={skin.id}
-                              style={[styles.chip, selected && styles.chipSelected]}
-                            >
+                            <View key={skin.id} style={[styles.chip, selected && styles.chipSelected]}>
                               <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
                                 {skinLabel(skin.id)}
                               </Text>

@@ -1,4 +1,10 @@
-import { isPermanentRejection, type ApiClient, type Exercise, type Workout, type WorkoutCard } from '@/infra/api-client';
+import {
+  type ApiClient,
+  type Exercise,
+  isPermanentRejection,
+  type Workout,
+  type WorkoutCard,
+} from '@/infra/api-client';
 
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;
@@ -9,7 +15,12 @@ export type KeyValueStorage = {
 // and categories, to show it while it waits).
 export type OutboxItem =
   | { kind: 'exercise'; id: string; exercise: Exercise }
-  | { kind: 'workout'; id: string; workout: Workout; exercises: Record<string, { name: string; name_ja?: string; category: string }> };
+  | {
+      kind: 'workout';
+      id: string;
+      workout: Workout;
+      exercises: Record<string, { name: string; name_ja?: string; category: string }>;
+    };
 
 // In "Couldn't save"; reason says why when it is not the item's own data.
 export type FailedItem = OutboxItem & { reason?: string };
@@ -33,7 +44,11 @@ export type Outbox = {
 // Items are stored on the phone first, then sent in order, so an exercise goes before the Workout that uses
 // it. The script skips a Workout id it already has from the same member and returns the existing exercise for
 // a known id or name, so a retry never doubles anything.
-export function createOutbox(storage: KeyValueStorage, storageKey: string, api: Pick<ApiClient, 'addExercise' | 'saveWorkout'>): Outbox {
+export function createOutbox(
+  storage: KeyValueStorage,
+  storageKey: string,
+  api: Pick<ApiClient, 'addExercise' | 'saveWorkout'>,
+): Outbox {
   const failedKey = `${storageKey}.failed`;
   const aliasesKey = `${storageKey}.exerciseIds`;
   // Exercise ids the script refused for good. Kept, so a Workout using one is never saved under another exercise.
@@ -54,7 +69,7 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
   const readItems = (key = storageKey) => read<OutboxItem[]>(key, []);
   const write = (key: string, value: unknown) => storage.setItem(key, JSON.stringify(value));
   // A change made for a drain: written only if its session is still current after the read.
-  const changeFor = <T,>(session: SendSession, key: string, next: (current: T) => unknown, empty: T) =>
+  const changeFor = <T>(session: SendSession, key: string, next: (current: T) => unknown, empty: T) =>
     oneAtATime(async () => {
       const current = await read<T>(key, empty);
       if (session.isCurrent()) await write(key, next(current));
@@ -65,7 +80,13 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
     if (item.kind === 'exercise') {
       if (!session.isCurrent()) return false;
       const canonical = await api.addExercise(item.exercise, session.idToken);
-      if (canonical.id !== item.id) await changeFor(session, aliasesKey, (aliases: Record<string, string>) => ({ ...aliases, [item.id]: canonical.id }), {});
+      if (canonical.id !== item.id)
+        await changeFor(
+          session,
+          aliasesKey,
+          (aliases: Record<string, string>) => ({ ...aliases, [item.id]: canonical.id }),
+          {},
+        );
       return true;
     }
     const aliases = await oneAtATime(() => read<Record<string, string>>(aliasesKey, {}));
@@ -73,7 +94,12 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
     if (!session.isCurrent()) return false;
     if (item.workout.sets.some((s) => refused.includes(s.exercise_id))) {
       // Not sent: its sets would land on another exercise, or be refused.
-      await changeFor(session, failedKey, (failed: FailedItem[]) => [...failed, { ...item, reason: EXERCISE_REFUSED_REASON }], [] as FailedItem[]);
+      await changeFor(
+        session,
+        failedKey,
+        (failed: FailedItem[]) => [...failed, { ...item, reason: EXERCISE_REFUSED_REASON }],
+        [] as FailedItem[],
+      );
       return true;
     }
     const sets = item.workout.sets.map((s) => ({ ...s, exercise_id: aliases[s.exercise_id] ?? s.exercise_id }));
@@ -95,11 +121,17 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
         } catch (error) {
           if (!isPermanentRejection(error)) throw error;
           // Refused for good: out of the queue, so later items are not blocked, and kept for the user.
-          if (item.kind === 'exercise') await changeFor(session, refusedKey, (ids: string[]) => [...ids, item.id], [] as string[]);
+          if (item.kind === 'exercise')
+            await changeFor(session, refusedKey, (ids: string[]) => [...ids, item.id], [] as string[]);
           await changeFor(session, failedKey, (failed: FailedItem[]) => [...failed, item], [] as FailedItem[]);
         }
         if (!session.isCurrent()) return;
-        await changeFor(session, storageKey, (queued: OutboxItem[]) => queued.filter((i) => i.id !== item.id), [] as OutboxItem[]);
+        await changeFor(
+          session,
+          storageKey,
+          (queued: OutboxItem[]) => queued.filter((i) => i.id !== item.id),
+          [] as OutboxItem[],
+        );
       }
       items = await oneAtATime(() => readItems());
     }
@@ -108,7 +140,8 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
   let sending: Promise<void> | null = null;
 
   return {
-    add: (item) => oneAtATime(async () => write(storageKey, [...(await readItems()).filter((i) => i.id !== item.id), item])),
+    add: (item) =>
+      oneAtATime(async () => write(storageKey, [...(await readItems()).filter((i) => i.id !== item.id), item])),
     list: () => oneAtATime(() => readItems()),
     send(session) {
       sending ??= sendAll(session).finally(() => {
@@ -117,7 +150,13 @@ export function createOutbox(storage: KeyValueStorage, storageKey: string, api: 
       return sending;
     },
     listFailed: () => oneAtATime(() => readItems(failedKey)),
-    removeFailed: (id) => oneAtATime(async () => write(failedKey, (await readItems(failedKey)).filter((i) => i.id !== id))),
+    removeFailed: (id) =>
+      oneAtATime(async () =>
+        write(
+          failedKey,
+          (await readItems(failedKey)).filter((i) => i.id !== id),
+        ),
+      ),
     aliases: () => oneAtATime(() => read(aliasesKey, {})),
   };
 }

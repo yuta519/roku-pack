@@ -2,6 +2,7 @@ import {
   addSet,
   applyLastTime,
   emptyExercise,
+  type FormExercise,
   formHasDraft,
   hasTypedSets,
   isUndoActive,
@@ -10,7 +11,6 @@ import {
   undoAfterChange,
   undoLastTime,
   withLastSets,
-  type FormExercise,
 } from '@/features/log/workout-form';
 import type { Exercise } from '@/infra/api-client';
 
@@ -19,11 +19,22 @@ const BENCH: Exercise = { id: 'bench-id', category: 'chest', name: 'Bench press'
 const named = (name: string): Exercise => ({ id: `${name}-id`, category: 'other', name });
 const exercise = (picked: string | Exercise | null, ...sets: [string, string][]): FormExercise => {
   const chosen = typeof picked === 'string' ? (picked === 'Bench press' ? BENCH : named(picked)) : picked;
-  return { id: nextTestId++, category: chosen?.category ?? null, exercise: chosen, sets: sets.map(([reps, kg]) => ({ reps, kg })) };
+  return {
+    id: nextTestId++,
+    category: chosen?.category ?? null,
+    exercise: chosen,
+    sets: sets.map(([reps, kg]) => ({ reps, kg })),
+  };
 };
 // Compare without the card id.
 const withoutId = ({ id: _, ...rest }: FormExercise) => rest;
-const newSet = (e: Exercise, reps: number, weight_kg: number) => ({ exercise_id: e.id, exercise: e.name, category: e.category, reps, weight_kg });
+const newSet = (e: Exercise, reps: number, weight_kg: number) => ({
+  exercise_id: e.id,
+  exercise: e.name,
+  category: e.category,
+  reps,
+  weight_kg,
+});
 
 test('a new card has no exercise picked, one empty set, and its own id', () => {
   expect(withoutId(emptyExercise())).toEqual({ category: null, exercise: null, sets: [{ reps: '', kg: '' }] });
@@ -31,7 +42,9 @@ test('a new card has no exercise picked, one empty set, and its own id', () => {
 });
 
 test('+ Set copies the previous set', () => {
-  expect(withoutId(addSet(exercise('Bench press', ['10', '60'])))).toEqual(withoutId(exercise('Bench press', ['10', '60'], ['10', '60'])));
+  expect(withoutId(addSet(exercise('Bench press', ['10', '60'])))).toEqual(
+    withoutId(exercise('Bench press', ['10', '60'], ['10', '60'])),
+  );
 });
 
 test('gives the sets in card order, with the picked exercise', () => {
@@ -61,14 +74,20 @@ test.each([
   [[exercise('Bench press', ['0', '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
   [[exercise('Bench press', ['8.5', '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
   [[exercise('Bench press', ['1001', '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
-  [[exercise('Bench press', ['9'.repeat(400), '60'])], 'Bench press, set 1: reps must be a whole number from 1 to 1000.'],
+  [
+    [exercise('Bench press', ['9'.repeat(400), '60'])],
+    'Bench press, set 1: reps must be a whole number from 1 to 1000.',
+  ],
   [[exercise('Bench press', ['8', '-5'])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   [[exercise('Bench press', ['8', 'heavy'])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   [[exercise('Bench press', ['8', '1000.5'])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   [[exercise('Bench press', ['8', '9'.repeat(400)])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   [[exercise('Bench press', ['8', '.'])], 'Bench press, set 1: weight must be from 0 to 1000 kg.'],
   // The set number is the one shown on the card, blank sets included.
-  [[exercise('Bench press', ['10', '60'], ['', ''], ['8', '2000'])], 'Bench press, set 3: weight must be from 0 to 1000 kg.'],
+  [
+    [exercise('Bench press', ['10', '60'], ['', ''], ['8', '2000'])],
+    'Bench press, set 3: weight must be from 0 to 1000 kg.',
+  ],
   [[exercise(null, ['', '']), exercise(null, ['8', '20'])], 'Exercise 2: pick an exercise.'],
 ])('rejects %j with a message', (exercises, error) => {
   expect(readForm(exercises)).toEqual({ ok: false, error });
@@ -84,7 +103,10 @@ test('converts lb input to kg rounded to 1 decimal on save and converts last set
   const result = readForm([exercise(BENCH, ['8', '135']), exercise('Pull-up', ['10', ''])], 'en-US', 'lb');
   expect(result).toEqual({
     ok: true,
-    sets: [newSet(BENCH, 8, 61.2), { exercise_id: 'Pull-up-id', exercise: 'Pull-up', category: 'other', reps: 10, weight_kg: 0 }],
+    sets: [
+      newSet(BENCH, 8, 61.2),
+      { exercise_id: 'Pull-up-id', exercise: 'Pull-up', category: 'other', reps: 10, weight_kg: 0 },
+    ],
   });
 
   expect(readForm([exercise(BENCH, ['8', '2205'])], 'en-US', 'lb')).toEqual({
@@ -96,7 +118,7 @@ test('converts lb input to kg rounded to 1 decimal on save and converts last set
   expect(filled.sets).toEqual([{ reps: '5', kg: '134.9' }]);
 });
 
-test('Use replaces the card\'s sets with last time\'s sets, keeping the exercise', () => {
+test("Use replaces the card's sets with last time's sets, keeping the exercise", () => {
   const card = exercise('Bench press', ['5', '40']);
 
   const result = withLastSets(card, [

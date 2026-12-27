@@ -76,7 +76,9 @@ function parseAgeBracket(raw: unknown): AgeBracket {
   return (AGE_BRACKETS as readonly string[]).includes(raw) ? (raw as AgeBracket) : '';
 }
 
-export function normalizeVisibility(raw?: Partial<Record<string, unknown>>): Record<ProfileFieldKey, ProfileVisibility> {
+export function normalizeVisibility(
+  raw?: Partial<Record<string, unknown>>,
+): Record<ProfileFieldKey, ProfileVisibility> {
   return {
     weightKg: raw?.weightKg === 'friends' ? 'friends' : 'private',
     heightCm: raw?.heightCm === 'friends' ? 'friends' : 'private',
@@ -141,19 +143,26 @@ export function filterVisibleProfileFields(
 }
 export const MAX_DISPLAY_NAME_CHARS = 40;
 export function sanitizeDisplayName(raw: unknown): string {
-if (typeof raw !== 'string') return '';
-return raw
-.replace(/[\u0000-\u001f\u007f]+/g, ' ')
-.replace(/\s+/g, ' ')
-.trim()
-.slice(0, MAX_DISPLAY_NAME_CHARS);
+  if (typeof raw !== 'string') return '';
+  return (
+    raw
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally strips ASCII control characters from display names
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_DISPLAY_NAME_CHARS)
+  );
 }
 
 export function validateDisplayName(
-raw: string,
+  raw: string,
 ): { ok: true; value: string } | { ok: false; error: 'empty' | 'too_long' } {
-const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
-if (!cleaned) return { ok: false, error: 'empty' };
-if (cleaned.length > MAX_DISPLAY_NAME_CHARS) return { ok: false, error: 'too_long' };
-return { ok: true, value: cleaned };
+  const cleaned = raw
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally strips ASCII control characters from display names
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return { ok: false, error: 'empty' };
+  if (cleaned.length > MAX_DISPLAY_NAME_CHARS) return { ok: false, error: 'too_long' };
+  return { ok: true, value: cleaned };
 }

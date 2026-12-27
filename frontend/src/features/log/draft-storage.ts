@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 
 import { CATEGORIES, type Category } from '@/domain/categories';
 import { WORKOUT_LIMITS } from '@/domain/limits';
-import { emptyExercise, type FormExercise } from '@/features/log/workout-form';
 import { newLine, type VoiceLine } from '@/features/log/voice-lines';
+import { emptyExercise, type FormExercise } from '@/features/log/workout-form';
 
 // Unsaved editor drafts, kept on the phone so closing the app mid-workout does not lose them.
 // Scoped to one account and one open Workout: another account, or a later Workout, never sees them.
@@ -14,7 +14,11 @@ export const draftStorageKey = (sub: string, workoutId: string, kind: DraftKind)
   `roku-pack.draft.${sub}.${workoutId}.${kind}`;
 
 export async function clearDrafts(sub: string, workoutId: string): Promise<void> {
-  await Promise.all((['voice', 'form', 'text'] as DraftKind[]).map((kind) => AsyncStorage.removeItem(draftStorageKey(sub, workoutId, kind))));
+  await Promise.all(
+    (['voice', 'form', 'text'] as DraftKind[]).map((kind) =>
+      AsyncStorage.removeItem(draftStorageKey(sub, workoutId, kind)),
+    ),
+  );
 }
 
 // Restores a saved draft on mount (unless editing already started) and writes every later change.
@@ -71,7 +75,9 @@ export function useDraftAutosave<T>(
   useEffect(() => {
     if (!key || !loaded.current) return;
     const raw = latest.current.serialize(value);
-    writes.current = writes.current.then(() => (raw === null ? AsyncStorage.removeItem(key) : AsyncStorage.setItem(key, raw))).catch(() => {});
+    writes.current = writes.current
+      .then(() => (raw === null ? AsyncStorage.removeItem(key) : AsyncStorage.setItem(key, raw)))
+      .catch(() => {});
   }, [key, value]);
 }
 
@@ -109,7 +115,13 @@ export function parseFormDraft(raw: string): FormExercise[] | null {
     if (!Array.isArray(cards) || cards.length === 0 || cards.length > WORKOUT_LIMITS.sets) return null;
     const exercises: FormExercise[] = [];
     for (const card of cards) {
-      if (!isRecord(card) || !Array.isArray(card.sets) || card.sets.length === 0 || card.sets.length > WORKOUT_LIMITS.sets) return null;
+      if (
+        !isRecord(card) ||
+        !Array.isArray(card.sets) ||
+        card.sets.length === 0 ||
+        card.sets.length > WORKOUT_LIMITS.sets
+      )
+        return null;
       const category = CATEGORIES.some((c) => c.id === card.category) ? (card.category as Category) : null;
       let exercise: FormExercise['exercise'] = null;
       if (card.exercise !== null) {

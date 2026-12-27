@@ -71,13 +71,7 @@ async function hmacSha256(
   keyBytes: Uint8Array<ArrayBuffer>,
   data: Uint8Array<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
 }
 
@@ -113,19 +107,9 @@ export async function encryptWebPushPayload(
     throw new Error('Invalid subscriber auth secret: expected 16 bytes');
   }
 
-  const uaPublicKey = await crypto.subtle.importKey(
-    'raw',
-    uaPublic,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    [],
-  );
+  const uaPublicKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
 
-  const asKeyPair = await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveBits'],
-  );
+  const asKeyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
 
   const ecdhSecret = new Uint8Array(
@@ -142,16 +126,8 @@ export async function encryptWebPushPayload(
   const nonce = await hkdfExpand(prk, encoder.encode('Content-Encoding: nonce\0'), 12);
 
   const padded = concatBytes(plaintext, new Uint8Array([0x02]));
-  const cekKey = await crypto.subtle.importKey(
-    'raw',
-    cek,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt'],
-  );
-  const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cekKey, padded),
-  );
+  const cekKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cekKey, padded));
 
   const header = new Uint8Array(16 + 4 + 1 + 65);
   header.set(salt, 0);
@@ -175,11 +151,7 @@ export function isValidHttpsEndpoint(endpoint: string): boolean {
 }
 
 export function isVapidConfigured(env: Env): boolean {
-  return Boolean(
-    env.VAPID_PUBLIC_KEY?.trim() &&
-    env.VAPID_PRIVATE_KEY?.trim() &&
-    env.VAPID_SUBJECT?.trim(),
-  );
+  return Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim() && env.VAPID_SUBJECT?.trim());
 }
 
 export async function buildVapidJwt(
@@ -208,11 +180,7 @@ export async function buildVapidJwt(
       encoder.encode(JSON.stringify({ aud: audience, exp: nowSec + 43200, sub: subject.trim() })),
     );
     const signingInput = `${header}.${payload}`;
-    const sig = await crypto.subtle.sign(
-      { name: 'ECDSA', hash: 'SHA-256' },
-      key,
-      encoder.encode(signingInput),
-    );
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, encoder.encode(signingInput));
     return `${signingInput}.${bytesToBase64Url(new Uint8Array(sig))}`;
   } catch {
     return null;
@@ -248,10 +216,19 @@ export async function dispatchPushRequest(
     payload?: unknown;
   };
 
-  if (!Array.isArray(subscriptions) || subscriptions.length === 0 || subscriptions.length > MAX_SUBSCRIPTIONS_PER_REQUEST) {
+  if (
+    !Array.isArray(subscriptions) ||
+    subscriptions.length === 0 ||
+    subscriptions.length > MAX_SUBSCRIPTIONS_PER_REQUEST
+  ) {
     return json({ ok: false, error: 'bad_request' }, 400);
   }
-  if (!payload || typeof payload !== 'object' || typeof (payload as PushPayload).title !== 'string' || !(payload as PushPayload).title.trim()) {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    typeof (payload as PushPayload).title !== 'string' ||
+    !(payload as PushPayload).title.trim()
+  ) {
     return json({ ok: false, error: 'bad_request' }, 400);
   }
 
@@ -259,7 +236,10 @@ export async function dispatchPushRequest(
     title: (payload as PushPayload).title.trim().slice(0, 120),
     body: typeof (payload as PushPayload).body === 'string' ? (payload as PushPayload).body.trim().slice(0, 240) : '',
     url: typeof (payload as PushPayload).url === 'string' ? (payload as PushPayload).url!.trim().slice(0, 512) : '/',
-    type: typeof (payload as PushPayload).type === 'string' ? (payload as PushPayload).type!.trim().slice(0, 64) : undefined,
+    type:
+      typeof (payload as PushPayload).type === 'string'
+        ? (payload as PushPayload).type!.trim().slice(0, 64)
+        : undefined,
   };
 
   const vapidPublicKey = env.VAPID_PUBLIC_KEY!.trim();

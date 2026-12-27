@@ -33,7 +33,13 @@ describe('formatPlannedExerciseTarget', () => {
   });
 
   test('omits weight for bodyweight exercises (target_weight_kg === 0)', () => {
-    const ex = makeExercise({ exercise: 'Pull-up', category: 'back', target_sets: 3, target_reps: 10, target_weight_kg: 0 });
+    const ex = makeExercise({
+      exercise: 'Pull-up',
+      category: 'back',
+      target_sets: 3,
+      target_reps: 10,
+      target_weight_kg: 0,
+    });
     expect(formatPlannedExerciseTarget(ex, 'kg')).toBe('3 × 10');
     expect(formatPlannedExerciseTarget(ex, 'lb')).toBe('3 × 10');
   });

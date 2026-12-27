@@ -4,11 +4,11 @@ import { Text, View } from 'react-native';
 
 import { getIdToken, getSession, getSignedInUser } from '@/infra/auth';
 import { services } from '@/infra/services';
-import { useI18n } from '@/ui/i18n';
-import { useStyles } from '@/ui/styles';
 import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
+import { useI18n } from '@/ui/i18n';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { NotMember } from '@/ui/SyncProblem';
+import { useStyles } from '@/ui/styles';
 
 export default function SignInScreen() {
   const styles = useStyles();

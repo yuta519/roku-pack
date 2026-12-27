@@ -1,4 +1,3 @@
-import type { Exercise, WorkoutCard } from '@/infra/api-client';
 import {
   addExerciseOffer,
   closeMatch,
@@ -10,9 +9,15 @@ import {
   recentExercises,
   searchAllExercises,
 } from '@/domain/exercises';
+import type { Exercise, WorkoutCard } from '@/infra/api-client';
 
 const ex = (id: string, category: Exercise['category'], name: string): Exercise => ({ id, category, name });
-const catalog = [ex('1', 'chest', 'Incline press'), ex('2', 'chest', 'Bench press'), ex('3', 'legs', 'Squat'), ex('4', 'chest', 'Dip')];
+const catalog = [
+  ex('1', 'chest', 'Incline press'),
+  ex('2', 'chest', 'Bench press'),
+  ex('3', 'legs', 'Squat'),
+  ex('4', 'chest', 'Dip'),
+];
 
 test('a category lists its exercises by name; the search matches any part, in any case', () => {
   expect(exercisesIn(catalog, 'chest', '').map((e) => e.name)).toEqual(['Bench press', 'Dip', 'Incline press']);

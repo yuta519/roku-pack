@@ -48,12 +48,7 @@ export type PetState = {
 
 export function isPetSpecies(value: unknown): value is PetSpecies {
   return (
-    value === 'shiba' ||
-    value === 'bear' ||
-    value === 'cat' ||
-    value === 'fox' ||
-    value === 'otter' ||
-    value === 'owl'
+    value === 'shiba' || value === 'bear' || value === 'cat' || value === 'fox' || value === 'otter' || value === 'owl'
   );
 }
 

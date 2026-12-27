@@ -98,9 +98,7 @@ export function ExerciseGuideModal(props: {
                 )}
               </View>
               <View style={styles.guideCoachBubble}>
-                <Text style={styles.guideCoachTitle}>
-                  {t('guidePartnerTitle', { name: activeName })}
-                </Text>
+                <Text style={styles.guideCoachTitle}>{t('guidePartnerTitle', { name: activeName })}</Text>
                 <Text style={styles.guideCoachText}>{coachText}</Text>
               </View>
             </View>
@@ -152,9 +150,7 @@ export function ExerciseGuideModal(props: {
                 <View style={styles.progressStatsGrid}>
                   <View style={styles.progressStatCell}>
                     <Text style={styles.statNumber}>
-                      {stats.maxWeightKg > 0
-                        ? `${toDisplayWeight(stats.maxWeightKg, weightUnit)} ${weightUnit}`
-                        : 'BW'}
+                      {stats.maxWeightKg > 0 ? `${toDisplayWeight(stats.maxWeightKg, weightUnit)} ${weightUnit}` : 'BW'}
                     </Text>
                     <Text style={styles.statLabel}>{t('bestPr')}</Text>
                   </View>

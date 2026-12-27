@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
+  buildMcpConfigSnippet,
+  type CreatedMcpToken,
   DEFAULT_MCP_URL,
   MAX_TOKEN_LABEL_CHARS,
-  buildMcpConfigSnippet,
-  validateTokenLabel,
-  type CreatedMcpToken,
   type McpScope,
   type McpTokenRecord,
+  validateTokenLabel,
 } from '@/domain/mcp-tokens';
 import { copyText } from '@/infra/clipboard';
 import { services } from '@/infra/services';
@@ -196,10 +196,12 @@ export function ConnectAiModal(props: { visible: boolean; onClose: () => void })
                 editable={!creating}
               />
               <View style={styles.chips} accessibilityRole="radiogroup">
-                {([
-                  { value: 'read', label: t('scopeReadOnly') },
-                  { value: 'read_write', label: t('scopeReadWrite') },
-                ] as const).map((opt) => (
+                {(
+                  [
+                    { value: 'read', label: t('scopeReadOnly') },
+                    { value: 'read_write', label: t('scopeReadWrite') },
+                  ] as const
+                ).map((opt) => (
                   <Pressable
                     key={opt.value}
                     accessibilityRole="radio"

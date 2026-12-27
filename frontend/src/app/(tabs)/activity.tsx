@@ -1,30 +1,29 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-
-import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
+import { type CommunitiesState, DEFAULT_COMMUNITIES_STATE } from '@/domain/communities';
+import { type CommunityState, DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow } from '@/domain/community';
 import type { VisibleProfileSnapshot } from '@/domain/editable-profile';
-import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
-import { DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow, type CommunityState } from '@/domain/community';
-import { DEFAULT_COMMUNITIES_STATE, type CommunitiesState } from '@/domain/communities';
-import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
-import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
-import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import type { WeightUnit } from '@/domain/weight-unit';
-import { AccountChangedError, services, type SyncResult } from '@/infra/services';
+import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
+import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
+import { getSession, getSignedInUser } from '@/infra/auth';
+import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
+import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
+import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
+import { AccountChangedError, type SyncResult, services } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { CommunitiesModal } from '@/ui/CommunitiesModal';
+import { CommunityModal } from '@/ui/CommunityModal';
 import { useI18n } from '@/ui/i18n';
+import { RankingsModal } from '@/ui/RankingsModal';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { SyncProblem } from '@/ui/SyncProblem';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
-import { ScreenHeader } from '@/ui/ScreenHeader';
-import { useSessionChange } from '@/ui/use-session';
-import { SyncProblem } from '@/ui/SyncProblem';
-import { WorkoutCard } from '@/ui/WorkoutCard';
 import { UserProfileModal } from '@/ui/UserProfileModal';
-import { RankingsModal } from '@/ui/RankingsModal';
-import { CommunityModal } from '@/ui/CommunityModal';
-import { CommunitiesModal } from '@/ui/CommunitiesModal';
+import { useSessionChange } from '@/ui/use-session';
+import { WorkoutCard } from '@/ui/WorkoutCard';
 
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
@@ -73,33 +72,36 @@ export default function ActivityScreen() {
     saveCommunityState(next).catch(() => {});
   }, []);
 
-  const handleToggleFollow = useCallback(async (handle: string) => {
-    const previous = community;
-    const optimistic = toggleFollow(previous, handle);
-    setCommunity(optimistic);
-    saveCommunityState(optimistic).catch(() => {});
-    const generation = getSession()?.generation;
-    try {
-      const res = await services.toggleFollowMember(handle);
-      if (getSession()?.generation !== generation) return;
-      if (res.result === 'done' && res.followingIds && res.followerIds) {
-        const synced: CommunityState = {
-          ...optimistic,
-          followingIds: res.followingIds,
-          followerIds: res.followerIds,
-        };
-        setCommunity(synced);
-        saveCommunityState(synced).catch(() => {});
-      } else if (res.result !== 'offline') {
+  const handleToggleFollow = useCallback(
+    async (handle: string) => {
+      const previous = community;
+      const optimistic = toggleFollow(previous, handle);
+      setCommunity(optimistic);
+      saveCommunityState(optimistic).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.toggleFollowMember(handle);
+        if (getSession()?.generation !== generation) return;
+        if (res.result === 'done' && res.followingIds && res.followerIds) {
+          const synced: CommunityState = {
+            ...optimistic,
+            followingIds: res.followingIds,
+            followerIds: res.followerIds,
+          };
+          setCommunity(synced);
+          saveCommunityState(synced).catch(() => {});
+        } else if (res.result !== 'offline') {
+          setCommunity(previous);
+          saveCommunityState(previous).catch(() => {});
+        }
+      } catch (error) {
+        if (error instanceof AccountChangedError) return;
         setCommunity(previous);
         saveCommunityState(previous).catch(() => {});
       }
-    } catch (error) {
-      if (error instanceof AccountChangedError) return;
-      setCommunity(previous);
-      saveCommunityState(previous).catch(() => {});
-    }
-  }, [community]);
+    },
+    [community],
+  );
 
   const updateCommunities = useCallback((next: CommunitiesState) => {
     setCommunities(next);
@@ -183,7 +185,10 @@ export default function ActivityScreen() {
       ...current,
       items: current.items.map((entry) =>
         entry.id === item.id
-          ? { ...entry, kudos: applyReactionToggle(entry.kudos ?? [], { emoji, author, created_at: new Date().toISOString() }) }
+          ? {
+              ...entry,
+              kudos: applyReactionToggle(entry.kudos ?? [], { emoji, author, created_at: new Date().toISOString() }),
+            }
           : entry,
       ),
     }));
@@ -261,9 +266,7 @@ export default function ActivityScreen() {
     setFeed((current) => ({
       ...current,
       items: current.items.map((entry) =>
-        entry.id === item.id
-          ? { ...entry, comments: (entry.comments ?? []).filter((c) => c.id !== commentId) }
-          : entry,
+        entry.id === item.id ? { ...entry, comments: (entry.comments ?? []).filter((c) => c.id !== commentId) } : entry,
       ),
     }));
     try {
@@ -272,7 +275,9 @@ export default function ActivityScreen() {
       if (res !== 'done') {
         setFeed((current) => ({
           ...current,
-          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, comments: previousComments } : entry)),
+          items: current.items.map((entry) =>
+            entry.id === item.id ? { ...entry, comments: previousComments } : entry,
+          ),
         }));
         setResult(res);
       }
@@ -301,7 +306,11 @@ export default function ActivityScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('refresh')}
             disabled={refreshing}
-            style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+            style={[
+              styles.headerButton,
+              refreshing && styles.buttonDisabled,
+              { flexDirection: 'row', alignItems: 'center', gap: 6 },
+            ]}
             onPress={() => refresh({ recheck: true })}
           >
             {refreshing ? (
@@ -330,7 +339,9 @@ export default function ActivityScreen() {
         }
         ListHeaderComponent={
           <>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}>
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('activityRankings')}
@@ -362,7 +373,9 @@ export default function ActivityScreen() {
         }
         ListEmptyComponent={
           // A non-member sees only the message.
-          result === 'notMember' ? undefined : <Text style={styles.note}>{refreshing ? t('loading') : t('noWorkoutsYet')}</Text>
+          result === 'notMember' ? undefined : (
+            <Text style={styles.note}>{refreshing ? t('loading') : t('noWorkoutsYet')}</Text>
+          )
         }
         renderItem={({ item }) => (
           <WorkoutCard
@@ -413,7 +426,9 @@ export default function ActivityScreen() {
       />
       <CommunityModal
         visible={communityOpen}
-        memberHandles={Array.from(new Set(feed.items.filter((i) => !i.isYou).map((i) => i.author))).sort((a, b) => a.localeCompare(b))}
+        memberHandles={Array.from(new Set(feed.items.filter((i) => !i.isYou).map((i) => i.author))).sort((a, b) =>
+          a.localeCompare(b),
+        )}
         viewerHandle={getSignedInUser()?.name ?? 'You'}
         state={community}
         onChange={updateCommunity}

@@ -3,15 +3,15 @@ import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { exerciseDisplayName } from '@/domain/exercises';
 import { formatShortDate } from '@/domain/last-time';
+import type { PetProfile } from '@/domain/pet/pet';
 import { computeExerciseProgress, listHistoryExercises } from '@/domain/progress';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
-import { exerciseIcon } from '@/ui/exercise-icons';
 import { ExerciseGuideModal } from '@/ui/ExerciseGuideModal';
+import { exerciseIcon } from '@/ui/exercise-icons';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
-import type { PetProfile } from '@/domain/pet/pet';
 
 export function ProgressView(props: {
   cards: Card[];
@@ -137,7 +137,9 @@ export function ProgressView(props: {
               </View>
               <View style={styles.progressStatCell}>
                 <Text style={styles.statNumber}>{progress.sessions.length}</Text>
-                <Text style={styles.statLabel}>{progress.sessions.length === 1 ? t('sessionSingular') : t('sessionPlural')}</Text>
+                <Text style={styles.statLabel}>
+                  {progress.sessions.length === 1 ? t('sessionSingular') : t('sessionPlural')}
+                </Text>
               </View>
             </View>
           </View>
@@ -152,7 +154,9 @@ export function ProgressView(props: {
                     ? session.sessionVolumeKg / progress.prs.bestSessionVolumeKg
                     : 1;
               const widthPct = `${Math.max(8, Math.round(ratio * 100))}%` as `${number}%`;
-              const volumeDisplay = Math.round(toDisplayWeight(session.sessionVolumeKg, weightUnit)).toLocaleString('en-US');
+              const volumeDisplay = Math.round(toDisplayWeight(session.sessionVolumeKg, weightUnit)).toLocaleString(
+                'en-US',
+              );
               const est1rmDisplay = Math.round(toDisplayWeight(session.est1rmKg, weightUnit));
 
               return (

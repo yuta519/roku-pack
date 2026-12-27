@@ -64,23 +64,43 @@ describe('isWebPushSupported and graceful no-ops', () => {
     expect(isWebPushSupported()).toBe(false);
 
     Object.defineProperty(globalThis, 'window', { value: { Notification: {} }, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: {} }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { serviceWorker: {} },
+      configurable: true,
+      writable: true,
+    });
     expect(isWebPushSupported()).toBe(false);
   });
 
   test('returns false when serviceWorker or Notification is missing', () => {
-    Object.defineProperty(globalThis, 'window', { value: { PushManager: {}, Notification: {} }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { PushManager: {}, Notification: {} },
+      configurable: true,
+      writable: true,
+    });
     Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true, writable: true });
     expect(isWebPushSupported()).toBe(false);
 
     Object.defineProperty(globalThis, 'window', { value: { PushManager: {} }, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: {} }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { serviceWorker: {} },
+      configurable: true,
+      writable: true,
+    });
     expect(isWebPushSupported()).toBe(false);
   });
 
   test('returns true when serviceWorker, PushManager, and Notification are present', () => {
-    Object.defineProperty(globalThis, 'window', { value: { PushManager: {}, Notification: {} }, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: {} }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { PushManager: {}, Notification: {} },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { serviceWorker: {} },
+      configurable: true,
+      writable: true,
+    });
     expect(isWebPushSupported()).toBe(true);
   });
 
@@ -93,8 +113,16 @@ describe('isWebPushSupported and graceful no-ops', () => {
   });
 
   test('subscribeToWebPush returns null when supported but VAPID key is blank', async () => {
-    Object.defineProperty(globalThis, 'window', { value: { PushManager: {}, Notification: {} }, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: {} }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { PushManager: {}, Notification: {} },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { serviceWorker: {} },
+      configurable: true,
+      writable: true,
+    });
 
     expect(await subscribeToWebPush('   ')).toBeNull();
   });

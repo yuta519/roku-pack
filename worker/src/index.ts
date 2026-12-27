@@ -83,14 +83,10 @@ export default {
       }
       const auth = resolveMcpToken(request, env);
       if (!auth.ok) {
-        return json(
-          { ok: false, error: auth.error },
-          auth.status,
-          {
-            ...MCP_CORS_HEADERS,
-            ...(auth.status === 401 ? { 'WWW-Authenticate': 'Bearer realm="roku-pack-mcp"' } : {}),
-          },
-        );
+        return json({ ok: false, error: auth.error }, auth.status, {
+          ...MCP_CORS_HEADERS,
+          ...(auth.status === 401 ? { 'WWW-Authenticate': 'Bearer realm="roku-pack-mcp"' } : {}),
+        });
       }
       return withCors(await handleMcpRequest(request, env, auth.idToken));
     }

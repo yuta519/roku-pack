@@ -8,7 +8,10 @@ type Recognition = {
   continuous: boolean;
   interimResults: boolean;
   onresult:
-    | ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void)
+    | ((event: {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+      }) => void)
     | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -18,7 +21,10 @@ type Recognition = {
 };
 
 function recognitionClass(): (new () => Recognition) | undefined {
-  const g = globalThis as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  const g = globalThis as {
+    SpeechRecognition?: new () => Recognition;
+    webkitSpeechRecognition?: new () => Recognition;
+  };
   return g.SpeechRecognition ?? g.webkitSpeechRecognition;
 }
 
@@ -146,8 +152,7 @@ export function startHoldToTalk(
           done();
           return;
         }
-        const quickAndEmpty =
-          round.finals.length === 0 && !round.interim && Date.now() - roundStartedAt < QUICK_END_MS;
+        const quickAndEmpty = round.finals.length === 0 && !round.interim && Date.now() - roundStartedAt < QUICK_END_MS;
         quickEmptyEnds = quickAndEmpty ? quickEmptyEnds + 1 : 0;
         if (quickEmptyEnds >= MAX_QUICK_EMPTY_ENDS) fail('failed');
         else restartTimer = setTimeout(begin, RESTART_DELAY_MS);

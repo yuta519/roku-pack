@@ -1,7 +1,13 @@
-import type { CardSet, WorkoutCard } from '@/infra/api-client';
 import { computeExerciseProgress, detectWeightPrs, estimate1rmKg, listHistoryExercises } from '@/domain/progress';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
 
-const s = (exercise_id: string, position: number, reps: number, weight_kg: number, extra?: Partial<CardSet>): CardSet => ({
+const s = (
+  exercise_id: string,
+  position: number,
+  reps: number,
+  weight_kg: number,
+  extra?: Partial<CardSet>,
+): CardSet => ({
   exercise_id,
   exercise: extra?.exercise ?? exercise_id,
   exercise_ja: extra?.exercise_ja,

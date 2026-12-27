@@ -6,7 +6,12 @@ test('December 2026: starts Tuesday, 31 days, active and today marked', () => {
   expect(cells.slice(0, 2)).toEqual([null, null]);
   expect(cells[2]).toEqual({ date: '2026-12-01', day: 1, active: false, today: false });
   expect(cells.find((c) => c?.date === '2026-12-16')?.active).toBe(true);
-  expect(cells.find((c) => c?.date === '2026-12-19')).toEqual({ date: '2026-12-19', day: 19, active: true, today: true });
+  expect(cells.find((c) => c?.date === '2026-12-19')).toEqual({
+    date: '2026-12-19',
+    day: 19,
+    active: true,
+    today: true,
+  });
   expect(cells.filter(Boolean)).toHaveLength(31);
 });
 

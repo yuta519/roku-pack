@@ -1,21 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createGasClient,
-  GasApiError,
-  GasAuthError,
-  GasConfigError,
-  GasNotMemberError,
-} from '../src/gas-client.js';
+import { createGasClient, GasApiError, GasAuthError, GasConfigError, GasNotMemberError } from '../src/gas-client.js';
 
 const GAS_URL = 'https://script.google.com/macros/s/test-deployment/exec';
 
 describe('createGasClient', () => {
   it('sends POST with text/plain, redirect follow, and JSON body { action, idToken, ...payload }', async () => {
-    const fetchFn = vi.fn(async () =>
-      new Response(JSON.stringify({ displayName: 'Yuta' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ displayName: 'Yuta' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     );
 
     const client = createGasClient({ url: GAS_URL, fetchFn });
@@ -71,8 +66,8 @@ describe('createGasClient', () => {
         detail: 'Unknown exercise_id: ex-missing',
       },
     ];
-    const fetchFn = vi.fn(async () =>
-      new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
     );
     const client = createGasClient({ url: GAS_URL, fetchFn });
     await expect(client.call('saveWorkout', 'tok-123')).rejects.toMatchObject({

@@ -6,10 +6,10 @@ import {
   finishWorkout,
   isStale,
   minutesSince,
-  removeItem,
-  startWorkout,
   type NewSet,
   type OpenWorkout,
+  removeItem,
+  startWorkout,
 } from '@/domain/current-workout';
 
 // The test script sets TZ=America/Toronto (UTC-5 in December).
@@ -26,7 +26,12 @@ function added(w: OpenWorkout, result: ReturnType<typeof addSets>): OpenWorkout 
 }
 
 test('Start makes a Workout with its id, local start time and date, and nothing in it', () => {
-  expect(startWorkout(START, 'w-1')).toEqual({ id: 'w-1', started_at: '2026-12-15T13:00:00-05:00', date: '2026-12-15', items: [] });
+  expect(startWorkout(START, 'w-1')).toEqual({
+    id: 'w-1',
+    started_at: '2026-12-15T13:00:00-05:00',
+    date: '2026-12-15',
+    items: [],
+  });
 });
 
 test('each Save adds one item: a voice note, or the sets of one form Save', () => {
@@ -67,12 +72,18 @@ test('Finish makes the Workout to send: positions over the whole Workout, in the
       ],
       voice_notes: [{ text: 'felt strong', created_at: '2026-12-15T13:20:00-05:00' }],
     },
-    exercises: { 'bench-id': { name: 'Bench press', category: 'chest' }, 'squat-id': { name: 'Squat', category: 'legs' } },
+    exercises: {
+      'bench-id': { name: 'Bench press', category: 'chest' },
+      'squat-id': { name: 'Squat', category: 'legs' },
+    },
   });
 });
 
 test('Finish needs at least one item', () => {
-  expect(finishWorkout(startWorkout(START), at(5).getTime())).toEqual({ ok: false, error: 'Add a voice note or a set first.' });
+  expect(finishWorkout(startWorkout(START), at(5).getTime())).toEqual({
+    ok: false,
+    error: 'Add a voice note or a set first.',
+  });
 });
 
 test('after 12 hours it is stale; Finish then ends it at its last item', () => {
@@ -105,13 +116,29 @@ test('minutes since Start, never below 0', () => {
 
 test('the same limits as the backend: 100 sets, 20 voice notes of up to 2,000 characters', () => {
   let w = startWorkout(START);
-  w = added(w, addSets(w, Array.from({ length: 100 }, () => set(BENCH, 1, 1)), at(1)));
-  expect(addSets(w, [set(BENCH, 1, 1)], at(2))).toEqual({ ok: false, error: 'Too many sets: at most 100 in one workout.' });
+  w = added(
+    w,
+    addSets(
+      w,
+      Array.from({ length: 100 }, () => set(BENCH, 1, 1)),
+      at(1),
+    ),
+  );
+  expect(addSets(w, [set(BENCH, 1, 1)], at(2))).toEqual({
+    ok: false,
+    error: 'Too many sets: at most 100 in one workout.',
+  });
 
   let v = startWorkout(START);
   for (let i = 0; i < 20; i++) v = added(v, addVoiceNote(v, 'x', at(i)));
-  expect(addVoiceNote(v, 'x', at(21))).toEqual({ ok: false, error: 'Too many voice notes: at most 20 in one workout.' });
-  expect(addVoiceNote(startWorkout(START), 'a'.repeat(2001), at(1))).toEqual({ ok: false, error: 'Too long to save. Please shorten it.' });
+  expect(addVoiceNote(v, 'x', at(21))).toEqual({
+    ok: false,
+    error: 'Too many voice notes: at most 20 in one workout.',
+  });
+  expect(addVoiceNote(startWorkout(START), 'a'.repeat(2001), at(1))).toEqual({
+    ok: false,
+    error: 'Too long to save. Please shorten it.',
+  });
   expect(addVoiceNote(startWorkout(START), 'a'.repeat(2000), at(1)).ok).toBe(true);
 });
 
@@ -129,7 +156,11 @@ describe('duplicateItem', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.workout.items).toHaveLength(2);
-    expect(res.workout.items[1]).toMatchObject({ kind: 'voice', text: 'bench 60 for 8', created_at: '2026-12-15T13:10:00-05:00' });
+    expect(res.workout.items[1]).toMatchObject({
+      kind: 'voice',
+      text: 'bench 60 for 8',
+      created_at: '2026-12-15T13:10:00-05:00',
+    });
     expect(res.workout.items[1].id).not.toBe(w.items[0].id);
   });
 
@@ -151,12 +182,25 @@ describe('duplicateItem', () => {
 
   test('enforces workout limits when duplicating', () => {
     let w = startWorkout(START);
-    w = added(w, addSets(w, Array.from({ length: 100 }, () => set(BENCH, 1, 1)), at(1)));
-    expect(duplicateItem(w, w.items[0].id, at(2))).toEqual({ ok: false, error: 'Too many sets: at most 100 in one workout.' });
+    w = added(
+      w,
+      addSets(
+        w,
+        Array.from({ length: 100 }, () => set(BENCH, 1, 1)),
+        at(1),
+      ),
+    );
+    expect(duplicateItem(w, w.items[0].id, at(2))).toEqual({
+      ok: false,
+      error: 'Too many sets: at most 100 in one workout.',
+    });
 
     let v = startWorkout(START);
     for (let i = 0; i < 20; i++) v = added(v, addVoiceNote(v, 'x', at(i)));
-    expect(duplicateItem(v, v.items[0].id, at(21))).toEqual({ ok: false, error: 'Too many voice notes: at most 20 in one workout.' });
+    expect(duplicateItem(v, v.items[0].id, at(21))).toEqual({
+      ok: false,
+      error: 'Too many voice notes: at most 20 in one workout.',
+    });
   });
 
   test('returns error when itemId is not found', () => {
@@ -166,7 +210,10 @@ describe('duplicateItem', () => {
 });
 
 test('one line, one item: lines added together stay separate voice notes', () => {
-  const w = added(startWorkout(START), addVoiceNotes(startWorkout(START), [' bench 100lb 10 ', '', 'bench 100lb 10'], at(5)));
+  const w = added(
+    startWorkout(START),
+    addVoiceNotes(startWorkout(START), [' bench 100lb 10 ', '', 'bench 100lb 10'], at(5)),
+  );
   expect(w.items.map((i) => i.kind === 'voice' && i.text)).toEqual(['bench 100lb 10', 'bench 100lb 10']);
   expect(new Set(w.items.map((i) => i.id)).size).toBe(2);
   // All or none: a batch that would pass the 20-note limit adds nothing.

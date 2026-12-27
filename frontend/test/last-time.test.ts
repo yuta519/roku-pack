@@ -1,5 +1,5 @@
-import type { CardSet, WorkoutCard } from '@/infra/api-client';
 import { findLastTime, formatLastSets, formatPastSet, formatShortDate, lastSetNumbered } from '@/domain/last-time';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
 
 const s = (exercise_id: string, position: number, reps: number, weight_kg: number): CardSet => ({
   exercise_id,
@@ -40,13 +40,20 @@ test('per exercise id: the most recent Workout with it; set numbers come from th
 test('sets are read by position, however they are sorted', () => {
   const shuffled = [card('c', '2026-12-09', [s('bench', 2, 8, 70), s('bench', 1, 10, 70)])];
 
-  expect(findLastTime(shuffled).get('bench')!.sets.map((x) => x.reps)).toEqual([10, 8]);
+  expect(
+    findLastTime(shuffled)
+      .get('bench')!
+      .sets.map((x) => x.reps),
+  ).toEqual([10, 8]);
 });
 
 test('ids are swapped for canonical ones first, so a waiting Workout and the catalog agree', () => {
   const waiting = [card('w', '2026-12-10', [s('local-row', 1, 12, 40)])];
 
-  expect(findLastTime(waiting, { 'local-row': 'row' }).get('row')).toEqual({ date: '2026-12-10', sets: [{ set: 1, reps: 12, weight_kg: 40 }] });
+  expect(findLastTime(waiting, { 'local-row': 'row' }).get('row')).toEqual({
+    date: '2026-12-10',
+    sets: [{ set: 1, reps: 12, weight_kg: 40 }],
+  });
 });
 
 test('the newest by start time wins, wherever it is in the list', () => {
@@ -64,5 +71,13 @@ test('formatting', () => {
   expect(formatPastSet({ set: 1, reps: 12, weight_kg: 0 }, 'kg')).toBe('BW × 12');
   expect(formatPastSet({ set: 1, reps: 12, weight_kg: 0 }, 'lb')).toBe('BW × 12');
   expect(formatPastSet({ set: 1, reps: 5, weight_kg: 61.2 }, 'lb')).toBe('134.9 lb × 5');
-  expect(formatLastSets([{ set: 1, reps: 10, weight_kg: 61.2 }, { set: 2, reps: 8, weight_kg: 0 }], 'lb')).toBe('134.9 lb × 10, BW × 8');
+  expect(
+    formatLastSets(
+      [
+        { set: 1, reps: 10, weight_kg: 61.2 },
+        { set: 2, reps: 8, weight_kg: 0 },
+      ],
+      'lb',
+    ),
+  ).toBe('134.9 lb × 10, BW × 8');
 });

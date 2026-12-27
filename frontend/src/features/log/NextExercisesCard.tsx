@@ -64,7 +64,11 @@ export function NextExercisesCard(props: {
 
       {expanded && (
         <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nextExCategoryRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.nextExCategoryRow}
+          >
             {SUGGESTION_CATEGORIES.map((cat) => {
               const selected = category === cat;
               return (
@@ -110,7 +114,11 @@ export function NextExercisesCard(props: {
                       }}
                     >
                       <View style={styles.categoryBadge}>
-                        <Image source={exerciseIcon(ex.name, ex.category)} style={styles.categoryIcon} resizeMode="contain" />
+                        <Image
+                          source={exerciseIcon(ex.name, ex.category)}
+                          style={styles.categoryIcon}
+                          resizeMode="contain"
+                        />
                       </View>
                       <View style={styles.nextExTextWrap}>
                         <Text style={styles.nextExName}>{exerciseDisplayName(ex, language)}</Text>

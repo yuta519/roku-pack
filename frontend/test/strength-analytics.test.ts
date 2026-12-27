@@ -1,15 +1,22 @@
-import type { CardSet, WorkoutCard } from '@/infra/api-client';
 import {
   classifyDotsTier,
   classifyLiftBwRatio,
   computeDotsScore,
   computeStrengthDashboard,
   computeTrainingOverview,
-  formatStrengthShareSummary,
   type FeaturedLiftSpec,
+  formatStrengthShareSummary,
 } from '@/domain/strength-analytics';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
 
-const s = (exercise_id: string, exercise: string, category: string, position: number, reps: number, weight_kg: number): CardSet => ({
+const s = (
+  exercise_id: string,
+  exercise: string,
+  category: string,
+  position: number,
+  reps: number,
+  weight_kg: number,
+): CardSet => ({
   exercise_id,
   exercise,
   category,
@@ -123,7 +130,13 @@ describe('computeStrengthDashboard', () => {
 
   test('supports configurable custom featuredLifts and missing lifts', () => {
     const custom: FeaturedLiftSpec[] = [
-      { key: 'ohp', name: 'Overhead Press', nameJa: 'オーバーヘッドプレス', category: 'shoulders', matchNames: ['overhead press'] },
+      {
+        key: 'ohp',
+        name: 'Overhead Press',
+        nameJa: 'オーバーヘッドプレス',
+        category: 'shoulders',
+        matchNames: ['overhead press'],
+      },
     ];
     const cards = [card('w1', '2026-12-01', [s('ohp', 'Overhead Press', 'shoulders', 1, 5, 60)])];
 

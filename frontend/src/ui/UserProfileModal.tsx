@@ -1,9 +1,9 @@
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { summarizeMemberProfile } from '@/domain/member-profile';
+import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { FeedItem } from '@/domain/workout/types';
-import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
 import { Avatar } from '@/ui/Avatar';
 import { formatCardTime, workoutDuration } from '@/ui/cards';
 import { partnerAvatar } from '@/ui/partner-art';
@@ -21,13 +21,12 @@ export function UserProfileModal(props: {
   onToggleFollow?: () => void;
   onClose: () => void;
 }) {
-  const { visible, author, displayName, isYou, picture, items, weightUnit, isFollowing, onToggleFollow, onClose } = props;
+  const { visible, author, displayName, isYou, picture, items, weightUnit, isFollowing, onToggleFollow, onClose } =
+    props;
   const styles = useStyles();
   const profile = summarizeMemberProfile(items, author, isYou, weightUnit);
   const petStarter =
-    profile.authorPet && isPetSpecies(profile.authorPet.species)
-      ? PET_STARTERS[profile.authorPet.species]
-      : undefined;
+    profile.authorPet && isPetSpecies(profile.authorPet.species) ? PET_STARTERS[profile.authorPet.species] : undefined;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -57,26 +56,27 @@ export function UserProfileModal(props: {
                     </Text>
                   </Pressable>
                 )}
-                {profile.authorPet && (() => {
-                  const avatar = partnerAvatar(profile.authorPet.species, profile.authorPet.skin);
-                  return (
-                    <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
-                      {avatar && (
-                        <Image
-                          source={avatar}
-                          style={styles.petMiniAvatar}
-                          resizeMode="cover"
-                          accessibilityElementsHidden
-                          importantForAccessibility="no"
-                        />
-                      )}
-                      <Text style={styles.petMiniBadgeText}>
-                        {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
-                        {profile.authorPet.name} · Lv.{profile.authorPet.level}
-                      </Text>
-                    </View>
-                  );
-                })()}
+                {profile.authorPet &&
+                  (() => {
+                    const avatar = partnerAvatar(profile.authorPet.species, profile.authorPet.skin);
+                    return (
+                      <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
+                        {avatar && (
+                          <Image
+                            source={avatar}
+                            style={styles.petMiniAvatar}
+                            resizeMode="cover"
+                            accessibilityElementsHidden
+                            importantForAccessibility="no"
+                          />
+                        )}
+                        <Text style={styles.petMiniBadgeText}>
+                          {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
+                          {profile.authorPet.name} · Lv.{profile.authorPet.level}
+                        </Text>
+                      </View>
+                    );
+                  })()}
                 {profile.lastActive && (
                   <Text style={styles.feedTime}>Last active: {formatCardTime(profile.lastActive, new Date())}</Text>
                 )}
@@ -93,7 +93,9 @@ export function UserProfileModal(props: {
                 <Text style={styles.statLabel}>{profile.totalSets === 1 ? 'set' : 'sets'}</Text>
               </View>
               <View>
-                <Text style={styles.statNumber}>{profile.totalVolume.toLocaleString('en-US', { maximumFractionDigits: 1 })}</Text>
+                <Text style={styles.statNumber}>
+                  {profile.totalVolume.toLocaleString('en-US', { maximumFractionDigits: 1 })}
+                </Text>
                 <Text style={styles.statLabel}>{weightUnit} total</Text>
               </View>
             </View>

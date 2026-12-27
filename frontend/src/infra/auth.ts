@@ -70,9 +70,17 @@ export function decodeIdToken(idToken: string): (SignedInUser & { exp: number })
     const payload = idToken.split('.')[1];
     const json = decodeURIComponent(escape(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))));
     const claims = JSON.parse(json);
-    if (typeof claims.sub !== 'string' || typeof claims.email !== 'string' || typeof claims.exp !== 'number') return null;
-    const picture = typeof claims.picture === 'string' && claims.picture.startsWith('https://') ? claims.picture : undefined;
-    return { sub: claims.sub, email: claims.email, name: typeof claims.name === 'string' ? claims.name : '', ...(picture && { picture }), exp: claims.exp };
+    if (typeof claims.sub !== 'string' || typeof claims.email !== 'string' || typeof claims.exp !== 'number')
+      return null;
+    const picture =
+      typeof claims.picture === 'string' && claims.picture.startsWith('https://') ? claims.picture : undefined;
+    return {
+      sub: claims.sub,
+      email: claims.email,
+      name: typeof claims.name === 'string' ? claims.name : '',
+      ...(picture && { picture }),
+      exp: claims.exp,
+    };
   } catch {
     return null;
   }
@@ -82,7 +90,12 @@ function acceptCredential(idToken: string | undefined) {
   const claims = idToken ? decodeIdToken(idToken) : null;
   if (!idToken || !claims) return;
   token = { idToken, expiresAt: claims.exp * 1000 };
-  user = { sub: claims.sub, email: claims.email, name: claims.name, ...(claims.picture && { picture: claims.picture }) };
+  user = {
+    sub: claims.sub,
+    email: claims.email,
+    name: claims.name,
+    ...(claims.picture && { picture: claims.picture }),
+  };
   localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   renewal?.resolve(idToken);
@@ -139,7 +152,13 @@ export function renderGoogleButton(element: unknown, scheme: 'light' | 'dark') {
 // without changing the session generation so in-flight requests for that same sign-in stay valid.
 export function acceptSessionToken(sessionToken: string, expiresAt: number, expectedSub: string) {
   if (!user || user.sub !== expectedSub) return;
-  if (typeof sessionToken !== 'string' || !sessionToken || !Number.isFinite(expiresAt) || expiresAt <= Date.now() + EXPIRY_MARGIN_MS) return;
+  if (
+    typeof sessionToken !== 'string' ||
+    !sessionToken ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt <= Date.now() + EXPIRY_MARGIN_MS
+  )
+    return;
   token = { idToken: sessionToken, expiresAt };
   localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
   if (refreshTimer) {

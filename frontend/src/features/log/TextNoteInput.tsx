@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
-
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseTextDraft, serializeTextDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import { type DraftHandle, MAX_NOTE_LENGTH, type SaveNote } from '@/features/log/save-note';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
-import { createDraftSnapshot } from '@/features/log/draft-snapshot';
-import { parseTextDraft, serializeTextDraft, useDraftAutosave } from '@/features/log/draft-storage';
-import { MAX_NOTE_LENGTH, type DraftHandle, type SaveNote } from '@/features/log/save-note';
 
 // The version 1 text box; Voice falls back to it when the browser has no speech recognition.
-export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?: MutableRefObject<DraftHandle | null>; onDraftChange?(hasDraft: boolean): void; draftKey?: string }) {
+export function TextNoteInput(props: {
+  onSave: SaveNote;
+  onEdit(): void;
+  handle?: MutableRefObject<DraftHandle | null>;
+  onDraftChange?(hasDraft: boolean): void;
+  draftKey?: string;
+}) {
   const { onSave, onEdit, handle, onDraftChange, draftKey } = props;
   const styles = useStyles();
   const theme = useTheme();
@@ -22,22 +27,37 @@ export function TextNoteInput(props: { onSave: SaveNote; onEdit(): void; handle?
     edited.current = true;
     setTextState(draft.update(change));
   };
-  useDraftAutosave(draftKey, text, serializeTextDraft, parseTextDraft, (restored) => setTextState(draft.update(() => restored)), edited);
+  useDraftAutosave(
+    draftKey,
+    text,
+    serializeTextDraft,
+    parseTextDraft,
+    (restored) => setTextState(draft.update(() => restored)),
+    edited,
+  );
 
   async function save(): Promise<boolean> {
     // trim() only to skip a blank note; the note keeps exactly what was typed.
     const submitted = draft.get();
     if (!submitted.trim()) return true;
     // Keep anything typed while saving.
-    const saved = await onSave({ rawTexts: submitted.split('\n').map((line) => line.trim()).filter(Boolean) });
+    const saved = await onSave({
+      rawTexts: submitted
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    });
     if (saved) setText((current) => (current === submitted ? '' : current));
     return saved;
   }
 
   if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save };
-  useEffect(() => () => {
-    if (handle) handle.current = null;
-  }, [handle]);
+  useEffect(
+    () => () => {
+      if (handle) handle.current = null;
+    },
+    [handle],
+  );
   const hasDraft = !!text.trim();
   useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
 

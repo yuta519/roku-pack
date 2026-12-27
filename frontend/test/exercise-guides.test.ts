@@ -79,16 +79,10 @@ describe('exercise guides domain (#145)', () => {
 
   test('custom or unknown exercises fall back cleanly by category in EN and JA', () => {
     for (const category of ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other']) {
-      expect(getExerciseGuide('My Custom Exercise', category, 'en-US')).toEqual(
-        CATEGORY_FALLBACK_GUIDES_EN[category],
-      );
-      expect(getExerciseGuide('カスタム種目', category, 'ja-JP')).toEqual(
-        CATEGORY_FALLBACK_GUIDES_JA[category],
-      );
+      expect(getExerciseGuide('My Custom Exercise', category, 'en-US')).toEqual(CATEGORY_FALLBACK_GUIDES_EN[category]);
+      expect(getExerciseGuide('カスタム種目', category, 'ja-JP')).toEqual(CATEGORY_FALLBACK_GUIDES_JA[category]);
     }
-    expect(getExerciseGuide('Mystery Move', 'unknown', 'en-US')).toEqual(
-      CATEGORY_FALLBACK_GUIDES_EN.other,
-    );
+    expect(getExerciseGuide('Mystery Move', 'unknown', 'en-US')).toEqual(CATEGORY_FALLBACK_GUIDES_EN.other);
   });
 
   test('partnerCoachLine returns distinct personality lines for all 6 species in EN and JA', () => {

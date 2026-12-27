@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-
-import type { AuthorPet, ReactionEmoji, WorkoutCard as Card } from '@/domain/workout/types';
+import type { WeightUnit } from '@/domain/weight-unit';
 import { canDeleteComment, MAX_COMMENT_CHARS, validateCommentBody } from '@/domain/workout/comments';
 import { canReactToWorkout, DEFAULT_REACTION, REACTION_EMOJIS, summarizeKudos } from '@/domain/workout/kudos';
-import type { WeightUnit } from '@/domain/weight-unit';
+import type { AuthorPet, WorkoutCard as Card, ReactionEmoji } from '@/domain/workout/types';
 import type { SpeechLanguage } from '@/infra/speech';
+import { Avatar } from '@/ui/Avatar';
 import { cardStats, exerciseGroups, formatCardTime, workoutDuration } from '@/ui/cards';
+import { exerciseIcon } from '@/ui/exercise-icons';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
-import { Avatar } from '@/ui/Avatar';
-import { exerciseIcon } from '@/ui/exercise-icons';
 
 export type WorkoutCardProps = {
   card: Card;
@@ -177,7 +176,9 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
               <View style={styles.statsRow}>
                 <View>
                   <Text style={styles.statNumber}>{String(stats.exercises)}</Text>
-                  <Text style={styles.statLabel}>{stats.exercises === 1 ? t('exerciseSingular') : t('exercisePlural')}</Text>
+                  <Text style={styles.statLabel}>
+                    {stats.exercises === 1 ? t('exerciseSingular') : t('exercisePlural')}
+                  </Text>
                 </View>
                 <View>
                   <Text style={styles.statNumber}>{String(stats.sets)}</Text>

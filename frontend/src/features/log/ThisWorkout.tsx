@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
-
-import { setLines } from '@/ui/cards';
+import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { SpeechLanguage } from '@/infra/speech';
-import type { OpenWorkout, WorkoutItem } from '@/domain/current-workout';
+import { setLines } from '@/ui/cards';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
@@ -31,7 +30,18 @@ export function ThisWorkout(props: {
   onFinish(): void;
   onDiscard(): void;
 }) {
-  const { workout, language, weightUnit = 'kg', busy, canFinish, confirmDiscard, onRemove, onRepeat, onFinish, onDiscard } = props;
+  const {
+    workout,
+    language,
+    weightUnit = 'kg',
+    busy,
+    canFinish,
+    confirmDiscard,
+    onRemove,
+    onRepeat,
+    onFinish,
+    onDiscard,
+  } = props;
   const styles = useStyles();
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -55,12 +65,21 @@ export function ThisWorkout(props: {
               <Text style={styles.repeatText}>🔁</Text>
             </Pressable>
           )}
-          <Pressable accessibilityLabel={t('removeFromWorkout')} disabled={busy} style={styles.removeButton} onPress={() => onRemove(item.id)}>
+          <Pressable
+            accessibilityLabel={t('removeFromWorkout')}
+            disabled={busy}
+            style={styles.removeButton}
+            onPress={() => onRemove(item.id)}
+          >
             <Text style={styles.removeText}>✕</Text>
           </Pressable>
         </View>
       ))}
-      <Pressable style={[styles.button, (!canFinish || busy) && styles.buttonDisabled]} disabled={!canFinish || busy} onPress={onFinish}>
+      <Pressable
+        style={[styles.button, (!canFinish || busy) && styles.buttonDisabled]}
+        disabled={!canFinish || busy}
+        onPress={onFinish}
+      >
         <Text style={styles.buttonText}>{t('finish')}</Text>
       </Pressable>
       <Pressable
@@ -78,7 +97,11 @@ export function ThisWorkout(props: {
             <Text style={styles.dayTitle}>{t('discardTitle')}</Text>
             <Text style={styles.note}>{t('discardBody')}</Text>
             <View style={styles.buttonRow}>
-              <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.softButton, styles.buttonInRow]}
+                onPress={() => setConfirming(false)}
+              >
                 <Text style={styles.softButtonText}>{t('cancel')}</Text>
               </Pressable>
               <Pressable

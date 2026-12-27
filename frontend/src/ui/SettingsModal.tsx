@@ -147,10 +147,12 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
               <View style={{ gap: 6 }}>
                 <Text style={styles.notifSectionTitle}>{t('languageLabel')}</Text>
                 <View style={styles.chips} accessibilityRole="radiogroup">
-                  {([
-                    { value: 'en-US', label: t('languageEn') },
-                    { value: 'ja-JP', label: t('languageJa') },
-                  ] as const).map((opt) => (
+                  {(
+                    [
+                      { value: 'en-US', label: t('languageEn') },
+                      { value: 'ja-JP', label: t('languageJa') },
+                    ] as const
+                  ).map((opt) => (
                     <Pressable
                       key={opt.value}
                       accessibilityRole="radio"
@@ -218,11 +220,7 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                 </View>
                 <View style={styles.prefRow}>
                   <Text style={styles.prefLabel}>{t('kudos')}</Text>
-                  <Switch
-                    value={prefs.kudos}
-                    disabled={!prefs.enabled}
-                    onValueChange={(v) => togglePref('kudos', v)}
-                  />
+                  <Switch value={prefs.kudos} disabled={!prefs.enabled} onValueChange={(v) => togglePref('kudos', v)} />
                 </View>
                 <View style={styles.prefRow}>
                   <Text style={styles.prefLabel}>{t('comments')}</Text>
@@ -232,21 +230,21 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                     onValueChange={(v) => togglePref('comments', v)}
                   />
                 </View>
-                  <View style={styles.prefRow}>
-                    <Text style={styles.prefLabel}>{t('pushNotifications')}</Text>
-                    <Switch
-                      value={pushSubscribed}
-                      disabled={!prefs.enabled || !isWebPushSupported() || !getVapidPublicKey() || pushBusy}
-                      onValueChange={(v) => void togglePush(v)}
-                    />
-                  </View>
-                  {!isWebPushSupported() ? (
-                    <Text style={styles.note}>{t('pushNotSupported')}</Text>
-                  ) : !getVapidPublicKey() ? (
-                    <Text style={styles.note}>{t('pushNotConfigured')}</Text>
-                  ) : pushNote ? (
-                    <Text style={styles.note}>{pushNote}</Text>
-                  ) : null}
+                <View style={styles.prefRow}>
+                  <Text style={styles.prefLabel}>{t('pushNotifications')}</Text>
+                  <Switch
+                    value={pushSubscribed}
+                    disabled={!prefs.enabled || !isWebPushSupported() || !getVapidPublicKey() || pushBusy}
+                    onValueChange={(v) => void togglePush(v)}
+                  />
+                </View>
+                {!isWebPushSupported() ? (
+                  <Text style={styles.note}>{t('pushNotSupported')}</Text>
+                ) : !getVapidPublicKey() ? (
+                  <Text style={styles.note}>{t('pushNotConfigured')}</Text>
+                ) : pushNote ? (
+                  <Text style={styles.note}>{pushNote}</Text>
+                ) : null}
               </View>
             </ScrollView>
           )}

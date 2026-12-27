@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-
-import type { Exercise, WorkoutCard as Card, WorkoutSet } from '@/infra/api-client';
 import {
   appendExerciseSet,
   buildUpdatedSets,
   duplicateSetAt,
+  type EditableSet,
   removeSetAt,
   toEditableSets,
-  type EditableSet,
 } from '@/domain/edit-sets';
 import { exerciseDisplayName, searchAllExercises } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 import type { WeightUnit } from '@/domain/weight-unit';
+import type { WorkoutCard as Card, Exercise, WorkoutSet } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import { MAX_CARD_EXERCISES, MAX_CARD_TITLE_CHARS, type AnalyticsCardConfig } from '@/domain/analytics-cards';
+import { type AnalyticsCardConfig, MAX_CARD_EXERCISES, MAX_CARD_TITLE_CHARS } from '@/domain/analytics-cards';
 import { CATEGORIES, type Category } from '@/domain/categories';
 import { exerciseDisplayName } from '@/domain/exercises';
 import type { Exercise } from '@/infra/api-client';
@@ -100,7 +100,9 @@ export function AnalyticsCardEditorModal(props: {
                 style={[styles.chip, category === c.id && styles.chipSelected]}
                 onPress={() => setCategory(c.id)}
               >
-                <Text style={[styles.chipText, category === c.id && styles.chipTextSelected]}>{categoryLabel(c.id)}</Text>
+                <Text style={[styles.chipText, category === c.id && styles.chipTextSelected]}>
+                  {categoryLabel(c.id)}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>

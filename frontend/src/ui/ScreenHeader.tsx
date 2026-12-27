@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { useStyles } from '@/ui/styles';
 import { AccountMenu } from '@/ui/AccountMenu';
+import { useStyles } from '@/ui/styles';
 
 // The title row each screen draws: title left; switches and (on the tabs) the account menu right.
-export function ScreenHeader({ title, right, account = false }: { title: string; right?: ReactNode; account?: boolean }) {
+export function ScreenHeader({
+  title,
+  right,
+  account = false,
+}: {
+  title: string;
+  right?: ReactNode;
+  account?: boolean;
+}) {
   const styles = useStyles();
   return (
     <SafeAreaView edges={['top']} style={styles.header}>

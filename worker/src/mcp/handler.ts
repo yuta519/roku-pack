@@ -1,5 +1,5 @@
 import type { Env } from '../env.js';
-import { createGasClient, GasAuthError, GasConfigError, GasNotMemberError, type GasClient } from '../gas-client.js';
+import { createGasClient, GasAuthError, type GasClient, GasConfigError, GasNotMemberError } from '../gas-client.js';
 import { executeTool, MCP_TOOLS } from './tools.js';
 
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
@@ -105,7 +105,12 @@ export async function handleMcpRequest(
     const params = req.params;
     const toolName = params && typeof params === 'object' && typeof params.name === 'string' ? params.name : '';
     if (!toolName) {
-      return rpcResponse(id, { error: { code: -32602, message: 'Invalid params: tool name is required' } }, protocolVersion, 400);
+      return rpcResponse(
+        id,
+        { error: { code: -32602, message: 'Invalid params: tool name is required' } },
+        protocolVersion,
+        400,
+      );
     }
 
     const gas = deps.gasClient ?? createGasClient({ url: env.ROKU_GAS_URL });

@@ -31,11 +31,7 @@ export function isSkinUnlocked(skinId: PartnerSkinId, partnerXp: number): boolea
   return Math.max(0, Math.floor(partnerXp)) >= meta.minXp;
 }
 
-export function partnerXpForSpecies(
-  progress: PartnerProgressMap,
-  species: PetSpecies,
-  fallbackPersonalXp = 0,
-): number {
+export function partnerXpForSpecies(progress: PartnerProgressMap, species: PetSpecies, fallbackPersonalXp = 0): number {
   const entry = progress[species];
   if (entry && Number.isFinite(entry.xp)) {
     return Math.max(0, Math.floor(entry.xp));
@@ -49,10 +45,7 @@ export function hasSkinArt(species: PetSpecies, skinId: PartnerSkinId): boolean 
   return false;
 }
 
-export function activeSkinForSpecies(
-  progress: PartnerProgressMap,
-  species: PetSpecies,
-): PartnerSkinId {
+export function activeSkinForSpecies(progress: PartnerProgressMap, species: PetSpecies): PartnerSkinId {
   const entry = progress[species];
   if (entry && isPartnerSkinId(entry.activeSkin)) {
     return entry.activeSkin;

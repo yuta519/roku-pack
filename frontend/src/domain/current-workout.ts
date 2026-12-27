@@ -1,11 +1,17 @@
 import { randomUUID } from 'expo-crypto';
-
-import type { Workout } from '@/infra/api-client';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 import { localDate, localTimestamp } from '@/domain/time';
+import type { Workout } from '@/infra/api-client';
 
 // A set added from the form; the exercise's name and category are kept for showing it.
-export type NewSet = { exercise_id: string; exercise: string; exercise_ja?: string; category: string; reps: number; weight_kg: number };
+export type NewSet = {
+  exercise_id: string;
+  exercise: string;
+  exercise_ja?: string;
+  category: string;
+  reps: number;
+  weight_kg: number;
+};
 // One item per Save.
 export type WorkoutItem =
   | { id: string; kind: 'voice'; text: string; created_at: string }
@@ -51,20 +57,32 @@ export function addVoiceNotes(w: OpenWorkout, texts: string[], now: Date): Added
 
 export function addSets(w: OpenWorkout, sets: NewSet[], now: Date): Added {
   if (sets.length === 0) return { ok: false, error: 'Nothing to save.' };
-  if (countSets(w) + sets.length > WORKOUT_LIMITS.sets) return { ok: false, error: `Too many sets: at most ${WORKOUT_LIMITS.sets} in one workout.` };
-  return { ok: true, workout: { ...w, items: [...w.items, { id: randomUUID(), kind: 'sets', sets, created_at: localTimestamp(now) }] } };
+  if (countSets(w) + sets.length > WORKOUT_LIMITS.sets)
+    return { ok: false, error: `Too many sets: at most ${WORKOUT_LIMITS.sets} in one workout.` };
+  return {
+    ok: true,
+    workout: { ...w, items: [...w.items, { id: randomUUID(), kind: 'sets', sets, created_at: localTimestamp(now) }] },
+  };
 }
 
-export const removeItem = (w: OpenWorkout, itemId: string): OpenWorkout => ({ ...w, items: w.items.filter((i) => i.id !== itemId) });
+export const removeItem = (w: OpenWorkout, itemId: string): OpenWorkout => ({
+  ...w,
+  items: w.items.filter((i) => i.id !== itemId),
+});
 
 export function duplicateItem(w: OpenWorkout, itemId: string, now: Date): Added {
   const item = w.items.find((i) => i.id === itemId);
   if (!item) return { ok: false, error: 'Nothing to repeat.' };
   if (item.kind === 'voice') return addVoiceNote(w, item.text, now);
-  return addSets(w, item.sets.map((s) => ({ ...s })), now);
+  return addSets(
+    w,
+    item.sets.map((s) => ({ ...s })),
+    now,
+  );
 }
 
-export const minutesSince = (w: OpenWorkout, nowMs: number) => Math.max(0, Math.floor((nowMs - Date.parse(w.started_at)) / 60_000));
+export const minutesSince = (w: OpenWorkout, nowMs: number) =>
+  Math.max(0, Math.floor((nowMs - Date.parse(w.started_at)) / 60_000));
 
 // Started more than 12 hours ago: Log asks "Finish or discard?".
 export const isStale = (w: OpenWorkout, nowMs: number) => nowMs - Date.parse(w.started_at) > MAX_MS;
@@ -91,7 +109,14 @@ export function finishWorkout(w: OpenWorkout, nowMs: number): Finished {
   );
   return {
     ok: true,
-    workout: { id: w.id, date: w.date, started_at: w.started_at, finished_at: localTimestamp(new Date(endMs)), sets, voice_notes },
+    workout: {
+      id: w.id,
+      date: w.date,
+      started_at: w.started_at,
+      finished_at: localTimestamp(new Date(endMs)),
+      sets,
+      voice_notes,
+    },
     exercises,
   };
 }
