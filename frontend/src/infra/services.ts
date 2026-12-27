@@ -17,6 +17,8 @@ import {
   type WorkoutSet,
   type NotificationPrefs,
   type NotificationsPage,
+  type AiSuggestionsResult,
+  type AiWorkoutSuggestion,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
@@ -733,6 +735,24 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async rsvpOpenCommunityEvent(eventId: string, status: CommunityEventRsvp): Promise<{ result: SyncResult }> {
       const res = await runOnlineMutation((ctx) => api.rsvpCommunityEvent(eventId, status, ctx.token));
       return { result: res.result };
+    },
+
+    async suggestWorkoutsAi(dateKey?: string): Promise<{ result: SyncResult } & AiSuggestionsResult> {
+      const ctx = await captureFresh();
+      if (!ctx?.token) {
+        return { result: 'needsSignIn', source: 'fallback', reason: 'unauthenticated', suggestions: [] };
+      }
+      if (!isOnline()) {
+        return { result: 'offline', source: 'fallback', reason: 'offline', suggestions: [] };
+      }
+      try {
+        const res = await api.suggestWorkoutsAi(dateKey, ctx.token);
+        ctx.check();
+        return { result: 'done', source: res.source, reason: res.reason, suggestions: res.suggestions };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, source: 'fallback', reason: 'ai_unavailable', suggestions: [] };
+      }
     },
   };
 }
