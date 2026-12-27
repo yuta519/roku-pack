@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'partner_progress', 'pets', 'push_subscriptions', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'partner_progress', 'pets', 'push_subscriptions', 'sets', 'training_plans', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -782,6 +782,7 @@ describe('the Apps Script entry points', () => {
       communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
       community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
       push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
+      training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
       partner_progress: ['user_id', 'species', 'xp', 'active_skin', 'updated_at'],
     });
   });
@@ -2087,6 +2088,172 @@ describe('feed memberProfiles (#96)', () => {
     expect(serialized).not.toContain('Osaka');
     expect(serialized).not.toContain('@example.com');
     expect(serialized).not.toContain('google_sub');
+  });
+});
+
+describe('training_plans', () => {
+  test('CRUD, name-based catalog matching, ownership isolation, and updated_at desc sort', () => {
+    const t = setup();
+    expect(t.call({ action: 'listTrainingPlans', idToken: TOKENS.a })).toEqual({ ok: true, plans: [] });
+    expect(t.db.tabs.training_plans).toEqual([backend.TABS.training_plans]);
+
+    // Unknown exercise rejected cleanly.
+    expect(
+      t.call({
+        action: 'createTrainingPlan',
+        idToken: TOKENS.a,
+        title: 'Push Day',
+        exercises: [{ exercise: 'Nonexistent Lift', target_sets: 3, target_reps: 10 }],
+      }),
+    ).toEqual({ ok: false, error: 'bad_request' });
+
+    // Create by case-insensitive exercise name & by exercise_id.
+    const created1 = t.call({
+      action: 'createTrainingPlan',
+      idToken: TOKENS.a,
+      title: 'Push Day',
+      notes: 'Focus on pause reps',
+      exercises: [
+        { exercise: '  bench PRESS  ', target_sets: 4, target_reps: 8, target_weight_kg: 72.5, notes: 'Controlled eccentric' },
+        { exercise_id: ID.squat, target_sets: 3, target_reps: 5, target_weight_kg: 100 },
+      ],
+    });
+    expect(created1.ok).toBe(true);
+    expect(created1.plan.source).toBe('manual');
+    expect(created1.plan.exercises).toEqual([
+      {
+        exercise_id: ID.bench,
+        exercise: 'Bench press',
+        exercise_ja: 'ベンチプレス',
+        category: 'chest',
+        target_sets: 4,
+        target_reps: 8,
+        target_weight_kg: 72.5,
+        notes: 'Controlled eccentric',
+      },
+      {
+        exercise_id: ID.squat,
+        exercise: 'Squat',
+        exercise_ja: 'スクワット',
+        category: 'legs',
+        target_sets: 3,
+        target_reps: 5,
+        target_weight_kg: 100,
+        notes: '',
+      },
+    ]);
+
+    const created2 = t.call({
+      action: 'createTrainingPlan',
+      idToken: TOKENS.a,
+      title: 'Leg Day',
+      source: 'ai',
+      exercises: [{ exercise_id: ID.squat, target_sets: 5, target_reps: 5, target_weight_kg: 110 }],
+    });
+    expect(created2.ok).toBe(true);
+    expect(created2.plan.source).toBe('ai');
+
+    // Ownership isolation: user B cannot list, update, or delete user A's plans.
+    expect(t.call({ action: 'listTrainingPlans', idToken: TOKENS.b })).toEqual({ ok: true, plans: [] });
+    expect(
+      t.call({ action: 'updateTrainingPlan', idToken: TOKENS.b, planId: created1.plan.id, title: 'Hijack' }),
+    ).toEqual({ ok: false, error: 'not_found' });
+    expect(t.call({ action: 'deleteTrainingPlan', idToken: TOKENS.b, planId: created1.plan.id })).toEqual({
+      ok: false,
+      error: 'not_found',
+    });
+
+    // Update title & notes.
+    const updated = t.call({
+      action: 'updateTrainingPlan',
+      idToken: TOKENS.a,
+      planId: created1.plan.id,
+      title: 'Push Day v2',
+      notes: 'Add drop set',
+    });
+    expect(updated.ok).toBe(true);
+    expect(updated.plan.title).toBe('Push Day v2');
+    expect(updated.plan.notes).toBe('Add drop set');
+    expect(updated.plan.exercises).toHaveLength(2);
+
+    // Delete plan 2.
+    expect(t.call({ action: 'deleteTrainingPlan', idToken: TOKENS.a, planId: created2.plan.id })).toEqual({
+      ok: true,
+      deleted: true,
+    });
+    const listAfter = t.call({ action: 'listTrainingPlans', idToken: TOKENS.a });
+    expect(listAfter.ok).toBe(true);
+    expect(listAfter.plans).toHaveLength(1);
+    expect(listAfter.plans[0].title).toBe('Push Day v2');
+  });
+
+  test('enforces 20-plan cap per user', () => {
+    const t = setup();
+    for (let i = 0; i < 20; i++) {
+      const res = t.call({
+        action: 'createTrainingPlan',
+        idToken: TOKENS.a,
+        title: `Plan ${i + 1}`,
+        exercises: [{ exercise_id: ID.bench, target_sets: 3, target_reps: 10 }],
+      });
+      expect(res.ok).toBe(true);
+    }
+    expect(
+      t.call({
+        action: 'createTrainingPlan',
+        idToken: TOKENS.a,
+        title: 'Plan 21',
+        exercises: [{ exercise_id: ID.bench, target_sets: 3, target_reps: 10 }],
+      }),
+    ).toEqual({ ok: false, error: 'bad_request' });
+
+    // User B still has full quota.
+    expect(
+      t.call({
+        action: 'createTrainingPlan',
+        idToken: TOKENS.b,
+        title: 'B Plan 1',
+        exercises: [{ exercise_id: ID.squat, target_sets: 3, target_reps: 5 }],
+      }).ok,
+    ).toBe(true);
+  });
+
+  test('enforces MCP read vs read_write scope and defaults source to ai', () => {
+    const t = setup();
+    const readTok = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'ReadOnly', scopes: 'read' }).token;
+    const rwTok = t.call({ action: 'createMcpToken', idToken: TOKENS.a, label: 'ReadWrite', scopes: 'read_write' }).token;
+
+    expect(t.call({ action: 'listTrainingPlans', idToken: readTok })).toEqual({ ok: true, plans: [] });
+    expect(
+      t.call({
+        action: 'createTrainingPlan',
+        idToken: readTok,
+        title: 'AI Plan',
+        exercises: [{ exercise: 'Bench press', target_sets: 3, target_reps: 8 }],
+      }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+
+    const created = t.call({
+      action: 'createTrainingPlan',
+      idToken: rwTok,
+      title: 'AI Push',
+      exercises: [{ exercise: 'Bench press', target_sets: 3, target_reps: 8, target_weight_kg: 65 }],
+    });
+    expect(created.ok).toBe(true);
+    expect(created.plan.source).toBe('ai');
+
+    expect(
+      t.call({ action: 'updateTrainingPlan', idToken: readTok, planId: created.plan.id, title: 'Blocked' }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+    expect(t.call({ action: 'deleteTrainingPlan', idToken: readTok, planId: created.plan.id })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+
+    expect(t.call({ action: 'deleteTrainingPlan', idToken: rwTok, planId: created.plan.id })).toEqual({
+      ok: true,
+      deleted: true,
+    });
   });
 });
 

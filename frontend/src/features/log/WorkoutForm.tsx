@@ -45,7 +45,7 @@ export function WorkoutForm(props: {
   handle?: MutableRefObject<DraftHandle | null>;
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
-  prefillRequest?: { exercise: Exercise; token: number } | null;
+  prefillRequest?: { exercise: Exercise; token: number; overrideWeightKg?: number; overrideReps?: number } | null;
 }) {
   const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey, prefillRequest } = props;
   const styles = useStyles();
@@ -73,8 +73,16 @@ export function WorkoutForm(props: {
     const ex = prefillRequest.exercise;
     const canonicalId = aliases[ex.id] ?? ex.id;
     const last = lastTime.get(canonicalId);
-    const prefilledSet: FormSet =
-      last && last.sets.length > 0
+    const hasOverride = prefillRequest.overrideWeightKg !== undefined || prefillRequest.overrideReps !== undefined;
+    const prefilledSet: FormSet = hasOverride
+      ? {
+          kg:
+            prefillRequest.overrideWeightKg !== undefined && prefillRequest.overrideWeightKg > 0
+              ? String(toDisplayWeight(prefillRequest.overrideWeightKg, weightUnit))
+              : '',
+          reps: prefillRequest.overrideReps !== undefined ? String(prefillRequest.overrideReps) : '',
+        }
+      : last && last.sets.length > 0
         ? {
             kg: last.sets[0].weight_kg > 0 ? String(toDisplayWeight(last.sets[0].weight_kg, weightUnit)) : '',
             reps: String(last.sets[0].reps),

@@ -40,6 +40,8 @@ import {
   suggestNextExercises,
 } from '@/domain/workout-suggestions';
 import { NextExercisesCard } from '@/features/log/NextExercisesCard';
+import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
+import type { CreateTrainingPlanInput, PlannedExercise, TrainingPlan } from '@/domain/training-plans';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
@@ -113,7 +115,13 @@ export default function LogScreen() {
   const [focusCategory, setFocusCategory] = useState<Category | null>(null);
   const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
-  const [formPrefill, setFormPrefill] = useState<{ exercise: Exercise; token: number } | null>(null);
+  const [trainingPlans, setTrainingPlans] = useState<TrainingPlan[]>([]);
+  const [formPrefill, setFormPrefill] = useState<{
+    exercise: Exercise;
+    token: number;
+    overrideWeightKg?: number;
+    overrideReps?: number;
+  } | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
@@ -166,6 +174,56 @@ export default function LogScreen() {
   const refreshCatalog = useCallback(
     () => forThisSession(services.loadExercises, (loaded) => setCatalog({ exercises: loaded.exercises, aliases: loaded.aliases })),
     [forThisSession],
+  );
+
+  const refreshTrainingPlans = useCallback(
+    () => forThisSession(services.loadTrainingPlans, (loaded) => setTrainingPlans(loaded.plans)),
+    [forThisSession],
+  );
+
+  const handleCreatePlan = useCallback(
+    async (input: CreateTrainingPlanInput): Promise<boolean> => {
+      const generation = getSession()?.generation;
+      const res = await services.createTrainingPlan(input);
+      if (getSession()?.generation !== generation) return false;
+      if (res.result === 'done' && res.plan) {
+        setTrainingPlans((prev) => [res.plan!, ...prev.filter((p) => p.id !== res.plan!.id)]);
+        return true;
+      }
+      return false;
+    },
+    [],
+  );
+
+  const handleDeletePlan = useCallback(async (planId: string): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const res = await services.deleteTrainingPlan(planId);
+    if (getSession()?.generation !== generation) return false;
+    if (res === 'done') {
+      setTrainingPlans((prev) => prev.filter((p) => p.id !== planId));
+      return true;
+    }
+    return false;
+  }, []);
+
+  const handlePickPlannedExercise = useCallback(
+    (planned: PlannedExercise) => {
+      const ex: Exercise =
+        catalog.exercises.find((e) => e.id === planned.exercise_id) ?? {
+          id: planned.exercise_id,
+          name: planned.exercise,
+          name_ja: planned.exercise_ja || undefined,
+          category: planned.category,
+        };
+      changeMode('form');
+      setFormPrefill({
+        exercise: ex,
+        token: Date.now(),
+        overrideWeightKg: planned.target_weight_kg,
+        overrideReps: planned.target_reps,
+      });
+    },
+    [catalog.exercises],
   );
 
   // Returns the result, so opening Log can still read when the sync did not succeed.
@@ -320,9 +378,9 @@ export default function LogScreen() {
     void refreshPet();
     await forThisSession(services.openWorkout, setWorkout);
     await syncThenReadSheet(sync, async () => {
-      await Promise.all([refreshHistory(), refreshCatalog()]);
+      await Promise.all([refreshHistory(), refreshCatalog(), refreshTrainingPlans()]);
     });
-  }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshPet]);
+  }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshTrainingPlans, refreshPet]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
@@ -362,6 +420,7 @@ export default function LogScreen() {
     setFocusCategory(null);
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
+    setTrainingPlans([]);
     setFormPrefill(null);
     open();
   });
@@ -512,6 +571,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
     setFocusCategory(null);
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
+    setTrainingPlans([]);
     setFormPrefill(null);
     if (!workout) {
       setPromptedAtMs(null);
@@ -659,6 +719,17 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 <Text style={styles.textLink}>{t('showSuggestions')}</Text>
               </Pressable>
             )}
+            <TrainingPlansCard
+              plans={trainingPlans}
+              catalog={catalog.exercises}
+              completedIds={completedIds}
+              aliases={catalog.aliases}
+              language={preferences.language}
+              weightUnit={preferences.weightUnit}
+              onPickPlannedExercise={handlePickPlannedExercise}
+              onCreatePlan={handleCreatePlan}
+              onDeletePlan={handleDeletePlan}
+            />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
