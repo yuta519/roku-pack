@@ -2,7 +2,7 @@ import type { PartnerSkinId } from '@/domain/pet/skins';
 import type { WorkoutCard } from '@/domain/workout/types';
 import { localDate } from '@/domain/time';
 
-export type PetSpecies = 'shiba' | 'bear' | 'cat';
+export type PetSpecies = 'shiba' | 'bear' | 'cat' | 'fox' | 'otter' | 'owl';
 export type PetProfile = { species: PetSpecies; name: string; skin?: PartnerSkinId };
 export type PetStage = 'baby' | 'rookie' | 'lifter' | 'beast' | 'legend';
 export type PetMood = 'hyped' | 'happy' | 'ready' | 'sleepy';
@@ -14,12 +14,15 @@ export type PetStarter = {
   emoji: string;
 };
 
-export const PET_SPECIES_LIST: readonly PetSpecies[] = ['shiba', 'bear', 'cat'] as const;
+export const PET_SPECIES_LIST: readonly PetSpecies[] = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl'] as const;
 
 export const PET_STARTERS: Record<PetSpecies, PetStarter> = {
   shiba: { species: 'shiba', label: 'Shiba', defaultName: 'Roku', emoji: '🐕' },
   bear: { species: 'bear', label: 'Bear', defaultName: 'Kuma', emoji: '🐻' },
   cat: { species: 'cat', label: 'Cat', defaultName: 'Mochi', emoji: '🐱' },
+  fox: { species: 'fox', label: 'Fox', defaultName: 'Kitsune', emoji: '🦊' },
+  otter: { species: 'otter', label: 'Otter', defaultName: 'Kawa', emoji: '🦦' },
+  owl: { species: 'owl', label: 'Owl', defaultName: 'Fuku', emoji: '🦉' },
 };
 
 export const PET_STAGE_META: Record<PetStage, { label: string; badge: string }> = {
@@ -44,7 +47,14 @@ export type PetState = {
 };
 
 export function isPetSpecies(value: unknown): value is PetSpecies {
-  return value === 'shiba' || value === 'bear' || value === 'cat';
+  return (
+    value === 'shiba' ||
+    value === 'bear' ||
+    value === 'cat' ||
+    value === 'fox' ||
+    value === 'otter' ||
+    value === 'owl'
+  );
 }
 
 export function validatePetName(raw: string): { ok: true; name: string } | { ok: false; error: string } {
