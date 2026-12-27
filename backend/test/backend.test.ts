@@ -1900,3 +1900,136 @@ describe('web push subscriptions', () => {
     })).toEqual({ ok: true, removed: 1, subscribed: false, count: 0 });
   });
 });
+
+describe('web push dispatch', () => {
+  test('no-ops when pushWorkerUrl or pushDispatchSecret are missing', () => {
+    const t = setup();
+    let called = 0;
+    const fetchPush = () => {
+      called += 1;
+      return { status: 200, body: JSON.stringify({ sent: 1, goneEndpoints: [] }) };
+    };
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: 'https://push.example/sub/b1',
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const res = t.call(
+      { action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) },
+      { fetchPush },
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    expect(called).toBe(0);
+  });
+
+  test('dispatches with Bearer auth and PII-free payload, and prunes 410 goneEndpoints', () => {
+    const t = setup();
+    const endpointB = 'https://push.example/sub/b1';
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: endpointB,
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const calls: Array<{ url: string; secret: string; body: unknown }> = [];
+    const fetchPush = (url: string, secret: string, body: unknown) => {
+      calls.push({ url, secret, body });
+      return { status: 200, body: JSON.stringify({ sent: 0, gone: 1, goneEndpoints: [endpointB] }) };
+    };
+    const res = t.call(
+      { action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) },
+      {
+        pushWorkerUrl: 'https://worker.example/',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush,
+      },
+    );
+    expect(res).toEqual({ ok: true, saved: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://worker.example/push');
+    expect(calls[0].secret).toBe('test-dispatch-secret');
+    const serialized = JSON.stringify(calls[0].body);
+    expect(serialized).not.toContain('member-a@example.com');
+    expect(serialized).not.toContain('member-b@example.com');
+    expect(serialized).not.toContain('sub-');
+    expect(serialized).not.toContain('user_id');
+    expect(t.db.readRows('push_subscriptions')).toHaveLength(0);
+  });
+
+  test('respects notification prefs (kudos: false does not dispatch)', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: 'https://push.example/sub/a1',
+      p256dh: 'p256dh-a1',
+      auth: 'auth-a1',
+    });
+    t.call({
+      action: 'updateNotificationPrefs',
+      idToken: TOKENS.a,
+      enabled: true,
+      friend_activity: true,
+      kudos: false,
+      comments: true,
+    });
+    let called = 0;
+    const fetchPush = () => {
+      called += 1;
+      return { status: 200, body: JSON.stringify({ sent: 1, goneEndpoints: [] }) };
+    };
+    const res = t.call(
+      { action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '🔥' },
+      {
+        pushWorkerUrl: 'https://worker.example',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush,
+      },
+    );
+    expect(res).toEqual({ ok: true, active: true, emoji: '🔥' });
+    expect(called).toBe(0);
+  });
+
+  test('swallows fetchPush errors so kudos and saveWorkout still succeed', () => {
+    const t = setup();
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: 'https://push.example/sub/a1',
+      p256dh: 'p256dh-a1',
+      auth: 'auth-a1',
+    });
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: 'https://push.example/sub/b1',
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const throwingFetchPush = () => {
+      throw new Error('network down');
+    };
+    const saveRes = t.call(
+      { action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) },
+      {
+        pushWorkerUrl: 'https://worker.example',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush: throwingFetchPush,
+      },
+    );
+    expect(saveRes).toEqual({ ok: true, saved: true });
+    const kudosRes = t.call(
+      { action: 'toggleReaction', idToken: TOKENS.b, workoutId: ID.a1, emoji: '👏' },
+      {
+        pushWorkerUrl: 'https://worker.example',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush: throwingFetchPush,
+      },
+    );
+    expect(kudosRes).toEqual({ ok: true, active: true, emoji: '👏' });
+  });
+});
