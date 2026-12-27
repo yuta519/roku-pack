@@ -49,6 +49,7 @@ import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
+import { ExerciseGuideModal, type ExerciseGuideTarget } from '@/ui/ExerciseGuideModal';
 import { useSessionChange } from '@/ui/use-session';
 
 const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
@@ -112,6 +113,7 @@ export default function LogScreen() {
   const [badgeUnlocks, setBadgeUnlocks] = useState<PersistedBadgeUnlocks>({ badges: {}, companions: {} });
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState<string | null>(null);
+  const [guideExercise, setGuideExercise] = useState<ExerciseGuideTarget | null>(null);
   const [focusCategory, setFocusCategory] = useState<Category | null>(null);
   const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
@@ -711,6 +713,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                   const cid = catalog.aliases[ex.id] ?? ex.id;
                   setSkippedExerciseIds((prev) => (prev.includes(cid) ? prev : [...prev, cid]));
                 }}
+                onOpenGuide={setGuideExercise}
                 onResetSkipped={() => setSkippedExerciseIds([])}
                 onSkipToday={() => setSuggestionsDismissed(true)}
               />
@@ -727,6 +730,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
               language={preferences.language}
               weightUnit={preferences.weightUnit}
               onPickPlannedExercise={handlePickPlannedExercise}
+              onOpenGuide={setGuideExercise}
               onCreatePlan={handleCreatePlan}
               onDeletePlan={handleDeletePlan}
             />
@@ -753,6 +757,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 lastTime={lastTime}
                 onSave={addSets}
                 onAddExercise={addExercise}
+                onOpenGuide={setGuideExercise}
                 onEdit={clearMessage}
                 handle={formDraft}
                 onDraftChange={formDraftChanged}
@@ -843,6 +848,23 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
         onSave={handleSavePet}
         onSelectSkin={handleSelectSkin}
         onClose={() => setPetPickerOpen(false)}
+      />
+      <ExerciseGuideModal
+        visible={!!guideExercise}
+        exercise={guideExercise}
+        language={preferences?.language ?? 'en-US'}
+        weightUnit={preferences?.weightUnit ?? 'kg'}
+        partner={
+          pet
+            ? {
+                ...pet,
+                skin: partnerProgress[pet.species]
+                  ? activeSkinForSpecies(partnerProgress, pet.species)
+                  : pet.skin,
+              }
+            : null
+        }
+        onClose={() => setGuideExercise(null)}
       />
       <Modal visible={confirmFinishOpen} transparent animationType="fade" onRequestClose={() => setConfirmFinishOpen(false)}>
         <View style={styles.modalOverlay}>

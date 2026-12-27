@@ -7,6 +7,7 @@ import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
 import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import { detectWeightPrs } from '@/domain/progress';
+import type { PetProfile } from '@/domain/pet/pet';
 import type { WeightUnit } from '@/domain/weight-unit';
 import { AccountChangedError, services, type SyncResult } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
@@ -47,6 +48,7 @@ export default function HistoryScreen() {
   const [tab, setTab] = useState<'workouts' | 'progress' | 'analytics'>('workouts');
   const [selectedProgressExerciseId, setSelectedProgressExerciseId] = useState<string | null>(null);
   const [bodyWeightKg, setBodyWeightKg] = useState<number | null>(null);
+  const [pet, setPet] = useState<PetProfile | null>(null);
   // The calendar is the default view; tapping a day filters the list below to that day.
   const now = new Date();
   const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
@@ -79,6 +81,9 @@ export default function HistoryScreen() {
     setRefreshing(true);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
+    services.getCachedPet().then((cached) => {
+      if (getSession()?.generation === generation) setPet(cached);
+    });
     loadEditableProfile().then((p) => {
       if (getSession()?.generation === generation) setBodyWeightKg(p.weightKg);
     });
@@ -401,6 +406,7 @@ export default function HistoryScreen() {
             language={language}
             weightUnit={weightUnit}
             initialExerciseId={selectedProgressExerciseId}
+            partner={pet}
           />
         </ScrollView>
       ) : (

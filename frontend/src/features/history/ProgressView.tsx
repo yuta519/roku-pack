@@ -8,8 +8,10 @@ import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { exerciseIcon } from '@/ui/exercise-icons';
+import { ExerciseGuideModal } from '@/ui/ExerciseGuideModal';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
+import type { PetProfile } from '@/domain/pet/pet';
 
 export function ProgressView(props: {
   cards: Card[];
@@ -17,10 +19,12 @@ export function ProgressView(props: {
   language: SpeechLanguage;
   weightUnit: WeightUnit;
   initialExerciseId?: string | null;
+  partner?: PetProfile | null;
 }) {
-  const { cards, aliases, language, weightUnit, initialExerciseId } = props;
+  const { cards, aliases, language, weightUnit, initialExerciseId, partner } = props;
   const styles = useStyles();
   const { t } = useI18n();
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const exercises = useMemo(() => listHistoryExercises(cards, language, aliases), [cards, language, aliases]);
   const [selectedId, setSelectedId] = useState<string | null>(initialExerciseId ?? null);
@@ -95,7 +99,17 @@ export function ProgressView(props: {
                   {exerciseDisplayName({ name: progress.name, name_ja: progress.nameJa }, language)}
                 </Text>
               </View>
-              <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('guideButton')}
+                  style={styles.guideButton}
+                  onPress={() => setGuideOpen(true)}
+                >
+                  <Text style={styles.guideButtonText}>i {t('guideButton')}</Text>
+                </Pressable>
+                <Text style={styles.unitNote}>{t('weightsInUnit', { unit: weightUnit })}</Text>
+              </View>
             </View>
 
             <View style={styles.progressStatsGrid}>
@@ -173,6 +187,32 @@ export function ProgressView(props: {
           </View>
         </>
       )}
+      <ExerciseGuideModal
+        visible={guideOpen && !!progress}
+        exercise={
+          progress
+            ? {
+                id: progress.exerciseId,
+                name: progress.name,
+                name_ja: progress.nameJa,
+                category: progress.category,
+              }
+            : null
+        }
+        language={language}
+        weightUnit={weightUnit}
+        partner={partner}
+        stats={
+          progress
+            ? {
+                maxWeightKg: progress.prs.maxWeightKg,
+                bestEst1rmKg: progress.prs.bestEst1rmKg,
+                sessionCount: progress.sessions.length,
+              }
+            : null
+        }
+        onClose={() => setGuideOpen(false)}
+      />
     </View>
   );
 }

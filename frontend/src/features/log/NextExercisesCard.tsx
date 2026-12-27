@@ -23,6 +23,7 @@ export function NextExercisesCard(props: {
   skippedCount: number;
   onPickExercise: (ex: Exercise) => void;
   onSkipExercise: (ex: Exercise) => void;
+  onOpenGuide?: (ex: { id?: string; name: string; name_ja?: string; category: string }) => void;
   onResetSkipped: () => void;
   onSkipToday: () => void;
 }) {
@@ -37,6 +38,7 @@ export function NextExercisesCard(props: {
     skippedCount,
     onPickExercise,
     onSkipExercise,
+    onOpenGuide,
     onResetSkipped,
     onSkipToday,
   } = props;
@@ -115,6 +117,16 @@ export function NextExercisesCard(props: {
                         <Text style={styles.nextExSub}>{subtitle}</Text>
                       </View>
                     </Pressable>
+                    {onOpenGuide && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('guideButton')}
+                        style={styles.guideButton}
+                        onPress={() => onOpenGuide(ex)}
+                      >
+                        <Text style={styles.guideButtonText}>i</Text>
+                      </Pressable>
+                    )}
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t('skipExercise')}
