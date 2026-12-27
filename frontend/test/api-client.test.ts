@@ -130,3 +130,127 @@ test('a request can use a given token instead of the current one (a snapshot for
 
   expect(calls.map((c) => c.body.idToken)).toEqual(['snapshot-token', 'snapshot-token', 'snapshot-token']);
 });
+
+test('training plan methods send expected actions, payloads, and parse responses', async () => {
+  const plan = {
+    id: 'p1',
+    title: 'Upper Body',
+    notes: 'Heavy day',
+    exercises: [
+      {
+        exercise_id: 'x1',
+        exercise: 'Bench Press',
+        category: 'chest' as const,
+        target_sets: 4,
+        target_reps: 6,
+        target_weight_kg: 80,
+      },
+    ],
+    source: 'manual' as const,
+    created_at: '2026-12-20T10:00:00Z',
+    updated_at: '2026-12-20T10:00:00Z',
+  };
+  const createInput = {
+    title: 'Upper Body',
+    notes: 'Heavy day',
+    exercises: [{ exercise_id: 'x1', target_sets: 4, target_reps: 6, target_weight_kg: 80 }],
+    source: 'manual' as const,
+  };
+  const replies: Record<string, unknown> = {
+    listTrainingPlans: { ok: true, plans: [plan] },
+    createTrainingPlan: { ok: true, plan },
+    deleteTrainingPlan: { ok: true },
+  };
+  const { fetchFn, calls } = fakeFetch((body) => ({ json: replies[body.action] }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.listTrainingPlans()).toEqual([plan]);
+  expect(await api.createTrainingPlan(createInput)).toEqual(plan);
+  await api.deleteTrainingPlan('p1');
+
+  expect(calls.map((c) => c.body)).toEqual([
+    { action: 'listTrainingPlans', idToken: 'id-token' },
+    { action: 'createTrainingPlan', idToken: 'id-token', ...createInput },
+    { action: 'deleteTrainingPlan', idToken: 'id-token', planId: 'p1' },
+  ]);
+
+  const badApi = createApiClient({ url: URL, getIdToken: () => 't', fetchFn: fakeFetch(() => ({ json: { ok: true } })).fetchFn });
+  expect(await badApi.listTrainingPlans()).toEqual([]);
+  await expect(badApi.createTrainingPlan(createInput)).rejects.toMatchObject({ code: 'bad_response' });
+});
+
+test('partner progress and skin methods normalize server payloads', async () => {
+  const replies: Record<string, unknown> = {
+    getPartnerProgress: {
+      ok: true,
+      progress: {
+        bear: { xp: 120.8, active_skin: 'suit' },
+        fox: { xp: -10, activeSkin: 'classic' },
+        owl: { xp: Number.NaN, active_skin: 'other' },
+        unknown_species: { xp: 500, active_skin: 'suit' },
+      },
+    },
+    setPartnerSkin: { ok: true, xp: 250.4, active_skin: 'suit' },
+  };
+  const { fetchFn, calls } = fakeFetch((body) => ({ json: replies[body.action] }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.getPartnerProgress()).toEqual({
+    bear: { species: 'bear', xp: 120, activeSkin: 'suit' },
+    fox: { species: 'fox', xp: 0, activeSkin: 'classic' },
+    owl: { species: 'owl', xp: 0, activeSkin: 'classic' },
+  });
+  expect(await api.setPartnerSkin('bear', 'suit')).toEqual({ species: 'bear', xp: 250, activeSkin: 'suit' });
+
+  expect(calls.map((c) => c.body)).toEqual([
+    { action: 'getPartnerProgress', idToken: 'id-token' },
+    { action: 'setPartnerSkin', idToken: 'id-token', species: 'bear', skin: 'suit' },
+  ]);
+});
+
+test('savePushSubscription sends payload and parses status response', async () => {
+  const input = {
+    endpoint: 'https://push.example.com/sub/123',
+    p256dh: 'p256dh-key',
+    auth: 'auth-key',
+    user_agent: 'JestTest/1.0',
+  };
+  const { fetchFn, calls } = fakeFetch(() => ({ json: { ok: true, subscribed: true, count: 2 } }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.savePushSubscription(input)).toEqual({ subscribed: true, count: 2 });
+  expect(calls[0].body).toEqual({ action: 'savePushSubscription', idToken: 'id-token', ...input });
+});
+
+test('MCP token methods send expected actions, payloads, and validate responses', async () => {
+  const record = {
+    id: 'tok-1',
+    label: 'Claude Desktop',
+    prefix: 'rk_abc',
+    scopes: 'read' as const,
+    created_at: '2026-12-20T10:00:00Z',
+    last_used_at: null,
+    revoked_at: null,
+  };
+  const replies: Record<string, unknown> = {
+    createMcpToken: { ok: true, token: 'rk_secret_token', record },
+    listMcpTokens: { ok: true, tokens: [record] },
+    revokeMcpToken: { ok: true },
+  };
+  const { fetchFn, calls } = fakeFetch((body) => ({ json: replies[body.action] }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.createMcpToken('Claude Desktop', 'read')).toEqual({ token: 'rk_secret_token', record });
+  expect(await api.listMcpTokens()).toEqual([record]);
+  await api.revokeMcpToken('tok-1');
+
+  expect(calls.map((c) => c.body)).toEqual([
+    { action: 'createMcpToken', idToken: 'id-token', label: 'Claude Desktop', scopes: 'read' },
+    { action: 'listMcpTokens', idToken: 'id-token' },
+    { action: 'revokeMcpToken', idToken: 'id-token', tokenId: 'tok-1' },
+  ]);
+
+  const badApi = createApiClient({ url: URL, getIdToken: () => 't', fetchFn: fakeFetch(() => ({ json: { ok: true } })).fetchFn });
+  await expect(badApi.createMcpToken('Bad', 'read')).rejects.toMatchObject({ code: 'bad_response' });
+  expect(await badApi.listMcpTokens()).toEqual([]);
+});
