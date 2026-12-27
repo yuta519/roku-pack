@@ -44,7 +44,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function base64UrlToBytes(input: string): Uint8Array {
+function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> {
   const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
   const padding = '='.repeat((4 - (normalized.length % 4)) % 4);
   const raw = atob(normalized + padding);
@@ -53,6 +53,113 @@ function base64UrlToBytes(input: string): Uint8Array {
     out[i] = raw.charCodeAt(i);
   }
   return out;
+}
+
+function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let total = 0;
+  for (const arr of arrays) total += arr.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const arr of arrays) {
+    out.set(arr, offset);
+    offset += arr.byteLength;
+  }
+  return out;
+}
+
+async function hmacSha256(
+  keyBytes: Uint8Array<ArrayBuffer>,
+  data: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
+}
+
+async function hkdfExtract(
+  salt: Uint8Array<ArrayBuffer>,
+  ikm: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return hmacSha256(salt, ikm);
+}
+
+async function hkdfExpand(
+  prk: Uint8Array<ArrayBuffer>,
+  info: Uint8Array<ArrayBuffer>,
+  length: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const block = await hmacSha256(prk, concatBytes(info, new Uint8Array([0x01])));
+  return block.slice(0, length);
+}
+
+const AES128GCM_RECORD_SIZE = 4096;
+
+export async function encryptWebPushPayload(
+  plaintext: Uint8Array,
+  p256dhBase64Url: string,
+  authBase64Url: string,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const uaPublic = base64UrlToBytes(p256dhBase64Url.trim());
+  if (uaPublic.byteLength !== 65 || uaPublic[0] !== 0x04) {
+    throw new Error('Invalid subscriber p256dh key: expected 65-byte uncompressed P-256 public key');
+  }
+  const authSecret = base64UrlToBytes(authBase64Url.trim());
+  if (authSecret.byteLength !== 16) {
+    throw new Error('Invalid subscriber auth secret: expected 16 bytes');
+  }
+
+  const uaPublicKey = await crypto.subtle.importKey(
+    'raw',
+    uaPublic,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  );
+
+  const asKeyPair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits'],
+  );
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
+
+  const ecdhSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: uaPublicKey }, asKeyPair.privateKey, 256),
+  );
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+
+  const prkKey = await hkdfExtract(authSecret, ecdhSecret);
+  const keyInfo = concatBytes(encoder.encode('WebPush: info\0'), uaPublic, asPublic);
+  const ikm = await hkdfExpand(prkKey, keyInfo, 32);
+
+  const prk = await hkdfExtract(salt, ikm);
+  const cek = await hkdfExpand(prk, encoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdfExpand(prk, encoder.encode('Content-Encoding: nonce\0'), 12);
+
+  const padded = concatBytes(plaintext, new Uint8Array([0x02]));
+  const cekKey = await crypto.subtle.importKey(
+    'raw',
+    cek,
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt'],
+  );
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cekKey, padded),
+  );
+
+  const header = new Uint8Array(16 + 4 + 1 + 65);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, AES128GCM_RECORD_SIZE, false);
+  header[20] = 65;
+  header.set(asPublic, 21);
+
+  return concatBytes(header, ciphertext);
 }
 
 export function isValidHttpsEndpoint(endpoint: string): boolean {
@@ -158,6 +265,7 @@ export async function dispatchPushRequest(
   const vapidPublicKey = env.VAPID_PUBLIC_KEY!.trim();
   const vapidPrivateKey = env.VAPID_PRIVATE_KEY!.trim();
   const vapidSubject = env.VAPID_SUBJECT!.trim();
+  const plaintextBytes = encoder.encode(JSON.stringify(safePayload));
 
   const results: PushDeliveryResult[] = [];
   const goneEndpoints: string[] = [];
@@ -176,6 +284,15 @@ export async function dispatchPushRequest(
       continue;
     }
 
+    let encryptedBody: Uint8Array<ArrayBuffer>;
+    try {
+      encryptedBody = await encryptWebPushPayload(plaintextBytes, p256dh, authKey);
+    } catch {
+      failed++;
+      results.push({ endpoint, ok: false, status: 400, gone: false, error: 'invalid_subscription' });
+      continue;
+    }
+
     const audience = new URL(endpoint).origin;
     const jwt = await buildVapidJwt(audience, vapidSubject, vapidPrivateKey, vapidPublicKey);
     if (!jwt) {
@@ -186,11 +303,12 @@ export async function dispatchPushRequest(
       const res = await fetchFn(endpoint, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': 'application/octet-stream',
+          'Content-Encoding': 'aes128gcm',
           TTL: '86400',
           Authorization: `vapid t=${jwt}, k=${vapidPublicKey}`,
         },
-        body: JSON.stringify(safePayload),
+        body: encryptedBody,
       });
       const gone = res.status === 404 || res.status === 410;
       if (gone) goneEndpoints.push(endpoint);
