@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
+import type { VisibleProfileSnapshot } from '@/domain/editable-profile';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
 import { DEFAULT_COMMUNITY_STATE, isFollowing, toggleFollow, type CommunityState } from '@/domain/community';
 import { DEFAULT_COMMUNITIES_STATE, type CommunitiesState } from '@/domain/communities';
@@ -31,6 +32,7 @@ export default function ActivityScreen() {
   const theme = useTheme();
   const { t } = useI18n();
   const [feed, setFeed] = useState<{ items: FeedItem[]; nextCursor: string | null }>({ items: [], nextCursor: null });
+  const [memberProfiles, setMemberProfiles] = useState<Record<string, VisibleProfileSnapshot>>({});
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -79,6 +81,7 @@ export default function ActivityScreen() {
       const loaded = await services.refreshFeed(options);
       if (getSession()?.generation !== generation) return;
       setFeed({ items: loaded.items, nextCursor: loaded.nextCursor });
+      if (loaded.memberProfiles) setMemberProfiles(loaded.memberProfiles);
       setResult(loaded.result);
     } catch (error) {
       if (!(error instanceof AccountChangedError)) throw error;
@@ -97,11 +100,15 @@ export default function ActivityScreen() {
       if (getSession()?.generation !== generation) return;
       if (more.result === 'notMember') {
         setFeed({ items: [], nextCursor: null });
+        setMemberProfiles({});
       } else {
         setFeed((current) => ({
           items: [...current.items, ...more.items.filter((i) => !current.items.some((c) => c.id === i.id))],
           nextCursor: more.nextCursor,
         }));
+        if (more.memberProfiles) {
+          setMemberProfiles((current) => ({ ...current, ...more.memberProfiles }));
+        }
       }
       setResult(more.result);
     } catch (error) {
@@ -114,6 +121,7 @@ export default function ActivityScreen() {
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
+    setMemberProfiles({});
     setResult('done'); setSelectedMember(null); setRankingsOpen(false); setCommunityOpen(false); setCommunitiesOpen(false);
     refresh();
   });
@@ -336,6 +344,7 @@ export default function ActivityScreen() {
         items={feed.items}
         weightUnit={weightUnit}
         currentUserPicture={getSignedInUser()?.picture}
+        profilesByMember={memberProfiles}
         onClose={() => setRankingsOpen(false)}
       />
       <CommunityModal

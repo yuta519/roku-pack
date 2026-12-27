@@ -778,6 +778,45 @@ var ACTIONS = new Map([
 
       var page = posts.slice(0, limit);
       var authorPetByUserId = memberPetsMap(deps.db, memberByUserId);
+      var memberProfiles = {};
+      try {
+        var profileRows = deps.db.readRows('member_profiles') || [];
+        for (var mp = 0; mp < profileRows.length; mp++) {
+          var pUid = cellText(profileRows[mp][0]);
+          var memberInfo = memberByUserId.get(pUid);
+          if (!memberInfo) continue;
+          var vis = {};
+          try {
+            vis = JSON.parse(cellText(profileRows[mp][7]) || '{}');
+          } catch (e) {
+            vis = {};
+          }
+          var parsedProfile = sanitizeMemberProfileInput({
+            weightKg: cellText(profileRows[mp][1]),
+            heightCm: cellText(profileRows[mp][2]),
+            ageBracket: cellText(profileRows[mp][3]),
+            region: cellText(profileRows[mp][4]),
+            bio: cellText(profileRows[mp][5]),
+            hobbies: cellText(profileRows[mp][6]),
+            visibility: vis,
+          });
+          var rankingProfile = {};
+          if (parsedProfile.visibility.weightKg === 'friends' && parsedProfile.weightKg !== null) {
+            rankingProfile.weightKg = parsedProfile.weightKg;
+          }
+          if (parsedProfile.visibility.ageBracket === 'friends' && parsedProfile.ageBracket) {
+            rankingProfile.ageBracket = parsedProfile.ageBracket;
+          }
+          if (parsedProfile.visibility.region === 'friends' && parsedProfile.region) {
+            rankingProfile.region = parsedProfile.region;
+          }
+          if (Object.keys(rankingProfile).length > 0) {
+            memberProfiles[memberInfo.name] = rankingProfile;
+          }
+        }
+      } catch (e) {
+        memberProfiles = {};
+      }
       return ok({
         items: workoutCards(deps.db, page, caller, deps).map(function (c) {
           var item = c.card;
@@ -789,6 +828,7 @@ var ACTIONS = new Map([
           return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
+        memberProfiles: memberProfiles,
       });
     },
   ],

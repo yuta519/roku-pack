@@ -25,7 +25,7 @@ import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import type { PetProfile } from '@/domain/pet/pet';
-import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
+import { sanitizeEditableProfile, type EditableMemberProfile, type VisibleProfileSnapshot } from '@/domain/editable-profile';
 import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profile-storage';
 import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
 import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
@@ -445,7 +445,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     // The feed's first page (or the saved copy offline). Throws AccountChangedError if the session changed.
-    async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+    async loadFeed(): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> }> {
       const ctx = await captureFresh();
       if (!ctx) return { result: 'needsSignIn', items: [], nextCursor: null };
       const marked = await isMarked(ctx.sub);
@@ -466,7 +466,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
           if (!deniedSubs.has(ctx.sub) && ctx.current()) await storage.setItem(feedKey(ctx.sub), JSON.stringify(page.items));
         });
         ctx.check();
-        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor, memberProfiles: page.memberProfiles };
       } catch (error) {
         const result = await handleError(error, ctx);
         return result === 'notMember' ? { result, items: [], nextCursor: null } : saved(result);
@@ -474,13 +474,13 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     },
 
     // The next page. Throws AccountChangedError if the session changed.
-    async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null }> {
+    async loadMoreFeed(cursor: string): Promise<{ result: SyncResult; items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> }> {
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', items: [], nextCursor: cursor };
       try {
         const page = await api.feed(cursor, ctx.token);
         ctx.check();
-        return { result: 'done', items: page.items, nextCursor: page.nextCursor };
+        return { result: 'done', items: page.items, nextCursor: page.nextCursor, memberProfiles: page.memberProfiles };
       } catch (error) {
         const result = await handleError(error, ctx);
         return { result, items: [], nextCursor: result === 'notMember' ? null : cursor };

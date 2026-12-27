@@ -2033,3 +2033,58 @@ describe('web push dispatch', () => {
     expect(kudosRes).toEqual({ ok: true, active: true, emoji: '👏' });
   });
 });
+
+describe('feed memberProfiles (#96)', () => {
+  test('returns ONLY friend-visible region, ageBracket, and weightKg with no private fields or PII', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    t.call({
+      action: 'updateMyProfile',
+      idToken: TOKENS.a,
+      profile: {
+        weightKg: 70,
+        heightCm: 175,
+        ageBracket: '30-39',
+        region: 'Tokyo',
+        bio: 'Secret bio',
+        hobbies: 'Secret hobby',
+        visibility: {
+          weightKg: 'friends',
+          heightCm: 'friends',
+          ageBracket: 'private',
+          region: 'friends',
+          bio: 'friends',
+          hobbies: 'friends',
+        },
+      },
+    });
+    t.call({
+      action: 'updateMyProfile',
+      idToken: TOKENS.b,
+      profile: {
+        weightKg: 80,
+        region: 'Osaka',
+        ageBracket: '20-29',
+        visibility: {
+          weightKg: 'private',
+          region: 'private',
+          ageBracket: 'private',
+        },
+      },
+    });
+
+    const feed = t.call({ action: 'feed', idToken: TOKENS.b });
+    expect(feed.ok).toBe(true);
+    expect(feed.memberProfiles).toEqual({
+      'Member A': { weightKg: 70, region: 'Tokyo' },
+    });
+    const serialized = JSON.stringify(feed.memberProfiles);
+    expect(serialized).not.toContain('30-39');
+    expect(serialized).not.toContain('175');
+    expect(serialized).not.toContain('Secret bio');
+    expect(serialized).not.toContain('Secret hobby');
+    expect(serialized).not.toContain('Osaka');
+    expect(serialized).not.toContain('@example.com');
+    expect(serialized).not.toContain('google_sub');
+  });
+});
