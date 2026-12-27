@@ -15,10 +15,10 @@ import {
 } from '../../backend/test/helpers/fake-backend';
 import { loadBackend } from '../../backend/test/helpers/load-backend';
 
-const backendCode: {
+const backendCode = loadBackend() as {
   handleRequest(body: unknown, deps: unknown): Record<string, unknown>;
   TABS: Record<string, string[]>;
-} = loadBackend();
+};
 
 // A fake session the tests can switch at any moment: who is signed in, their token, a generation.
 const session = {
