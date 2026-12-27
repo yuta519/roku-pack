@@ -35,6 +35,7 @@ export type WorkoutCardProps = {
   socialDisabled?: boolean;
   authorPet?: AuthorPet;
   onPressAuthor?: () => void;
+  userLevel?: number;
 };
 
 export type WorkoutDetailModalProps = WorkoutCardProps & {
