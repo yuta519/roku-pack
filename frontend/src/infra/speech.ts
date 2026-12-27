@@ -33,7 +33,7 @@ export const isSpeechAvailable = () => recognitionClass() !== undefined;
 export const speechLanguageFor = (browserLanguage: string | undefined): SpeechLanguage =>
   browserLanguage?.toLowerCase().startsWith('ja') ? 'ja-JP' : 'en-US';
 
-export const phoneSpeechLanguage = () => speechLanguageFor(navigator.language);
+export const phoneSpeechLanguage = () => speechLanguageFor(globalThis.navigator?.language);
 
 export type HoldSession = {
   // Let go: stop, then onDone gets what was said ("" if nothing).

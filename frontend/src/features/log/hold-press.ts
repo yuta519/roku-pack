@@ -9,8 +9,12 @@ type Page = { window: Listen; document: Listen & { visibilityState: string } };
 export function attachHoldPress(
   element: HoldElement,
   handlers: { onStart(): void; onEnd(): void },
-  page: Page = { window, document },
+  page?: Page,
 ): () => void {
+  const resolvedPage: Page | undefined =
+    page ?? (typeof window !== 'undefined' && typeof document !== 'undefined' ? { window, document } : undefined);
+  if (!resolvedPage) return () => {};
+  const activePage = resolvedPage;
   // Holding must not select text, open the iPhone long-press menu, or scroll the page.
   Object.assign(element.style, {
     userSelect: 'none',
@@ -34,18 +38,22 @@ export function attachHoldPress(
 
   // A release the button misses (outside the page, a lost focus, the app sent to the background) still ends the hold.
   const whileHeld: [Listen, string, (event: any) => void][] = [
-    [page.window, 'pointerup', endIfSamePointer],
-    [page.window, 'pointercancel', endIfSamePointer],
-    [page.window, 'mouseup', (event: MouseEvent) => event.button === 0 && holding?.pointerType === 'mouse' && end()],
+    [activePage.window, 'pointerup', endIfSamePointer],
+    [activePage.window, 'pointercancel', endIfSamePointer],
+    [
+      activePage.window,
+      'mouseup',
+      (event: MouseEvent) => event.button === 0 && holding?.pointerType === 'mouse' && end(),
+    ],
     // Mouse chord: primary let go while another button stays down fires only pointermove, with the primary bit clear.
     [
-      page.window,
+      activePage.window,
       'pointermove',
       (event: PointerEvent) =>
         holding?.pointerType === 'mouse' && event.pointerId === holding.pointerId && (event.buttons & 1) === 0 && end(),
     ],
-    [page.window, 'blur', end],
-    [page.document, 'visibilitychange', () => page.document.visibilityState === 'hidden' && end()],
+    [activePage.window, 'blur', end],
+    [activePage.document, 'visibilitychange', () => activePage.document.visibilityState === 'hidden' && end()],
   ];
 
   const onButton: [string, (event: any) => void][] = [
