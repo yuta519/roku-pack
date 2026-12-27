@@ -5,6 +5,7 @@ import type { PetProfile } from '@/domain/pet/pet';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
 import type { CommunitiesState, Community, CommunityEvent, CommunityEventRsvp, CommunityVisibility } from '@/domain/communities';
+import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
 import type {
   AuthorPet,
   CardSet,
@@ -132,6 +133,10 @@ leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
 inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
 createCommunityEvent(input: { communityId: string; title: string; description?: string; date: string; time: string; location?: string; visibility: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<CommunityEvent>;
 rsvpCommunityEvent(eventId: string, status: CommunityEventRsvp, idToken?: string): Promise<CommunityEvent>;
+listTrainingPlans(idToken?: string): Promise<TrainingPlan[]>;
+createTrainingPlan(input: CreateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
+updateTrainingPlan(input: UpdateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
+deleteTrainingPlan(planId: string, idToken?: string): Promise<void>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -396,6 +401,23 @@ export function createApiClient(options: {
       const data = await call('rsvpCommunityEvent', { eventId, status }, idToken);
       if (!data.event || typeof data.event !== 'object') throw new ApiError('bad_response');
       return data.event as CommunityEvent;
+    },
+    async listTrainingPlans(idToken) {
+      const data = await call('listTrainingPlans', {}, idToken);
+      return Array.isArray(data.plans) ? (data.plans as TrainingPlan[]) : [];
+    },
+    async createTrainingPlan(input, idToken) {
+      const data = await call('createTrainingPlan', input, idToken);
+      if (!data.plan || typeof data.plan !== 'object') throw new ApiError('bad_response');
+      return data.plan as TrainingPlan;
+    },
+    async updateTrainingPlan(input, idToken) {
+      const data = await call('updateTrainingPlan', input, idToken);
+      if (!data.plan || typeof data.plan !== 'object') throw new ApiError('bad_response');
+      return data.plan as TrainingPlan;
+    },
+    async deleteTrainingPlan(planId, idToken) {
+      await call('deleteTrainingPlan', { planId }, idToken);
     },
   };
 }
