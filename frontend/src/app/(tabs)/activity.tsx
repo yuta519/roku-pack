@@ -5,9 +5,9 @@ import {
   type CommunitiesState,
   type CommunityEventRsvp,
   type CommunityVisibility,
-  DEFAULT_COMMUNITIES_STATE,
   createCommunity as createLocalCommunity,
   createCommunityEvent as createLocalCommunityEvent,
+  DEFAULT_COMMUNITIES_STATE,
   joinCommunity as joinLocalCommunity,
   leaveCommunity as leaveLocalCommunity,
   rsvpCommunityEvent as rsvpLocalCommunityEvent,
@@ -174,9 +174,7 @@ export default function ActivityScreen() {
       saveCommunitiesState(optimistic).catch(() => {});
       const generation = getSession()?.generation;
       try {
-        const res = isMember
-          ? await services.leaveCommunity(communityId)
-          : await services.joinCommunity(communityId);
+        const res = isMember ? await services.leaveCommunity(communityId) : await services.joinCommunity(communityId);
         if (getSession()?.generation !== generation) return true;
         if (res.result === 'done' && res.community) {
           const saved = res.community;
