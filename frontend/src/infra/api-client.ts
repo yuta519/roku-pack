@@ -120,8 +120,8 @@ export type ApiClient = {
   revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
   getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
   syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
-  getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
-  updateMyProfile(profile: EditableMemberProfile, idToken?: string): Promise<EditableMemberProfile>;
+  getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean; displayName?: string }>;
+  updateMyProfile(profile: EditableMemberProfile, idToken?: string), displayName?: string: Promise<EditableMemberProfile>;
 getCommunityState(idToken?: string): Promise<CommunityState>;
 toggleFollow(targetUserId: string, idToken?: string): Promise<{ following: boolean; followingIds: string[]; followerIds: string[] }>;
 createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
@@ -353,10 +353,11 @@ export function createApiClient(options: {
       return {
         profile: data.profile as EditableMemberProfile | VisibleProfileSnapshot,
         isSelf: Boolean(data.isSelf),
+...(typeof data.displayName === 'string' ? { displayName: data.displayName } : {}),
       };
     },
-    async updateMyProfile(profile, idToken) {
-      const data = await call('updateMyProfile', { profile }, idToken);
+    async updateMyProfile(profile, idToken, displayName) {
+      const data = await call('updateMyProfile', { profile , ...(displayName !== undefined ? { displayName } : {}) }, idToken);
       if (!data.profile || typeof data.profile !== 'object') throw new ApiError('bad_response');
       return data.profile as EditableMemberProfile;
     },
