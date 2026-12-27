@@ -215,6 +215,16 @@ function makeStyles(t: Theme) {
     startButtonText: { color: t.onAccent, fontSize: 26, fontWeight: '800' },
     startButtonHint: { color: t.onAccent, fontSize: 14 },
     inProgress: { fontSize: 18, fontWeight: '700', color: t.accent, textAlign: 'center', paddingVertical: 2 },
+    inProgressWrap: { alignItems: 'center', gap: 2, paddingTop: 4, paddingBottom: 6 },
+    inProgressLabel: { fontSize: 13, fontWeight: '600', color: t.muted, textAlign: 'center' },
+    inProgressDuration: {
+      fontSize: 40,
+      lineHeight: 46,
+      fontWeight: '800',
+      color: t.accent,
+      textAlign: 'center',
+      fontVariant: ['tabular-nums'],
+    },
     itemRow: {
       flexDirection: 'row',
       alignItems: 'center',
