@@ -2357,3 +2357,83 @@ describe('partner progress & skins (#138)', () => {
     expect(progressRes.progress.owl).toEqual({ species: 'owl', xp: 65, active_skin: 'classic' });
   });
 });
+
+describe('structured validation errors (Issue #152)', () => {
+  test('saveWorkout returns structured detail and issues for unknown exercise_id at sets[1]', () => {
+    const t = setup();
+    const unknownId = uuid(999);
+    const res = t.call({
+      action: 'saveWorkout',
+      idToken: TOKENS.a,
+      workout: workout(uuid(501), {
+        sets: [
+          { exercise_id: ID.bench, position: 1, reps: 10, weight_kg: 60 },
+          { exercise_id: unknownId, position: 2, reps: 8, weight_kg: 40 },
+        ],
+      }),
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('bad_request');
+    expect(res.detail).toContain('unknown exercise_id at sets[1]: ' + unknownId);
+    expect(res.issues).toEqual([
+      {
+        field: 'sets[1].exercise_id',
+        reason: 'unknown_exercise_id',
+        detail: 'unknown exercise_id at sets[1]: ' + unknownId,
+      },
+    ]);
+  });
+
+  test('updateWorkoutSets returns structured detail and issues for unknown exercise_id', () => {
+    const t = setup();
+    const workoutId = uuid(502);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(workoutId) }).ok).toBe(true);
+    const unknownId = uuid(998);
+    const res = t.call({
+      action: 'updateWorkoutSets',
+      idToken: TOKENS.a,
+      workoutId,
+      sets: [{ exercise_id: unknownId, position: 1, reps: 5, weight_kg: 80 }],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('bad_request');
+    expect(res.detail).toContain('unknown exercise_id at sets[0]: ' + unknownId);
+    expect(res.issues).toEqual([
+      {
+        field: 'sets[0].exercise_id',
+        reason: 'unknown_exercise_id',
+        detail: 'unknown exercise_id at sets[0]: ' + unknownId,
+      },
+    ]);
+  });
+
+  test('saveWorkout returns all invalid field issues together without leaking email, google_sub, or stack traces', () => {
+    const t = setup();
+    const res = t.call({
+      action: 'saveWorkout',
+      idToken: TOKENS.a,
+      workout: workout(uuid(503), {
+        date: '15-12-2026',
+        sets: [{ exercise_id: ID.bench, position: 1, reps: 0, weight_kg: 99999 }],
+      }),
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('bad_request');
+    expect(res.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'workout.date', reason: 'invalid_date' }),
+        expect.objectContaining({ field: 'sets[0].reps', reason: 'out_of_range' }),
+        expect.objectContaining({ field: 'sets[0].weight_kg', reason: 'out_of_range' }),
+      ]),
+    );
+    expect(res.detail).toContain('invalid date');
+    expect(res.detail).toContain('reps out of range at sets[0]');
+    expect(res.detail).toContain('weight_kg out of range at sets[0]');
+    expect(res).not.toHaveProperty('stack');
+    const serialized = JSON.stringify(res);
+    expect(serialized).not.toContain('member-a@example.com');
+    expect(serialized).not.toContain('google_sub');
+    expect(serialized).not.toContain('sub-member-a@example.com');
+    expect(serialized).not.toMatch(/\\n\s+at\s+/);
+  });
+});
