@@ -1,30 +1,26 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { computeBadgesAndCollection, type PersistedBadgeUnlocks } from '@/domain/badges';
-import { type Category, categoryName } from '@/domain/categories';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
+
+import type { Category } from '@/domain/categories';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { DEFAULT_IDLE_MINUTES, evaluateIdleWorkout } from '@/domain/idle-workout';
 import { findLastTime } from '@/domain/last-time';
-import { computePetState, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
-import {
-  activeSkinForSpecies,
-  type PartnerProgressMap,
-  type PartnerSkinId,
-  partnerXpForSpecies,
-} from '@/domain/pet/skins';
-import type { CreateTrainingPlanInput, PlannedExercise, TrainingPlan } from '@/domain/training-plans';
+import type { PlannedExercise } from '@/domain/training-plans';
 import type { WeightUnit } from '@/domain/weight-unit';
 import {
   completedExerciseIdsFromWorkout,
   detectActiveCategory,
   suggestNextExercises,
 } from '@/domain/workout-suggestions';
+import { ConfirmFinishModal } from '@/features/log/ConfirmFinishModal';
 import { createDraftOwner } from '@/features/log/draft-owner';
 import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
+import { FailedItemsCard } from '@/features/log/FailedItemsCard';
 import { canFinish, type FinishChoice, needsDiscardConfirm, runFinish } from '@/features/log/finish-drafts';
+import { LogIdleView } from '@/features/log/LogIdleView';
 import { NextExercisesCard } from '@/features/log/NextExercisesCard';
 import { syncThenReadSheet } from '@/features/log/open-log';
 import { RestTimer } from '@/features/log/RestTimer';
@@ -32,14 +28,14 @@ import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
 import { TrainingPlansModal } from '@/features/log/TrainingPlansModal';
+import { useLogPartner } from '@/features/log/useLogPartner';
+import { useLogPlans } from '@/features/log/useLogPlans';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
 import { BadgesModal } from '@/features/pet/BadgesModal';
-import { PetCard } from '@/features/pet/PetCard';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
-import { copyText } from '@/infra/clipboard';
 import { isOnline, onOnline } from '@/infra/connectivity';
 import {
   type LogMode,
@@ -53,7 +49,7 @@ import {
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, type SyncResult, services } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
-import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
+import { formatMinutes, waitingText } from '@/ui/cards';
 import { ExerciseGuideModal, type ExerciseGuideTarget } from '@/ui/ExerciseGuideModal';
 import { useI18n } from '@/ui/i18n';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -66,12 +62,6 @@ const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
   { value: 'en-US', label: 'EN' },
   { value: 'ja-JP', label: '日本語' },
 ];
-
-// "Couldn't save": a refused Workout as its text, a refused exercise by name.
-const failedText = (item: OutboxItem) =>
-  item.kind === 'workout'
-    ? workoutText(cardFromQueued(item))
-    : `Exercise: ${item.exercise.name} (${categoryName(item.exercise.category)})`;
 
 export default function LogScreen() {
   const styles = useStyles();
@@ -87,29 +77,10 @@ export default function LogScreen() {
     weightUnit: WeightUnit;
   } | null>(null);
 
-  useEffect(
-    () =>
-      subscribeWeightUnit((weightUnit) => {
-        setPreferences((current) => (current ? { ...current, weightUnit } : current));
-      }),
-    [],
-  );
+  useEffect(() => subscribeWeightUnit((weightUnit) => setPreferences((c) => (c ? { ...c, weightUnit } : c))), []);
+  useEffect(() => subscribeIdleMinutes((idleMinutes) => setPreferences((c) => (c ? { ...c, idleMinutes } : c))), []);
+  useEffect(() => subscribeLanguage((language) => setPreferences((c) => (c ? { ...c, language } : c))), []);
 
-  useEffect(
-    () =>
-      subscribeIdleMinutes((idleMinutes) => {
-        setPreferences((current) => (current ? { ...current, idleMinutes } : current));
-      }),
-    [],
-  );
-
-  useEffect(
-    () =>
-      subscribeLanguage((language) => {
-        setPreferences((current) => (current ? { ...current, language } : current));
-      }),
-    [],
-  );
   const [message, setMessage] = useState<string | null>(null);
   // The open Workout; undefined while it is being read.
   const [workout, setWorkout] = useState<OpenWorkout | null | undefined>(undefined);
@@ -124,22 +95,10 @@ export default function LogScreen() {
     exercises: [],
     aliases: {},
   });
-  const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
-  const [partnerProgress, setPartnerProgress] = useState<PartnerProgressMap>({});
-  const [skinSaving, setSkinSaving] = useState(false);
-  const [petLoading, setPetLoading] = useState(false);
-  const [petPickerOpen, setPetPickerOpen] = useState(false);
-  const [badgesOpen, setBadgesOpen] = useState(false);
-  const [badgeUnlocks, setBadgeUnlocks] = useState<PersistedBadgeUnlocks>({ badges: {}, companions: {} });
-  const [petSaving, setPetSaving] = useState(false);
-  const [petError, setPetError] = useState<string | null>(null);
   const [guideExercise, setGuideExercise] = useState<ExerciseGuideTarget | null>(null);
   const [focusCategory, setFocusCategory] = useState<Category | null>(null);
   const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
-  const [trainingPlans, setTrainingPlans] = useState<TrainingPlan[]>([]);
-  const [plansModalOpen, setPlansModalOpen] = useState(false);
-  const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [formPrefill, setFormPrefill] = useState<{
     exercise: Exercise;
     token: number;
@@ -149,7 +108,6 @@ export default function LogScreen() {
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
   // A ref, not state, so a second tap in the same moment is already blocked.
   const busy = useRef(false);
   const [busyShown, setBusyShown] = useState(false);
@@ -185,6 +143,10 @@ export default function LogScreen() {
     }
   }, []);
 
+  const allWorkouts = useMemo(() => [...(history.rows?.workouts ?? []), ...history.waiting], [history]);
+  const partner = useLogPartner(allWorkouts);
+  const plans = useLogPlans(forThisSession);
+
   // Workouts for last time. A failed read keeps the last good rows; a denial shows the message.
   const refreshHistory = useCallback(
     () =>
@@ -205,33 +167,6 @@ export default function LogScreen() {
       ),
     [forThisSession],
   );
-
-  const refreshTrainingPlans = useCallback(
-    () => forThisSession(services.loadTrainingPlans, (loaded) => setTrainingPlans(loaded.plans)),
-    [forThisSession],
-  );
-
-  const handleCreatePlan = useCallback(async (input: CreateTrainingPlanInput): Promise<boolean> => {
-    const generation = getSession()?.generation;
-    const res = await services.createTrainingPlan(input);
-    if (getSession()?.generation !== generation) return false;
-    if (res.result === 'done' && res.plan) {
-      setTrainingPlans((prev) => [res.plan!, ...prev.filter((p) => p.id !== res.plan!.id)]);
-      return true;
-    }
-    return false;
-  }, []);
-
-  const handleDeletePlan = useCallback(async (planId: string): Promise<boolean> => {
-    const generation = getSession()?.generation;
-    const res = await services.deleteTrainingPlan(planId);
-    if (getSession()?.generation !== generation) return false;
-    if (res === 'done') {
-      setTrainingPlans((prev) => prev.filter((p) => p.id !== planId));
-      return true;
-    }
-    return false;
-  }, []);
 
   const handlePickPlannedExercise = useCallback(
     (planned: PlannedExercise) => {
@@ -273,113 +208,28 @@ export default function LogScreen() {
     return synced;
   }, [refreshHistory, refreshCatalog, draftsDenied]);
 
-  const lastTime = useMemo(
-    () => findLastTime([...(history.rows?.workouts ?? []), ...history.waiting], catalog.aliases),
-    [history, catalog.aliases],
-  );
-
+  const lastTime = useMemo(() => findLastTime(allWorkouts, catalog.aliases), [allWorkouts, catalog.aliases]);
   const recent = useMemo(
-    () => recentExercises([...(history.rows?.workouts ?? []), ...history.waiting], catalog.exercises, catalog.aliases),
-    [history, catalog.exercises, catalog.aliases],
+    () => recentExercises(allWorkouts, catalog.exercises, catalog.aliases),
+    [allWorkouts, catalog.exercises, catalog.aliases],
   );
-
-  const petState = useMemo(() => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]), [history]);
-
-  const badgesSummary = useMemo(
-    () => computeBadgesAndCollection([...(history.rows?.workouts ?? []), ...history.waiting], new Date(), badgeUnlocks),
-    [history, badgeUnlocks],
-  );
-
-  useEffect(() => {
-    services.getCachedBadgeUnlocks().then(setBadgeUnlocks);
-  }, []);
-
-  useEffect(() => {
-    if (!badgesOpen) return;
-    const unlockedBadges = badgesSummary.badges.filter((b) => b.unlocked).map((b) => b.id);
-    const unlockedCompanions = badgesSummary.collection.filter((c) => c.unlocked).map((c) => c.id);
-    services
-      .syncBadgeUnlocks({ badges: unlockedBadges, companions: unlockedCompanions })
-      .then((res) => {
-        setBadgeUnlocks(res.unlocks);
-      })
-      .catch(() => {});
-  }, [badgesOpen]);
-
   const activeCategory = focusCategory ?? (workout ? detectActiveCategory(workout.items) : null);
-
   const completedIds = useMemo(
     () => (workout ? completedExerciseIdsFromWorkout(workout.items, catalog.aliases) : new Set<string>()),
     [workout, catalog.aliases],
   );
-
   const nextExercises = useMemo(() => {
     if (!workout || !activeCategory) return [];
     return suggestNextExercises({
       category: activeCategory,
       catalog: catalog.exercises,
-      history: [...(history.rows?.workouts ?? []), ...history.waiting],
+      history: allWorkouts,
       completedIds,
       skippedIds: new Set(skippedExerciseIds),
       aliases: catalog.aliases,
       limit: 3,
     });
-  }, [workout, activeCategory, catalog.exercises, catalog.aliases, history, completedIds, skippedExerciseIds]);
-
-  const refreshPet = useCallback(async () => {
-    const generation = getSession()?.generation;
-    setPetLoading(true);
-    try {
-      const [loaded, progLoaded] = await Promise.all([services.loadPet(), services.loadPartnerProgress()]);
-      if (getSession()?.generation !== generation) return;
-      if (loaded.result === 'done' || loaded.pet !== null) {
-        setPet(loaded.pet);
-      }
-      if (progLoaded.result === 'done' || Object.keys(progLoaded.progress).length > 0) {
-        setPartnerProgress(progLoaded.progress);
-      }
-    } catch (error) {
-      if (!(error instanceof AccountChangedError)) throw error;
-    } finally {
-      setPetLoading(false);
-    }
-  }, []);
-
-  async function handleSavePet(nextPet: PetProfile) {
-    setPetSaving(true);
-    setPetError(null);
-    try {
-      const res = await services.savePet(nextPet);
-      if (res.pet) {
-        setPet(res.pet);
-        setPetPickerOpen(false);
-      } else {
-        setPetError(t('couldNotSavePartner'));
-      }
-    } catch {
-      setPetError(t('couldNotSavePartner'));
-    } finally {
-      setPetSaving(false);
-    }
-  }
-
-  async function handleSelectSkin(species: PetSpecies, skin: PartnerSkinId) {
-    setSkinSaving(true);
-    setPetError(null);
-    try {
-      const res = await services.setPartnerSkin(species, skin);
-      if (res.result === 'done' && res.progress) {
-        setPartnerProgress(res.progress);
-        setPet((prev) => (prev && prev.species === species ? { ...prev, skin } : prev));
-      } else {
-        setPetError(t('skinSaveError'));
-      }
-    } catch {
-      setPetError(t('skinSaveError'));
-    } finally {
-      setSkinSaving(false);
-    }
-  }
+  }, [workout, activeCategory, catalog.exercises, catalog.aliases, allWorkouts, completedIds, skippedExerciseIds]);
 
   // Opening Log (and after any session change): the last answer "not a member" goes to Sign in.
   const open = useCallback(async () => {
@@ -387,23 +237,21 @@ export default function LogScreen() {
       router.replace('/');
       return;
     }
-    const generation = getSession()?.generation;
-    services.getCachedPet().then((cached) => {
-      if (getSession()?.generation === generation && cached !== null) {
-        setPet(cached);
-      }
-    });
-    services.getCachedPartnerProgress().then((cached) => {
-      if (getSession()?.generation === generation && Object.keys(cached).length > 0) {
-        setPartnerProgress(cached);
-      }
-    });
-    void refreshPet();
+    partner.hydratePartnerCache();
+    void partner.refreshPet();
     await forThisSession(services.openWorkout, setWorkout);
     await syncThenReadSheet(sync, async () => {
-      await Promise.all([refreshHistory(), refreshCatalog(), refreshTrainingPlans()]);
+      await Promise.all([refreshHistory(), refreshCatalog(), plans.refreshTrainingPlans()]);
     });
-  }, [forThisSession, sync, refreshHistory, refreshCatalog, refreshTrainingPlans, refreshPet]);
+  }, [
+    forThisSession,
+    sync,
+    refreshHistory,
+    refreshCatalog,
+    plans.refreshTrainingPlans,
+    partner.hydratePartnerCache,
+    partner.refreshPet,
+  ]);
 
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
@@ -429,8 +277,7 @@ export default function LogScreen() {
     draftOwner.current.sessionChanged(getSession()?.sub ?? null);
     setDraftKey(draftOwner.current.key());
     setWorkout(undefined);
-    setPet(undefined);
-    setPartnerProgress({});
+    partner.resetPartner();
     setHistory({ rows: null, waiting: [] });
     setCatalog({ exercises: [], aliases: {} });
     setWaiting([]);
@@ -443,9 +290,7 @@ export default function LogScreen() {
     setFocusCategory(null);
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
-    setTrainingPlans([]);
-    setPlansModalOpen(false);
-    setActivePlanId(null);
+    plans.resetPlans();
     setFormPrefill(null);
     open();
   });
@@ -484,8 +329,7 @@ export default function LogScreen() {
       return started && { ok: true, workout: started };
     });
   const handleStartWithPlan = (planId: string) => {
-    setPlansModalOpen(false);
-    setActivePlanId(planId);
+    plans.selectPlanToStart(planId);
     void start();
   };
   const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
@@ -500,14 +344,11 @@ export default function LogScreen() {
     return change(() => services.repeatWorkoutItem(itemId), t('addedToWorkout'));
   };
 
-  // Called straight from the Finish tap: queued on the phone, then sent.
   async function finish() {
     if (busy.current) return;
     busy.current = true;
     setBusyShown(true);
     const generation = getSession()?.generation;
-    // An expired sign-in is renewed quietly if Google allows; otherwise the sync shows "Sign in again".
-    // Offline, the Workout just waits.
     const tokenReady = getIdToken() || !isOnline() ? Promise.resolve() : renewSignIn().catch(() => {});
     try {
       const finished = await services.finishWorkout();
@@ -529,9 +370,6 @@ export default function LogScreen() {
     }
   }
 
-  // The Finish tap: with unsaved Voice lines or Form input, first ask whether to add them.
-  // While speech is still being finalised, it waits ("Still listening — one moment").
-  // The editors' handles read their live drafts, not the last render.
   const requestFinish = (choice?: FinishChoice) => {
     if (
       !choice &&
@@ -567,7 +405,6 @@ export default function LogScreen() {
     setMessage('Workout discarded');
   }
 
-  // "+ Add exercise": shown at once (offline too), sent before the Workout that uses it.
   async function addExercise(category: Category, name: string, nameJa?: string) {
     const generation = getSession()?.generation;
     const added = await services.addExercise(category, name, nameJa);
@@ -597,7 +434,6 @@ export default function LogScreen() {
     if (workout) AsyncStorage.removeItem(`roku-pack.idlePrompt.${workout.id}`).catch(() => {});
   }, [workout]);
 
-  const clearMessage = noteActivity;
   const idleStatus = evaluateIdleWorkout({
     workout: workout ?? null,
     lastEditMs,
@@ -613,7 +449,7 @@ export default function LogScreen() {
     setSuggestionsDismissed(false);
     setFormPrefill(null);
     if (!workout) {
-      setActivePlanId(null);
+      plans.resetActivePlan();
       setPromptedAtMs(null);
       setLastEditMs(null);
       autoFinishing.current = false;
@@ -651,6 +487,7 @@ export default function LogScreen() {
 
   const stale = !!workout && isStale(workout, now);
   const showLanguage = !!workout && !!preferences && (preferences.mode === 'voice' ? isSpeechAvailable() : true);
+  const sessionSub = getSession()?.sub;
 
   return (
     <View style={styles.screen}>
@@ -669,53 +506,20 @@ export default function LogScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {workout === null && (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.startButton, busyShown && styles.buttonDisabled]}
-              disabled={busyShown}
-              onPress={start}
-            >
-              <Text style={styles.startButtonText}>{t('startWorkout')}</Text>
-              <Text style={styles.startButtonHint}>{t('startWorkoutHint')}</Text>
-            </Pressable>
-            <PetCard
-              pet={pet}
-              state={petState}
-              partnerXp={pet ? partnerXpForSpecies(partnerProgress, pet.species, petState.xp) : undefined}
-              skin={
-                pet
-                  ? partnerProgress[pet.species]
-                    ? activeSkinForSpecies(partnerProgress, pet.species)
-                    : pet.skin
-                  : undefined
-              }
-              loading={petLoading}
-              badgeCount={badgesSummary.unlockedBadgeCount}
-              onPressBadges={() => setBadgesOpen(true)}
-              onPressPick={() => {
-                setPetError(null);
-                setPetPickerOpen(true);
-              }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                trainingPlans.length > 0 ? `${t('managePlans')} (${trainingPlans.length})` : t('managePlans')
-              }
-              style={[styles.planEntryCard, busyShown && styles.buttonDisabled]}
-              disabled={busyShown}
-              onPress={() => setPlansModalOpen(true)}
-            >
-              <View style={styles.planEntryTextWrap}>
-                <Text style={styles.planEntryTitle}>
-                  {trainingPlans.length > 0 ? `${t('managePlans')} (${trainingPlans.length})` : t('managePlans')}
-                </Text>
-                <Text style={styles.planEntryHint}>{t('managePlansHint')}</Text>
-              </View>
-              <Text style={styles.restTimerChevron}>›</Text>
-            </Pressable>
-          </>
+          <LogIdleView
+            busy={busyShown}
+            pet={partner.pet}
+            petState={partner.petState}
+            partnerXp={partner.activePartnerXp}
+            skin={partner.activePartnerSkin}
+            petLoading={partner.petLoading}
+            badgeCount={partner.badgesSummary.unlockedBadgeCount}
+            planCount={plans.trainingPlans.length}
+            onStart={start}
+            onPressBadges={partner.openBadges}
+            onPressPickPet={partner.openPetPicker}
+            onPressPlans={plans.openPlansModal}
+          />
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
           <View style={styles.card}>
@@ -747,12 +551,10 @@ export default function LogScreen() {
           </View>
         )}
         {workout && stale && (
-          <>
-            <View style={styles.card}>
-              <Text style={styles.dayTitle}>{t('staleTitle')}</Text>
-              <Text style={styles.note}>{t('staleBody', { duration: formatMinutes(minutesSince(workout, now)) })}</Text>
-            </View>
-          </>
+          <View style={styles.card}>
+            <Text style={styles.dayTitle}>{t('staleTitle')}</Text>
+            <Text style={styles.note}>{t('staleBody', { duration: formatMinutes(minutesSince(workout, now)) })}</Text>
+          </View>
         )}
         {workout && preferences && (
           <>
@@ -795,26 +597,25 @@ export default function LogScreen() {
               </Pressable>
             )}
             <TrainingPlansCard
-              plans={trainingPlans}
+              plans={plans.trainingPlans}
               completedIds={completedIds}
               aliases={catalog.aliases}
               language={preferences.language}
               weightUnit={preferences.weightUnit}
-              initialPlanId={activePlanId}
+              initialPlanId={plans.activePlanId}
               onPickPlannedExercise={handlePickPlannedExercise}
               onOpenGuide={setGuideExercise}
             />
-            {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
               <VoiceInput
                 language={preferences.language}
                 visible={preferences.mode === 'voice'}
                 onSave={addVoice}
-                onEdit={clearMessage}
+                onEdit={noteActivity}
                 handle={voiceDraft}
                 onDraftChange={voiceDraftChanged}
-                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'voice') : undefined}
-                textDraftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'text') : undefined}
+                draftKey={sessionSub ? draftStorageKey(sessionSub, workout.id, 'voice') : undefined}
+                textDraftKey={sessionSub ? draftStorageKey(sessionSub, workout.id, 'text') : undefined}
               />
             </View>
             <View key={`form-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'form' && styles.hidden]}>
@@ -828,10 +629,10 @@ export default function LogScreen() {
                 onSave={addSets}
                 onAddExercise={addExercise}
                 onOpenGuide={setGuideExercise}
-                onEdit={clearMessage}
+                onEdit={noteActivity}
                 handle={formDraft}
                 onDraftChange={formDraftChanged}
-                draftKey={getSession() ? draftStorageKey(getSession()!.sub, workout.id, 'form') : undefined}
+                draftKey={sessionSub ? draftStorageKey(sessionSub, workout.id, 'form') : undefined}
                 prefillRequest={formPrefill}
               />
             </View>
@@ -877,145 +678,65 @@ export default function LogScreen() {
         {!workout && message && <Text style={styles.status}>{message}</Text>}
         {waitingText(waiting) && <Text style={styles.status}>{waitingText(waiting)}</Text>}
         <SyncProblem result={result} onSignedIn={sync} />
-        {failed.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.dayTitle}>{t('couldNotSaveTitle')}</Text>
-            <Text style={styles.note}>{t('couldNotSaveDesc')}</Text>
-            {failed.map((item) => (
-              <View key={item.id} style={styles.entry}>
-                <Text style={styles.entryText}>{failedText(item)}</Text>
-                {item.reason && <Text style={styles.warning}>{item.reason}</Text>}
-                <View style={styles.actionButtons}>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.useButton}
-                    onPress={async () => setCopied((await copyText(failedText(item))) ? item.id : null)}
-                  >
-                    <Text style={styles.useLink}>{copied === item.id ? t('copied') : t('copy')}</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.useButton}
-                    onPress={async () => {
-                      await services.removeFailed(item.id);
-                      setFailed(await services.failedItems());
-                    }}
-                  >
-                    <Text style={styles.useLink}>{t('delete')}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
+        <FailedItemsCard
+          items={failed}
+          onRemove={async (id) => {
+            await services.removeFailed(id);
+            setFailed(await services.failedItems());
+          }}
+        />
       </ScrollView>
-      <BadgesModal visible={badgesOpen} summary={badgesSummary} pet={pet} onClose={() => setBadgesOpen(false)} />
+      <BadgesModal
+        visible={partner.badgesOpen}
+        summary={partner.badgesSummary}
+        pet={partner.pet}
+        onClose={partner.closeBadges}
+      />
       <TrainingPlansModal
-        visible={plansModalOpen}
-        plans={trainingPlans}
+        visible={plans.plansModalOpen}
+        plans={plans.trainingPlans}
         catalog={catalog.exercises}
         language={preferences?.language ?? 'en-US'}
         weightUnit={preferences?.weightUnit ?? 'kg'}
         busy={busyShown}
-        onClose={() => setPlansModalOpen(false)}
+        onClose={plans.closePlansModal}
         onStartWithPlan={handleStartWithPlan}
-        onCreatePlan={handleCreatePlan}
-        onDeletePlan={handleDeletePlan}
+        onCreatePlan={plans.handleCreatePlan}
+        onDeletePlan={plans.handleDeletePlan}
       />
       <PetPickerModal
-        visible={petPickerOpen}
-        initialPet={pet ?? null}
-        progress={partnerProgress}
-        personalXp={petState.xp}
-        unlockedSpecies={
-          new Set<PetSpecies>([
-            'shiba',
-            'bear',
-            'cat',
-            ...badgesSummary.collection
-              .filter((c) => c.unlocked && (c.id === 'fox' || c.id === 'otter' || c.id === 'owl'))
-              .map((c) => c.id as PetSpecies),
-          ])
-        }
-        unlockHints={
-          Object.fromEntries(badgesSummary.collection.map((c) => [c.id, c.unlockHint])) as Partial<
-            Record<PetSpecies, string>
-          >
-        }
-        saving={petSaving}
-        skinSaving={skinSaving}
-        error={petError}
-        onSave={handleSavePet}
-        onSelectSkin={handleSelectSkin}
-        onClose={() => setPetPickerOpen(false)}
+        visible={partner.petPickerOpen}
+        initialPet={partner.pet ?? null}
+        progress={partner.partnerProgress}
+        personalXp={partner.petState.xp}
+        unlockedSpecies={partner.unlockedSpecies}
+        unlockHints={partner.unlockHints}
+        saving={partner.petSaving}
+        skinSaving={partner.skinSaving}
+        error={partner.petError}
+        onSave={partner.handleSavePet}
+        onSelectSkin={partner.handleSelectSkin}
+        onClose={partner.closePetPicker}
       />
       <ExerciseGuideModal
         visible={!!guideExercise}
         exercise={guideExercise}
         language={preferences?.language ?? 'en-US'}
         weightUnit={preferences?.weightUnit ?? 'kg'}
-        partner={
-          pet
-            ? {
-                ...pet,
-                skin: partnerProgress[pet.species] ? activeSkinForSpecies(partnerProgress, pet.species) : pet.skin,
-              }
-            : null
-        }
+        partner={partner.guidePartner}
         onClose={() => setGuideExercise(null)}
       />
-      <Modal
+      <ConfirmFinishModal
         visible={confirmFinishOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmFinishOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <Pressable
-            accessibilityLabel={t('keepTraining')}
-            style={styles.backdrop}
-            onPress={() => setConfirmFinishOpen(false)}
-          />
-          <View style={[styles.card, styles.modalCard]}>
-            <Text style={styles.dayTitle}>{t('confirmFinishTitle')}</Text>
-            <Text style={styles.note}>
-              {(() => {
-                if (!workout) return '';
-                let sets = 0;
-                let notes = 0;
-                for (const item of workout.items) {
-                  if (item.kind === 'sets') sets += item.sets.length;
-                  else if (item.kind === 'voice') notes += 1;
-                }
-                if (sets + notes === 0) return t('confirmFinishEmptyBody');
-                const duration = formatMinutes(minutesSince(workout, now));
-                return notes > 0
-                  ? t('confirmFinishBodyWithNotes', { duration, sets, notes })
-                  : t('confirmFinishBody', { duration, sets });
-              })()}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busyShown}
-              style={[styles.button, busyShown && styles.buttonDisabled]}
-              onPress={() => {
-                setConfirmFinishOpen(false);
-                void finish();
-              }}
-            >
-              <Text style={styles.buttonText}>{t('confirmFinishAction')}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busyShown}
-              style={[styles.softButton, busyShown && styles.buttonDisabled]}
-              onPress={() => setConfirmFinishOpen(false)}
-            >
-              <Text style={styles.softButtonText}>{t('keepTraining')}</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        workout={workout}
+        now={now}
+        busy={busyShown}
+        onConfirm={() => {
+          setConfirmFinishOpen(false);
+          void finish();
+        }}
+        onClose={() => setConfirmFinishOpen(false)}
+      />
     </View>
   );
 }
