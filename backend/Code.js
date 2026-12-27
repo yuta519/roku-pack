@@ -1353,8 +1353,48 @@ var ACTIONS = new Map([
   ['syncBadgeUnlocks', function (body, caller, deps) { var rawBadges = body.badges === undefined ? [] : body.badges; var rawCompanions = body.companions === undefined ? [] : body.companions; if (!Array.isArray(rawBadges) || !Array.isArray(rawCompanions)) return fail('bad_request'); var validBadges = []; for (var i = 0; i < rawBadges.length; i++) { if (typeof rawBadges[i] !== 'string' || BADGE_IDS.indexOf(rawBadges[i]) === -1) return fail('bad_request'); if (validBadges.indexOf(rawBadges[i]) === -1) validBadges.push(rawBadges[i]); } var validCompanions = []; for (var j = 0; j < rawCompanions.length; j++) { if (typeof rawCompanions[j] !== 'string' || COMPANION_IDS.indexOf(rawCompanions[j]) === -1) return fail('bad_request'); if (validCompanions.indexOf(rawCompanions[j]) === -1) validCompanions.push(rawCompanions[j]); } return deps.lock.withLock(function () { var current = readUserBadgeUnlocks(deps.db, caller.me.userId); var nowIso = new Date(deps.nowMs()).toISOString(); var toAppend = []; for (var b = 0; b < validBadges.length; b++) { var bId = validBadges[b]; if (!current.badges[bId]) { current.badges[bId] = nowIso; toAppend.push([asText(caller.me.userId), asText('badge'), asText(bId), asText(nowIso)]); } } for (var c = 0; c < validCompanions.length; c++) { var cId = validCompanions[c]; if (!current.companions[cId]) { current.companions[cId] = nowIso; toAppend.push([asText(caller.me.userId), asText('companion'), asText(cId), asText(nowIso)]); } } if (toAppend.length > 0) { appendWithRoom(deps.db, 'badge_unlocks', toAppend); deps.flush(); } return ok({ unlocks: current }); }); }],
   ['getMemberProfile', function (body, caller, deps) { var requestedId = typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim() : caller.me.userId; if (requestedId === caller.me.userId) { var own = readMemberProfileRow(deps.db, caller.me.userId); return ok({ profile: projectVisibleMemberProfile(own, true), isSelf: true }); } var active = activeMemberMap(caller.members).get(requestedId); if (!active) return fail('not_found'); var target = readMemberProfileRow(deps.db, requestedId); return ok({ profile: projectVisibleMemberProfile(target, false), isSelf: false }); }],
   ['updateMyProfile', function (body, caller, deps) { var raw = body.profile && typeof body.profile === 'object' ? body.profile : body; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('bad_request'); var clean = sanitizeMemberProfileInput(raw); return deps.lock.withLock(function () { deps.db.ensureTab('member_profiles', TABS.member_profiles); deps.db.deleteRows('member_profiles', function (row) { return cellText(row[0]) === caller.me.userId; }); appendWithRoom(deps.db, 'member_profiles', [[asText(caller.me.userId), asText(clean.weightKg === null ? '' : String(clean.weightKg)), asText(clean.heightCm === null ? '' : String(clean.heightCm)), asText(clean.ageBracket), asText(clean.region), asText(clean.bio), asText(clean.hobbies), asText(JSON.stringify(clean.visibility)), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); return ok({ profile: clean }); }); }],
-  ['getCommunityState', function (_body, caller, deps) { return ok({ state: readCommunityStateForUser(deps.db, caller.me.userId) }); }],
-  ['toggleFollow', function (body, caller, deps) { var targetId = typeof body.targetUserId === 'string' ? body.targetUserId.trim() : ''; if (!targetId || targetId === caller.me.userId) return fail('bad_request'); if (!activeMemberMap(caller.members).get(targetId)) return fail('not_found'); return deps.lock.withLock(function () { deps.db.ensureTab('follows', TABS.follows); var rows = deps.db.readRows('follows'); var existed = false; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) === caller.me.userId && cellText(rows[i][1]) === targetId) { existed = true; break; } } if (existed) { deps.db.deleteRows('follows', function (row) { return cellText(row[0]) === caller.me.userId && cellText(row[1]) === targetId; }); } else { appendWithRoom(deps.db, 'follows', [[ asText(caller.me.userId), asText(targetId), asText(new Date(deps.nowMs()).toISOString()) ]]); } deps.flush(); var followSets = readFollowSets(deps.db, caller.me.userId); return ok({ following: !existed, followingIds: followSets.followingIds, followerIds: followSets.followerIds }); }); }],
+  ['getCommunityState', function (_body, caller, deps) {
+    var state = readCommunityStateForUser(deps.db, caller.me.userId);
+    var memberByUserId = activeMemberMap(caller.members);
+    state.following = mapUserIdsToNames(state.followingIds, memberByUserId);
+    state.followers = mapUserIdsToNames(state.followerIds, memberByUserId);
+    return ok({ state: state });
+  }],
+  ['toggleFollow', function (body, caller, deps) {
+    var rawTarget = typeof body.targetUserId === 'string' ? body.targetUserId.trim() : '';
+    if (!rawTarget) return fail('bad_request');
+    var targetId = resolveActiveMemberId(caller.members, rawTarget);
+    if (targetId === caller.me.userId || rawTarget === caller.me.userId) return fail('bad_request');
+    if (!targetId) return fail('not_found');
+    return deps.lock.withLock(function () {
+      deps.db.ensureTab('follows', TABS.follows);
+      var rows = deps.db.readRows('follows');
+      var existed = false;
+      for (var i = 0; i < rows.length; i++) {
+        if (cellText(rows[i][0]) === caller.me.userId && cellText(rows[i][1]) === targetId) {
+          existed = true;
+          break;
+        }
+      }
+      if (existed) {
+        deps.db.deleteRows('follows', function (row) {
+          return cellText(row[0]) === caller.me.userId && cellText(row[1]) === targetId;
+        });
+      } else {
+        appendWithRoom(deps.db, 'follows', [[asText(caller.me.userId), asText(targetId), asText(new Date(deps.nowMs()).toISOString())]]);
+      }
+      deps.flush();
+      var followSets = readFollowSets(deps.db, caller.me.userId);
+      var memberByUserId = activeMemberMap(caller.members);
+      return ok({
+        following: !existed,
+        followingIds: followSets.followingIds,
+        followerIds: followSets.followerIds,
+        followingNames: mapUserIdsToNames(followSets.followingIds, memberByUserId),
+        followerNames: mapUserIdsToNames(followSets.followerIds, memberByUserId),
+      });
+    });
+  }],
   ['createGymGroup', function (body, caller, deps) { var name = typeof body.name === 'string' ? body.name.trim().slice(0, COMMUNITY_LIMITS.groupNameChars) : ''; var rawMembers = Array.isArray(body.memberIds) ? body.memberIds : []; if (!name || rawMembers.length === 0) return fail('bad_request'); var uniqueMembers = {}; for (var i = 0; i < rawMembers.length; i++) { if (typeof rawMembers[i] !== 'string' || !rawMembers[i].trim()) return fail('bad_request'); uniqueMembers[rawMembers[i].trim()] = true; } var memberIds = Object.keys(uniqueMembers).sort(); return deps.lock.withLock(function () { var mutuals = mutualFriendMap(deps.db, caller.me.userId); for (var m = 0; m < memberIds.length; m++) { if (!mutuals[memberIds[m]]) return fail('mutual_required'); } deps.db.ensureTab('groups', TABS.groups); deps.db.ensureTab('group_members', TABS.group_members); var nowIso = new Date(deps.nowMs()).toISOString(); var groupId = 'grp-' + deps.nowMs() + '-' + (deps.db.readRows('groups').length + 1); appendWithRoom(deps.db, 'groups', [[asText(groupId), asText(name), asText(caller.me.userId), asText(nowIso)]]); var toAppend = memberIds.map(function (uid) { return [asText(groupId), asText(uid), asText(nowIso)]; }); appendWithRoom(deps.db, 'group_members', toAppend); deps.flush(); return ok({ group: { id: groupId, name: name, memberIds: memberIds, createdBy: caller.me.userId, createdAt: nowIso } }); }); }],
   ['addGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (!mutualFriendMap(deps.db, caller.me.userId)[memberId]) return fail('mutual_required'); if (group.memberIds.indexOf(memberId) === -1) { appendWithRoom(deps.db, 'group_members', [[asText(groupId), asText(memberId), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); group.memberIds.push(memberId); group.memberIds.sort(); } return ok({ group: group }); }); }],
   ['removeGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (group.createdBy !== caller.me.userId && memberId !== caller.me.userId) return fail('forbidden'); deps.db.deleteRows('group_members', function (row) { return cellText(row[0]) === groupId && cellText(row[1]) === memberId; }); deps.flush(); group.memberIds = group.memberIds.filter(function (id) { return id !== memberId; }); return ok({ group: group }); }); }],
@@ -1746,6 +1786,34 @@ function validatePlanExercises(rawExercises, catalog) {
 }
 function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
 function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
+function resolveActiveMemberId(members, idOrName) {
+  if (typeof idOrName !== 'string') return null;
+  var query = idOrName.trim();
+  if (!query) return null;
+  var byId = activeMemberMap(members);
+  if (byId.has(query)) return query;
+  var lower = query.toLowerCase();
+  var found = null;
+  byId.forEach(function (member, uid) {
+    if (found) return;
+    if (member.name && member.name.trim().toLowerCase() === lower) {
+      found = uid;
+    }
+  });
+  return found;
+}
+
+function mapUserIdsToNames(ids, memberByUserId) {
+  var seen = {};
+  (ids || []).forEach(function (id) {
+    var member = memberByUserId.get(id);
+    if (member && member.name) {
+      seen[member.name] = true;
+    }
+  });
+  return Object.keys(seen).sort();
+}
+
 function readFollowSets(db, userId) { db.ensureTab('follows', TABS.follows); var rows = db.readRows('follows'); var followingMap = {}; var followerMap = {}; for (var i = 0; i < rows.length; i++) { var followerId = cellText(rows[i][0]); var followingId = cellText(rows[i][1]); if (!followerId || !followingId) continue; if (followerId === userId) followingMap[followingId] = true; if (followingId === userId) followerMap[followerId] = true; } return { followingIds: Object.keys(followingMap).sort(), followerIds: Object.keys(followerMap).sort() }; }
 function mutualFriendMap(db, userId) { var sets = readFollowSets(db, userId); var followers = {}; for (var i = 0; i < sets.followerIds.length; i++) followers[sets.followerIds[i]] = true; var mutuals = {}; for (var j = 0; j < sets.followingIds.length; j++) { if (followers[sets.followingIds[j]]) mutuals[sets.followingIds[j]] = true; } return mutuals; }
 function readCommunityStateForUser(db, userId) { var followSets = readFollowSets(db, userId); db.ensureTab('groups', TABS.groups); db.ensureTab('group_members', TABS.group_members); db.ensureTab('group_sessions', TABS.group_sessions); var memberRows = db.readRows('group_members'); var membersByGroup = {}; for (var i = 0; i < memberRows.length; i++) { var gid = cellText(memberRows[i][0]); var uid = cellText(memberRows[i][1]); if (!gid || !uid) continue; if (!membersByGroup[gid]) membersByGroup[gid] = {}; membersByGroup[gid][uid] = true; } var groupRows = db.readRows('groups'); var groups = []; var visibleGroupIds = {}; for (var g = 0; g < groupRows.length; g++) { var id = cellText(groupRows[g][0]); var name = cellText(groupRows[g][1]); var createdBy = cellText(groupRows[g][2]); var createdAt = cellText(groupRows[g][3]); if (!id || !name) continue; var memberMap = membersByGroup[id] || {}; if (createdBy !== userId && !memberMap[userId]) continue; visibleGroupIds[id] = true; groups.push({ id: id, name: name, memberIds: Object.keys(memberMap).sort(), createdBy: createdBy, createdAt: createdAt }); } var sessionRows = db.readRows('group_sessions'); var sessions = []; for (var s = 0; s < sessionRows.length; s++) { var sid = cellText(sessionRows[s][0]); var sgid = cellText(sessionRows[s][1]); if (!sid || !visibleGroupIds[sgid]) continue; var rsvps = {}; try { var parsed = JSON.parse(cellText(sessionRows[s][7]) || '{}'); if (parsed && typeof parsed === 'object') { Object.keys(parsed).forEach(function (k) { if (RSVP_STATUSES.indexOf(parsed[k]) !== -1) rsvps[k] = parsed[k]; }); } } catch (e) { rsvps = {}; } sessions.push({ id: sid, groupId: sgid, title: cellText(sessionRows[s][2]), date: cellText(sessionRows[s][3]), time: cellText(sessionRows[s][4]), location: cellText(sessionRows[s][5]), createdBy: cellText(sessionRows[s][6]), rsvps: rsvps, createdAt: cellText(sessionRows[s][8]) }); } return { followingIds: followSets.followingIds, followerIds: followSets.followerIds, groups: groups, sessions: sessions }; }
