@@ -960,7 +960,7 @@ var ACTIONS = new Map([
     var p256dh = body.p256dh.trim();
     var auth = body.auth.trim();
     var userAgent = typeof body.user_agent === 'string' ? body.user_agent.trim().slice(0, 256) : '';
-    var now = deps.now();
+    var now = new Date(deps.nowMs()).toISOString();
 
     var count = deps.lock.withLock(function () {
       deps.db.ensureTab('push_subscriptions', TABS.push_subscriptions);
