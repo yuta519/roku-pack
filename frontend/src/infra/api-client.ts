@@ -74,6 +74,27 @@ export class ApiError extends Error {
 
 export type WhoAmI = { displayName: string; sessionToken?: string; sessionExpiresAt?: number };
 
+export type AiSuggestedExercise = {
+  exercise_id: string;
+  name: string;
+  category: string;
+  sets: number;
+  reps: number;
+  weight_kg: number;
+};
+
+export type AiWorkoutSuggestion = {
+  title: string;
+  reason: string;
+  exercises: AiSuggestedExercise[];
+};
+
+export type AiSuggestionsResult = {
+  source: 'ai' | 'fallback';
+  reason: string | null;
+  suggestions: AiWorkoutSuggestion[];
+};
+
 // Each call can take a token snapshot, so a request started for one account is sent with that account's token.
 export type ApiClient = {
   whoami(idToken?: string): Promise<WhoAmI>;
@@ -116,6 +137,7 @@ leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
 inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
 createCommunityEvent(input: { communityId: string; title: string; description?: string; date: string; time: string; location?: string; visibility: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<CommunityEvent>;
 rsvpCommunityEvent(eventId: string, status: CommunityEventRsvp, idToken?: string): Promise<CommunityEvent>;
+  suggestWorkoutsAi(dateKey?: string, idToken?: string): Promise<AiSuggestionsResult>;
 };
 
 // The script refuses these for good: sending the same item again will never work.
@@ -357,6 +379,13 @@ export function createApiClient(options: {
       const data = await call('rsvpCommunityEvent', { eventId, status }, idToken);
       if (!data.event || typeof data.event !== 'object') throw new ApiError('bad_response');
       return data.event as CommunityEvent;
+    },
+    async suggestWorkoutsAi(dateKey, idToken) {
+      const data = await call('suggestWorkoutsAi', dateKey ? { dateKey } : {}, idToken);
+      const source = data.source === 'ai' ? 'ai' : 'fallback';
+      const reason = typeof data.reason === 'string' ? data.reason : null;
+      const suggestions = Array.isArray(data.suggestions) ? (data.suggestions as AiWorkoutSuggestion[]) : [];
+      return { source, reason, suggestions };
     },
   };
 }
