@@ -854,6 +854,7 @@ var ACTIONS = new Map([
       } catch (e) {
         memberProfiles = {};
       }
+      var userXpByUser = computeUserXpByUser(deps.db, Array.from(memberByUserId.keys()));
       return ok({
         items: workoutCards(deps.db, page, caller, deps).map(function (c) {
           var item = c.card;
@@ -862,6 +863,9 @@ var ACTIONS = new Map([
           if (authorPetByUserId.has(c.userId)) {
             item.authorPet = authorPetByUserId.get(c.userId);
           }
+          var uXp = userXpByUser.get(c.userId) || 0;
+          item.userXp = uXp;
+          item.userLevel = petLevelFromXp(uXp);
           return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
@@ -1207,7 +1211,8 @@ var ACTIONS = new Map([
     'getPartnerProgress',
     function (_body, caller, deps) {
       var progress = seedActivePartnerProgressIfNeeded(deps, caller.me.userId);
-      return ok({ progress: progress });
+      var userXp = computeUserXpByUser(deps.db, [caller.me.userId]).get(caller.me.userId) || 0;
+      return ok({ progress: progress, userXp: userXp, userLevel: petLevelFromXp(userXp) });
     },
   ],
   [
@@ -2032,6 +2037,26 @@ function seedActivePartnerProgressIfNeeded(deps, userId) {
   deps.flush();
   map[activePet.species] = { species: activePet.species, xp: historicalXp, active_skin: 'classic' };
   return map;
+}
+function computeUserXpByUser(db, userIds) { 
+  var idSet = new Set(userIds);
+  var xpByUser = new Map();
+  if (idSet.size === 0) return xpByUser;
+  var setCountByWorkout = new Map();
+  var setRows = db.readRows('sets');
+  for (var s = 0; s < setRows.length; s++) {
+    var wid = cellText(setRows[s][1]);
+    setCountByWorkout.set(wid, (setCountByWorkout.get(wid) || 0) + 1);
+  }
+  var workoutRows = db.readRows('workouts');
+  for (var w = 0; w < workoutRows.length; w++) {
+    var uid = cellText(workoutRows[w][WORKOUT.userId]);
+    if (!idSet.has(uid)) continue;
+    var workoutId = cellText(workoutRows[w][WORKOUT.id]);
+    var xp = petWorkoutXp(setCountByWorkout.get(workoutId) || 0);
+    xpByUser.set(uid, (xpByUser.get(uid) || 0) + xp);
+  }
+  return xpByUser;
 }
 
 function memberPetsMap(db, memberByUserId) {
