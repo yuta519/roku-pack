@@ -277,27 +277,27 @@ export default function ActivityScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8, marginBottom: 8 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Rankings"
+                accessibilityLabel={t('activityRankings')}
                 style={styles.softButton}
                 onPress={() => setRankingsOpen(true)}
               >
-                <Text style={styles.softButtonText}>Rankings</Text>
+                <Text style={styles.softButtonText}>{t('activityRankings')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Community"
+                accessibilityLabel={t('activityFriends')}
                 style={styles.softButton}
                 onPress={() => setCommunityOpen(true)}
               >
-                <Text style={styles.softButtonText}>Community</Text>
+                <Text style={styles.softButtonText}>{t('activityFriends')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Communities"
+                accessibilityLabel={t('activityClubs')}
                 style={styles.softButton}
                 onPress={() => setCommunitiesOpen(true)}
               >
-                <Text style={styles.softButtonText}>Communities</Text>
+                <Text style={styles.softButtonText}>{t('activityClubs')}</Text>
               </Pressable>
             </View>
             {result === 'offline' && <Text style={styles.status}>{t('offlineSavedFeed')}</Text>}

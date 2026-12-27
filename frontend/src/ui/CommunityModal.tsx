@@ -13,16 +13,11 @@ import {
 } from '@/domain/community';
 import { Avatar } from '@/ui/Avatar';
 import { Segmented } from '@/ui/Segmented';
+import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
 type TabKey = 'people' | 'groups' | 'sessions';
-
-const TAB_OPTIONS: { value: TabKey; label: string }[] = [
-  { value: 'people', label: 'People' },
-  { value: 'groups', label: 'Groups' },
-  { value: 'sessions', label: 'Sessions' },
-];
 
 export function CommunityModal(props: {
   visible: boolean;
@@ -35,6 +30,12 @@ export function CommunityModal(props: {
   const { visible, memberHandles, viewerHandle, state, onChange, onClose } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { t } = useI18n();
+  const tabOptions: { value: TabKey; label: string }[] = [
+    { value: 'people', label: t('friendsTabPeople') },
+    { value: 'groups', label: t('friendsTabGroups') },
+    { value: 'sessions', label: t('friendsTabSessions') },
+  ];
   const [tab, setTab] = useState<TabKey>('people');
   const [groupName, setGroupName] = useState('');
   const [selectedMutuals, setSelectedMutuals] = useState<string[]>([]);
@@ -98,17 +99,17 @@ export function CommunityModal(props: {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close community" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={onClose} />
         <View style={[styles.card, { width: '100%', maxWidth: 440, maxHeight: '85%' }]}>
           <View style={styles.calendarHeader}>
-            <Text style={styles.menuName}>Community</Text>
+            <Text style={styles.menuName}>{t('activityFriends')}</Text>
             <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
-              <Text style={styles.softButtonText}>Close</Text>
+              <Text style={styles.softButtonText}>{t('close')}</Text>
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            <Segmented<TabKey> options={TAB_OPTIONS} value={tab} onChange={setTab} />
+            <Segmented<TabKey> options={tabOptions} value={tab} onChange={setTab} />
             {feedback ? <Text style={styles.notifMeta}>{feedback}</Text> : null}
 
             {tab === 'people' && (
@@ -273,10 +274,6 @@ export function CommunityModal(props: {
                 )}
               </View>
             )}
-
-            <Text style={styles.notifMeta}>
-              Phase 1 stores your community graph locally on this device. Backend Sheets sync is coming in Phase 2.
-            </Text>
           </ScrollView>
         </View>
       </View>
