@@ -559,5 +559,46 @@ describe('MCP /mcp endpoint', () => {
       expect(parsed.overview.totalSets).toBe(3);
       expect(parsed.overview.totalVolumeKg).toBe(420);
     });
+
+    it('forwards backend validation detail and issues verbatim when GAS returns bad_request', async () => {
+      const detail = 'sets[1].exercise_id references unknown exercise "ex-missing"';
+      const issues = [
+        {
+          field: 'sets[1].exercise_id',
+          reason: 'unknown_exercise_id',
+          detail: 'Unknown exercise_id: ex-missing',
+        },
+      ];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
+        ),
+      );
+
+      const res = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 25,
+          method: 'tools/call',
+          params: {
+            name: 'save_workout',
+            arguments: {
+              date: '2026-12-20',
+              started_at: '2026-12-20T10:00:00Z',
+              finished_at: '2026-12-20T11:00:00Z',
+              sets: [{ exercise_id: 'ex-missing', reps: 10, weight_kg: 50 }],
+            },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(body.result.isError).toBe(true);
+      const text = body.result.content[0].text;
+      expect(text).toContain(`GAS API error: bad_request — ${detail}`);
+      expect(text).toContain(JSON.stringify({ error: 'bad_request', detail, issues }));
+    });
   });
 });

@@ -5,16 +5,15 @@ import {
   AGE_BRACKETS,
   type AgeBracket,
   DEFAULT_EDITABLE_PROFILE,
-  type EditableMemberProfile,
-  MAX_BIO_CHARS,
+  MAX_BIO_CHARS, MAX_DISPLAY_NAME_CHARS, validateDisplayName,
   MAX_HOBBIES_CHARS,
   MAX_REGION_CHARS,
   type ProfileFieldKey,
   type ProfileVisibility,
 } from '@/domain/editable-profile';
 import { toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
-import { loadEditableProfile } from '@/infra/editable-profile-storage';
-import { services } from '@/infra/services';
+import { loadEditableProfile, } from '@/infra/editable-profile-storage';
+import { getSignedInUser } from '@/infra/auth'; import { services } from '@/infra/services'; import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -43,7 +42,7 @@ function VisibilityToggle(props: { value: ProfileVisibility; onChange: (next: Pr
 export function EditableProfileSection(props: { visible: boolean; weightUnit: WeightUnit }) {
   const { visible, weightUnit } = props;
   const styles = useStyles();
-  const theme = useTheme();
+  const theme = useTheme(); const { language } = useI18n(); const isJa = language === 'ja-JP'; const [displayNameInput, setDisplayNameInput] = useState('');
   const [profile, setProfile] = useState<EditableMemberProfile>(DEFAULT_EDITABLE_PROFILE);
   const [weightInput, setWeightInput] = useState('');
   const [heightInput, setHeightInput] = useState('');
@@ -55,7 +54,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
     if (!visible) return;
     let active = true;
     setStatus(null);
-    setAgeMenuOpen(false);
+    setAgeMenuOpen(false); setDisplayNameInput(getSignedInUser()?.name ?? '');
     loadEditableProfile().then((loaded) => {
       if (!active) return;
       setProfile(loaded);
@@ -63,7 +62,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
       setHeightInput(loaded.heightCm !== null ? String(loaded.heightCm) : '');
     });
     services.loadMyProfile().then((res) => {
-      if (!active || res.result !== 'done') return;
+      if (!active || res.result !== 'done') return; if (typeof res.displayName === 'string' && res.displayName) setDisplayNameInput(res.displayName);
       setProfile(res.profile);
       setWeightInput(res.profile.weightKg !== null ? String(toDisplayWeight(res.profile.weightKg, weightUnit)) : '');
       setHeightInput(res.profile.heightCm !== null ? String(res.profile.heightCm) : '');
@@ -78,7 +77,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
     setStatus(null);
   }
 
-  async function handleSave() {
+  async function handleSave() { const checkedName = validateDisplayName(displayNameInput); if (!checkedName.ok) { const tooLong = displayNameInput.trim().length > MAX_DISPLAY_NAME_CHARS; setStatus(tooLong ? (isJa ? '表示名は' + MAX_DISPLAY_NAME_CHARS + '文字以内で入力してください。' : 'Display name must be ' + MAX_DISPLAY_NAME_CHARS + ' characters or fewer.') : (isJa ? '表示名を入力してください。' : 'Please enter a display name.')); return; }
     setSaving(true);
     setStatus(null);
     try {
@@ -94,8 +93,8 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
         ...profile,
         weightKg,
         heightCm,
-      });
-      setProfile(res.profile);
+      }, checkedName.value);
+      setProfile(res.profile); setDisplayNameInput(checkedName.value);
       setWeightInput(res.profile.weightKg !== null ? String(toDisplayWeight(res.profile.weightKg, weightUnit)) : '');
       setHeightInput(res.profile.heightCm !== null ? String(res.profile.heightCm) : '');
       setStatus(
@@ -125,7 +124,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
 
   return (
     <View style={styles.notifSection}>
-      <Text style={styles.notifSectionTitle}>Member profile (optional)</Text>
+      <Text style={styles.notifSectionTitle}>Member profile (optional)</Text> <View style={{ gap: 6 }}><View style={styles.prefRow}><Text style={styles.prefLabel}>{isJa ? '表示名' : 'Display name'}</Text><Text style={styles.notifMeta}>{displayNameInput.trim().length}/{MAX_DISPLAY_NAME_CHARS}</Text></View><TextInput style={inputStyle} value={displayNameInput} onChangeText={setDisplayNameInput} maxLength={MAX_DISPLAY_NAME_CHARS} placeholder={isJa ? '表示名を入力' : 'Enter display name'} placeholderTextColor={theme.placeholder} accessibilityLabel={isJa ? '表示名' : 'Display name'} /></View>
 
       <View style={{ gap: 6 }}>
         <View style={styles.prefRow}>

@@ -19,8 +19,18 @@ export class GasNotMemberError extends Error {
   }
 }
 
+export interface GasValidationIssue {
+  field: string;
+  reason: string;
+  detail: string;
+}
+
 export class GasApiError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly detail?: string,
+    readonly issues?: GasValidationIssue[],
+  ) {
     super(code);
     this.name = 'GasApiError';
   }
@@ -67,10 +77,13 @@ export function createGasClient(options: GasClientOptions): GasClient {
       }
 
       if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
-        const code = String((data as { error: unknown }).error);
+        const record = data as { error: unknown; detail?: unknown; issues?: unknown };
+        const code = String(record.error);
         if (code === 'unauthenticated') throw new GasAuthError(code);
         if (code === 'not_member') throw new GasNotMemberError(code);
-        throw new GasApiError(code);
+        const detail = typeof record.detail === 'string' && record.detail ? record.detail : undefined;
+        const issues = Array.isArray(record.issues) ? (record.issues as GasValidationIssue[]) : undefined;
+        throw new GasApiError(code, detail, issues);
       }
 
       return data as T;
