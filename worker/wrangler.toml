@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2025-12-01"
 workers_dev = true
 
-# Worker Secrets (set via `wrangler secret put <NAME>` — NEVER commit secrets here):
+# Worker Secrets (set via `wrangler secret put <NAME>` - NEVER commit secrets here):
 # - ROKU_GAS_URL: Google Apps Script Web App URL (backend/Code.js deployment)
 # - RELAY_SHARED_SECRET: Shared bearer token authenticating callers to /relay/*
+# - PUSH_DISPATCH_SECRET: Shared bearer token authenticating callers to POST /push
+# - VAPID_PUBLIC_KEY: Base64url-encoded P-256 VAPID public key (65 bytes uncompressed)
+# - VAPID_PRIVATE_KEY: Base64url-encoded P-256 VAPID private scalar `d`
+# - VAPID_SUBJECT: VAPID contact URI (e.g. mailto:admin@example.com)
