@@ -2036,6 +2036,135 @@ describe('web push dispatch', () => {
   });
 });
 
+describe('follow notifications', () => {
+  test('following sends in-app notification and Web Push; unfollowing sends neither', () => {
+    const t = setup();
+    const endpointB = 'https://push.example/sub/b1';
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: endpointB,
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const bId = String(t.userIdOf('member-b@example.com'));
+    const calls: Array<{ url: string; secret: string; body: { subscriptions: unknown[]; payload: Record<string, unknown> } }> = [];
+    const fetchPush = (url: string, secret: string, body: { subscriptions: unknown[]; payload: Record<string, unknown> }) => {
+      calls.push({ url, secret, body });
+      return { status: 200, body: JSON.stringify({ sent: 1, goneEndpoints: [] }) };
+    };
+    const pushOpts = {
+      pushWorkerUrl: 'https://worker.example',
+      pushDispatchSecret: 'test-dispatch-secret',
+      fetchPush,
+    };
+
+    const followRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }, pushOpts);
+    expect(followRes.ok).toBe(true);
+    expect(followRes.following).toBe(true);
+
+    const bList = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(bList.notifications).toHaveLength(1);
+    expect(bList.notifications[0].type).toBe('friend_activity');
+    expect(bList.notifications[0].workout_id).toBe('');
+    expect(bList.notifications[0].message).toBe('Member A started following you');
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://worker.example/push');
+    expect(calls[0].secret).toBe('test-dispatch-secret');
+    expect(calls[0].body.payload).toEqual({
+      title: 'Roku Pack',
+      body: 'Member A started following you',
+      url: '/activity',
+      type: 'friend_activity',
+    });
+    const serialized = JSON.stringify(calls[0].body);
+    expect(serialized).not.toContain('member-a@example.com');
+    expect(serialized).not.toContain('member-b@example.com');
+    expect(serialized).not.toContain('sub-');
+    expect(serialized).not.toContain('user_id');
+
+    const unfollowRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }, pushOpts);
+    expect(unfollowRes.ok).toBe(true);
+    expect(unfollowRes.following).toBe(false);
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('respects target friend_activity: false and enabled: false prefs', () => {
+    const t = setup();
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: 'https://push.example/sub/b1',
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const bId = String(t.userIdOf('member-b@example.com'));
+    let called = 0;
+    const fetchPush = () => {
+      called += 1;
+      return { status: 200, body: JSON.stringify({ sent: 1, goneEndpoints: [] }) };
+    };
+    const pushOpts = {
+      pushWorkerUrl: 'https://worker.example',
+      pushDispatchSecret: 'test-dispatch-secret',
+      fetchPush,
+    };
+
+    t.call({
+      action: 'updateNotificationPrefs',
+      idToken: TOKENS.b,
+      enabled: true,
+      friend_activity: false,
+      kudos: true,
+      comments: true,
+    });
+    expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }, pushOpts).following).toBe(true);
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(0);
+    expect(called).toBe(0);
+
+    // Unfollow then re-follow with master enabled: false
+    t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }, pushOpts);
+    t.call({
+      action: 'updateNotificationPrefs',
+      idToken: TOKENS.b,
+      enabled: false,
+      friend_activity: true,
+      kudos: true,
+      comments: true,
+    });
+    expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }, pushOpts).following).toBe(true);
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(0);
+    expect(called).toBe(0);
+  });
+
+  test('swallows fetchPush errors so toggleFollow still succeeds', () => {
+    const t = setup();
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: 'https://push.example/sub/b1',
+      p256dh: 'p256dh-b1',
+      auth: 'auth-b1',
+    });
+    const bId = String(t.userIdOf('member-b@example.com'));
+    const res = t.call(
+      { action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId },
+      {
+        pushWorkerUrl: 'https://worker.example',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush: () => {
+          throw new Error('network down');
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.following).toBe(true);
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(1);
+  });
+});
+
 describe('feed memberProfiles (#96)', () => {
   test('returns ONLY friend-visible region, ageBracket, and weightKg with no private fields or PII', () => {
     const t = setup();

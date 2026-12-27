@@ -1377,7 +1377,7 @@ var ACTIONS = new Map([
     var targetId = resolveActiveMemberId(caller.members, rawTarget);
     if (targetId === caller.me.userId || rawTarget === caller.me.userId) return fail('bad_request');
     if (!targetId) return fail('not_found');
-    return deps.lock.withLock(function () {
+    var followResult = deps.lock.withLock(function () {
       deps.db.ensureTab('follows', TABS.follows);
       var rows = deps.db.readRows('follows');
       var existed = false;
@@ -1387,24 +1387,38 @@ var ACTIONS = new Map([
           break;
         }
       }
+      var notifiedFollow = false;
       if (existed) {
         deps.db.deleteRows('follows', function (row) {
           return cellText(row[0]) === caller.me.userId && cellText(row[1]) === targetId;
         });
       } else {
         appendWithRoom(deps.db, 'follows', [[asText(caller.me.userId), asText(targetId), asText(new Date(deps.nowMs()).toISOString())]]);
+        notifiedFollow = recordNotification(deps, targetId, caller.me.userId, 'friend_activity', '', caller.me.name + ' started following you');
       }
       deps.flush();
       var followSets = readFollowSets(deps.db, caller.me.userId);
       var memberByUserId = activeMemberMap(caller.members);
-      return ok({
-        following: !existed,
-        followingIds: followSets.followingIds,
-        followerIds: followSets.followerIds,
-        followingNames: mapUserIdsToNames(followSets.followingIds, memberByUserId),
-        followerNames: mapUserIdsToNames(followSets.followerIds, memberByUserId),
-      });
+      return {
+        notifiedFollow: notifiedFollow,
+        response: ok({
+          following: !existed,
+          followingIds: followSets.followingIds,
+          followerIds: followSets.followerIds,
+          followingNames: mapUserIdsToNames(followSets.followingIds, memberByUserId),
+          followerNames: mapUserIdsToNames(followSets.followerIds, memberByUserId),
+        }),
+      };
     });
+    if (followResult.notifiedFollow) {
+      dispatchWebPushNotifications(deps, [targetId], {
+        title: 'Roku Pack',
+        body: caller.me.name + ' started following you',
+        url: '/activity',
+        type: 'friend_activity',
+      });
+    }
+    return followResult.response;
   }],
   ['createGymGroup', function (body, caller, deps) { var name = typeof body.name === 'string' ? body.name.trim().slice(0, COMMUNITY_LIMITS.groupNameChars) : ''; var rawMembers = Array.isArray(body.memberIds) ? body.memberIds : []; if (!name || rawMembers.length === 0) return fail('bad_request'); var uniqueMembers = {}; for (var i = 0; i < rawMembers.length; i++) { if (typeof rawMembers[i] !== 'string' || !rawMembers[i].trim()) return fail('bad_request'); uniqueMembers[rawMembers[i].trim()] = true; } var memberIds = Object.keys(uniqueMembers).sort(); return deps.lock.withLock(function () { var mutuals = mutualFriendMap(deps.db, caller.me.userId); for (var m = 0; m < memberIds.length; m++) { if (!mutuals[memberIds[m]]) return fail('mutual_required'); } deps.db.ensureTab('groups', TABS.groups); deps.db.ensureTab('group_members', TABS.group_members); var nowIso = new Date(deps.nowMs()).toISOString(); var groupId = 'grp-' + deps.nowMs() + '-' + (deps.db.readRows('groups').length + 1); appendWithRoom(deps.db, 'groups', [[asText(groupId), asText(name), asText(caller.me.userId), asText(nowIso)]]); var toAppend = memberIds.map(function (uid) { return [asText(groupId), asText(uid), asText(nowIso)]; }); appendWithRoom(deps.db, 'group_members', toAppend); deps.flush(); return ok({ group: { id: groupId, name: name, memberIds: memberIds, createdBy: caller.me.userId, createdAt: nowIso } }); }); }],
   ['addGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (!mutualFriendMap(deps.db, caller.me.userId)[memberId]) return fail('mutual_required'); if (group.memberIds.indexOf(memberId) === -1) { appendWithRoom(deps.db, 'group_members', [[asText(groupId), asText(memberId), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); group.memberIds.push(memberId); group.memberIds.sort(); } return ok({ group: group }); }); }],
