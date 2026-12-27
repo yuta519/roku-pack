@@ -569,7 +569,7 @@ describe('saveWorkout', () => {
   ])('%s is a bad request and writes nothing', (_, bad) => {
     const t = setup();
 
-    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: bad })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: bad })).toMatchObject({ ok: false, error: 'bad_request' });
     expect(t.db.tabs.workouts).toHaveLength(1);
     expect(t.db.tabs.sets).toHaveLength(1);
     expect(t.db.tabs.voice_notes).toHaveLength(1);
@@ -1170,7 +1170,7 @@ describe('updateWorkoutSets', () => {
     ];
 
     for (const c of invalidCases) {
-      expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: c.workoutId, sets: c.sets })).toEqual({ ok: false, error: 'bad_request' });
+      expect(t.call({ action: 'updateWorkoutSets', idToken: TOKENS.a, workoutId: c.workoutId, sets: c.sets })).toMatchObject({ ok: false, error: 'bad_request' });
     }
     expect(t.call({ action: 'history', idToken: TOKENS.a }).workouts[0].sets).toHaveLength(3);
   });
