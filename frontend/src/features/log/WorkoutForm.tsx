@@ -41,13 +41,14 @@ export function WorkoutForm(props: {
   lastTime: Map<string, LastTime>;
   onSave(sets: NewSet[]): Promise<boolean>;
   onAddExercise: AddExercise;
+  onOpenGuide?: (ex: { id?: string; name: string; name_ja?: string; category: string }) => void;
   onEdit(): void;
   handle?: MutableRefObject<DraftHandle | null>;
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
   prefillRequest?: { exercise: Exercise; token: number; overrideWeightKg?: number; overrideReps?: number } | null;
 }) {
-  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onEdit, handle, onDraftChange, draftKey, prefillRequest } = props;
+  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onOpenGuide, onEdit, handle, onDraftChange, draftKey, prefillRequest } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t, categoryLabel } = useI18n();
@@ -187,6 +188,16 @@ export function WorkoutForm(props: {
                 </View>
               ) : (
                 <Text style={[styles.exerciseName, styles.lastTimeText]}>{t('exerciseN', { n: exerciseIndex + 1 })}</Text>
+              )}
+              {picked && onOpenGuide && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('guideButton')}
+                  style={styles.guideButton}
+                  onPress={() => onOpenGuide(picked)}
+                >
+                  <Text style={styles.guideButtonText}>i</Text>
+                </Pressable>
               )}
               {picked && (
                 <Pressable

@@ -26,6 +26,7 @@ export function TrainingPlansCard(props: {
   language: SpeechLanguage;
   weightUnit: WeightUnit;
   onPickPlannedExercise: (ex: PlannedExercise) => void;
+  onOpenGuide?: (ex: { id?: string; name: string; name_ja?: string; category: string }) => void;
   onCreatePlan: (input: CreateTrainingPlanInput) => Promise<boolean>;
   onDeletePlan: (planId: string) => Promise<boolean>;
 }) {
@@ -37,6 +38,7 @@ export function TrainingPlansCard(props: {
     language,
     weightUnit,
     onPickPlannedExercise,
+    onOpenGuide,
     onCreatePlan,
     onDeletePlan,
   } = props;
@@ -219,6 +221,23 @@ export function TrainingPlansCard(props: {
                                   </Text>
                                 </View>
                               </View>
+                              {onOpenGuide && (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('guideButton')}
+                                  style={styles.guideButton}
+                                  onPress={() =>
+                                    onOpenGuide({
+                                      id: ex.exercise_id,
+                                      name: ex.exercise,
+                                      name_ja: ex.exercise_ja,
+                                      category: ex.category,
+                                    })
+                                  }
+                                >
+                                  <Text style={styles.guideButtonText}>i</Text>
+                                </Pressable>
+                              )}
                               {done && <Text style={styles.planDoneCheck}>✓</Text>}
                             </Pressable>
                           );

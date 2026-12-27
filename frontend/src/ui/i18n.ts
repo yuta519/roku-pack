@@ -383,6 +383,14 @@ export const EN = {
   follow: 'Follow',
   following: 'Following',
   mutualFriend: 'Mutual friend',
+
+  // Exercise Guides
+  guideButton: 'Guide',
+  guidePartnerTitle: "{name}'s Guide",
+  guideTargetMuscles: 'Target muscles',
+  guideFormSteps: 'Form steps',
+  guidePartnerTips: 'Coaching tips',
+  guideYourStats: 'Your stats',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -760,6 +768,14 @@ export const JA: Record<I18nKey, string> = {
   follow: 'フォロー',
   following: 'フォロー中',
   mutualFriend: '相互フォロー',
+
+  // Exercise Guides
+  guideButton: 'ガイド',
+  guidePartnerTitle: '{name}のフォーム解説',
+  guideTargetMuscles: '対象部位',
+  guideFormSteps: 'フォーム手順',
+  guidePartnerTips: 'コツ・注意点',
+  guideYourStats: 'あなたの記録',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {

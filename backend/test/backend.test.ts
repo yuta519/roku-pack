@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-import { CATEGORIES } from '../../frontend/src/domain/categories';
+import { CATEGORIES } from '../../packages/domain/src/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from './helpers/fake-backend';
 
 // The Apps Script code, run under Node.
@@ -800,7 +800,7 @@ test('the app and the backend have the same categories, in the same order', () =
 });
 
 test('the app checks the same limits as the backend', () => {
-  const { WORKOUT_LIMITS } = require('../../frontend/src/domain/limits');
+  const { WORKOUT_LIMITS } = require('../../packages/domain/src/limits');
   expect(WORKOUT_LIMITS).toEqual({
     hours: backend.LIMITS.workoutHours,
     sets: backend.LIMITS.sets,
