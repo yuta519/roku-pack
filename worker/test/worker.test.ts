@@ -13,7 +13,7 @@ describe('roku-pack-relay worker', () => {
       expect(await res.json()).toEqual({
         ok: true,
         service: 'roku-pack-relay',
-        configured: { gasUrl: false, relaySecret: false },
+        configured: { gasUrl: false, relaySecret: false, pushSecret: false, vapid: false },
       });
     });
 
@@ -27,7 +27,7 @@ describe('roku-pack-relay worker', () => {
       expect(await res.json()).toEqual({
         ok: true,
         service: 'roku-pack-relay',
-        configured: { gasUrl: true, relaySecret: true },
+        configured: { gasUrl: true, relaySecret: true, pushSecret: false, vapid: false },
       });
     });
 
