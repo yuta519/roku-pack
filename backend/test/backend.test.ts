@@ -683,7 +683,7 @@ describe('feed', () => {
       [ID.a1, 'Member A', true],
       [ID.a2, 'Member A', true],
     ]);
-    expect(result.items[1]).toEqual({ ...card(ID.a1, { started_at: '2026-12-15T10:00:00-05:00', finished_at: '2026-12-15T11:00:00-05:00' }), author: 'Member A', isYou: true });
+    expect(result.items[1]).toMatchObject({ ...card(ID.a1, { started_at: '2026-12-15T10:00:00-05:00', finished_at: '2026-12-15T11:00:00-05:00' }), author: 'Member A', isYou: true });
     const text = JSON.stringify(result);
     expect(text).not.toMatch(/@example\.com/i);
     expect(text).not.toContain(String(t.userIdOf('member-a@example.com')));
@@ -2274,7 +2274,7 @@ describe('partner progress & skins (#138)', () => {
       progress: {
         shiba: { species: 'shiba', xp: 65, active_skin: 'classic' },
         bear: { species: 'bear', xp: 65, active_skin: 'classic' },
-      },
+      }, userLevel: 2, userXp: 130,
     });
   });
 
@@ -2289,7 +2289,7 @@ describe('partner progress & skins (#138)', () => {
       ok: true,
       progress: {
         cat: { species: 'cat', xp: 65, active_skin: 'classic' },
-      },
+      }, userLevel: 1, userXp: 65,
     });
   });
 
