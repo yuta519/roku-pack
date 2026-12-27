@@ -559,9 +559,10 @@ export default function LogScreen() {
         {workout && preferences && (
           <>
             {!stale && (
-              <Text style={styles.inProgress}>
-                {t('workoutInProgress', { duration: formatMinutes(minutesSince(workout, now)) })}
-              </Text>
+              <View style={styles.inProgressWrap}>
+                <Text style={styles.inProgressLabel}>{t('workoutInProgressLabel')}</Text>
+                <Text style={styles.inProgressDuration}>{formatMinutes(minutesSince(workout, now))}</Text>
+              </View>
             )}
             <Segmented options={modes} value={preferences.mode} onChange={changeMode} />
             <RestTimer key={workout.id} />
