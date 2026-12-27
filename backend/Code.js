@@ -116,8 +116,21 @@ function ok(extra) {
   return result;
 }
 
-function fail(error) {
-  return { ok: false, error: error };
+function fail(error, detail, issues) {
+  var res = { ok: false, error: error };
+  if (typeof detail === 'string' && detail) res.detail = detail;
+  if (Array.isArray(issues) && issues.length > 0) res.issues = issues;
+  return res;
+}
+
+function badRequest(issues) {
+  var list = Array.isArray(issues) ? issues.filter(Boolean) : [];
+  var detail = list.length === 1
+    ? list[0].detail
+    : list.length > 1
+      ? list.map(function (item) { return item.detail; }).join('; ')
+      : 'invalid request';
+  return fail('bad_request', detail, list);
 }
 
 function normaliseEmail(value) {
@@ -593,8 +606,9 @@ var ACTIONS = new Map([
   [
     'saveWorkout',
     function (body, caller, deps) {
-      var workout = validateWorkout(body.workout, deps.nowMs());
-      if (!workout) return fail('bad_request');
+      var validated = collectWorkoutIssues(body.workout, deps.nowMs());
+      if (!validated.workout) return badRequest(validated.issues);
+      var workout = validated.workout;
       // Parse voice notes into structured sets before taking the lock so network I/O never blocks other writers.
       var aiParsed = [];
       if (workout.voice_notes.length > 0 && deps.geminiApiKey && deps.fetchGemini) {
@@ -615,13 +629,8 @@ var ACTIONS = new Map([
             return e.id;
           }),
         );
-        if (
-          !workout.sets.every(function (s) {
-            return known.has(s.exercise_id);
-          })
-        ) {
-          return fail('bad_request');
-        }
+        var unknownIssues = findUnknownExerciseIssues(workout.sets, known, 'sets');
+        if (unknownIssues.length > 0) return badRequest(unknownIssues);
         var allSets = workout.sets.slice();
         if (aiParsed.length > 0 && allSets.length < LIMITS.sets) {
           var resolved = resolveParsedSets(aiParsed, catalog, caller.me.userId, allSets.length, deps);
@@ -732,10 +741,12 @@ var ACTIONS = new Map([
   [
     'updateWorkoutSets',
     function (body, caller, deps) {
-      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
-      if (!Array.isArray(body.sets)) return fail('bad_request');
-      var sets = validateSets(body.sets);
-      if (!sets) return fail('bad_request');
+      if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) {
+        return badRequest([{ field: 'workoutId', reason: 'invalid_uuid', detail: 'invalid workoutId' }]);
+      }
+      var setCheck = collectSetIssues(body.sets, 'sets');
+      if (!setCheck.sets) return badRequest(setCheck.issues);
+      var sets = setCheck.sets;
       var workoutId = body.workoutId;
       return deps.lock.withLock(function () {
         if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
@@ -744,13 +755,8 @@ var ACTIONS = new Map([
             return e.id;
           }),
         );
-        if (
-          !sets.every(function (s) {
-            return known.has(s.exercise_id);
-          })
-        ) {
-          return fail('bad_request');
-        }
+        var unknownSetIssues = findUnknownExerciseIssues(sets, known, 'sets');
+        if (unknownSetIssues.length > 0) return badRequest(unknownSetIssues);
         deps.db.ensureTab('sets', TABS.sets);
         deps.db.deleteRows('sets', function (row) {
           return cellText(row[1]) === workoutId;
@@ -848,6 +854,7 @@ var ACTIONS = new Map([
       } catch (e) {
         memberProfiles = {};
       }
+      var userXpByUser = computeUserXpByUser(deps.db, Array.from(memberByUserId.keys()));
       return ok({
         items: workoutCards(deps.db, page, caller, deps).map(function (c) {
           var item = c.card;
@@ -856,6 +863,9 @@ var ACTIONS = new Map([
           if (authorPetByUserId.has(c.userId)) {
             item.authorPet = authorPetByUserId.get(c.userId);
           }
+          var uXp = userXpByUser.get(c.userId) || 0;
+          item.userXp = uXp;
+          item.userLevel = petLevelFromXp(uXp);
           return item;
         }),
         nextCursor: posts.length > limit ? encodeCursor(page[page.length - 1]) : null,
@@ -1201,7 +1211,8 @@ var ACTIONS = new Map([
     'getPartnerProgress',
     function (_body, caller, deps) {
       var progress = seedActivePartnerProgressIfNeeded(deps, caller.me.userId);
-      return ok({ progress: progress });
+      var userXp = computeUserXpByUser(deps.db, [caller.me.userId]).get(caller.me.userId) || 0;
+      return ok({ progress: progress, userXp: userXp, userLevel: petLevelFromXp(userXp) });
     },
   ],
   [
@@ -1351,10 +1362,50 @@ var ACTIONS = new Map([
   ],
   ['getBadgeUnlocks', function (_body, caller, deps) { return ok({ unlocks: readUserBadgeUnlocks(deps.db, caller.me.userId) }); }],
   ['syncBadgeUnlocks', function (body, caller, deps) { var rawBadges = body.badges === undefined ? [] : body.badges; var rawCompanions = body.companions === undefined ? [] : body.companions; if (!Array.isArray(rawBadges) || !Array.isArray(rawCompanions)) return fail('bad_request'); var validBadges = []; for (var i = 0; i < rawBadges.length; i++) { if (typeof rawBadges[i] !== 'string' || BADGE_IDS.indexOf(rawBadges[i]) === -1) return fail('bad_request'); if (validBadges.indexOf(rawBadges[i]) === -1) validBadges.push(rawBadges[i]); } var validCompanions = []; for (var j = 0; j < rawCompanions.length; j++) { if (typeof rawCompanions[j] !== 'string' || COMPANION_IDS.indexOf(rawCompanions[j]) === -1) return fail('bad_request'); if (validCompanions.indexOf(rawCompanions[j]) === -1) validCompanions.push(rawCompanions[j]); } return deps.lock.withLock(function () { var current = readUserBadgeUnlocks(deps.db, caller.me.userId); var nowIso = new Date(deps.nowMs()).toISOString(); var toAppend = []; for (var b = 0; b < validBadges.length; b++) { var bId = validBadges[b]; if (!current.badges[bId]) { current.badges[bId] = nowIso; toAppend.push([asText(caller.me.userId), asText('badge'), asText(bId), asText(nowIso)]); } } for (var c = 0; c < validCompanions.length; c++) { var cId = validCompanions[c]; if (!current.companions[cId]) { current.companions[cId] = nowIso; toAppend.push([asText(caller.me.userId), asText('companion'), asText(cId), asText(nowIso)]); } } if (toAppend.length > 0) { appendWithRoom(deps.db, 'badge_unlocks', toAppend); deps.flush(); } return ok({ unlocks: current }); }); }],
-  ['getMemberProfile', function (body, caller, deps) { var requestedId = typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim() : caller.me.userId; if (requestedId === caller.me.userId) { var own = readMemberProfileRow(deps.db, caller.me.userId); return ok({ profile: projectVisibleMemberProfile(own, true), isSelf: true }); } var active = activeMemberMap(caller.members).get(requestedId); if (!active) return fail('not_found'); var target = readMemberProfileRow(deps.db, requestedId); return ok({ profile: projectVisibleMemberProfile(target, false), isSelf: false }); }],
-  ['updateMyProfile', function (body, caller, deps) { var raw = body.profile && typeof body.profile === 'object' ? body.profile : body; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('bad_request'); var clean = sanitizeMemberProfileInput(raw); return deps.lock.withLock(function () { deps.db.ensureTab('member_profiles', TABS.member_profiles); deps.db.deleteRows('member_profiles', function (row) { return cellText(row[0]) === caller.me.userId; }); appendWithRoom(deps.db, 'member_profiles', [[asText(caller.me.userId), asText(clean.weightKg === null ? '' : String(clean.weightKg)), asText(clean.heightCm === null ? '' : String(clean.heightCm)), asText(clean.ageBracket), asText(clean.region), asText(clean.bio), asText(clean.hobbies), asText(JSON.stringify(clean.visibility)), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); return ok({ profile: clean }); }); }],
-  ['getCommunityState', function (_body, caller, deps) { return ok({ state: readCommunityStateForUser(deps.db, caller.me.userId) }); }],
-  ['toggleFollow', function (body, caller, deps) { var targetId = typeof body.targetUserId === 'string' ? body.targetUserId.trim() : ''; if (!targetId || targetId === caller.me.userId) return fail('bad_request'); if (!activeMemberMap(caller.members).get(targetId)) return fail('not_found'); return deps.lock.withLock(function () { deps.db.ensureTab('follows', TABS.follows); var rows = deps.db.readRows('follows'); var existed = false; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) === caller.me.userId && cellText(rows[i][1]) === targetId) { existed = true; break; } } if (existed) { deps.db.deleteRows('follows', function (row) { return cellText(row[0]) === caller.me.userId && cellText(row[1]) === targetId; }); } else { appendWithRoom(deps.db, 'follows', [[ asText(caller.me.userId), asText(targetId), asText(new Date(deps.nowMs()).toISOString()) ]]); } deps.flush(); var followSets = readFollowSets(deps.db, caller.me.userId); return ok({ following: !existed, followingIds: followSets.followingIds, followerIds: followSets.followerIds }); }); }],
+  ['getMemberProfile', function (body, caller, deps) { var requestedId = typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim() : caller.me.userId; if (requestedId === caller.me.userId) { var own = readMemberProfileRow(deps.db, caller.me.userId); return ok({ profile: projectVisibleMemberProfile(own, true), isSelf: true, displayName: caller.me.name }); } var active = activeMemberMap(caller.members).get(requestedId); if (!active) return fail('not_found'); var target = readMemberProfileRow(deps.db, requestedId); return ok({ profile: projectVisibleMemberProfile(target, false), isSelf: false, displayName: active.name }); }],
+  ['updateMyProfile', function (body, caller, deps) { var raw = body.profile && typeof body.profile === 'object' ? body.profile : body; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('bad_request'); var rawDisplayName = body.displayName !== undefined ? body.displayName : raw.displayName; var hasDisplayName = rawDisplayName !== undefined; var nextDisplayName = caller.me.name; if (hasDisplayName) { var checkedName = sanitizeDisplayName(rawDisplayName); if (!checkedName.valid) return fail('bad_request'); nextDisplayName = checkedName.value; } var clean = sanitizeMemberProfileInput(raw); return deps.lock.withLock(function () { if (hasDisplayName) { var memberRows = deps.db.readRows('members'); var existingRow = null; for (var i = 0; i < memberRows.length; i++) { if (cellText(memberRows[i][MEMBER.userId]) === caller.me.userId) { existingRow = memberRows[i]; break; } } if (existingRow) { var updatedRow = existingRow.slice(); updatedRow[MEMBER.name] = asText(nextDisplayName); deps.db.deleteRows('members', function (row) { return cellText(row[MEMBER.userId]) === caller.me.userId; }); appendWithRoom(deps.db, 'members', [updatedRow]); } } deps.db.ensureTab('member_profiles', TABS.member_profiles); deps.db.deleteRows('member_profiles', function (row) { return cellText(row[0]) === caller.me.userId; }); appendWithRoom(deps.db, 'member_profiles', [[asText(caller.me.userId), asText(clean.weightKg === null ? '' : String(clean.weightKg)), asText(clean.heightCm === null ? '' : String(clean.heightCm)), asText(clean.ageBracket), asText(clean.region), asText(clean.bio), asText(clean.hobbies), asText(JSON.stringify(clean.visibility)), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); return ok({ profile: clean, displayName: hasDisplayName ? nextDisplayName : caller.me.name }); }); }],
+  ['getCommunityState', function (_body, caller, deps) {
+    var state = readCommunityStateForUser(deps.db, caller.me.userId);
+    var memberByUserId = activeMemberMap(caller.members);
+    state.following = mapUserIdsToNames(state.followingIds, memberByUserId);
+    state.followers = mapUserIdsToNames(state.followerIds, memberByUserId);
+    return ok({ state: state });
+  }],
+  ['toggleFollow', function (body, caller, deps) {
+    var rawTarget = typeof body.targetUserId === 'string' ? body.targetUserId.trim() : '';
+    if (!rawTarget) return fail('bad_request');
+    var targetId = resolveActiveMemberId(caller.members, rawTarget);
+    if (targetId === caller.me.userId || rawTarget === caller.me.userId) return fail('bad_request');
+    if (!targetId) return fail('not_found');
+    return deps.lock.withLock(function () {
+      deps.db.ensureTab('follows', TABS.follows);
+      var rows = deps.db.readRows('follows');
+      var existed = false;
+      for (var i = 0; i < rows.length; i++) {
+        if (cellText(rows[i][0]) === caller.me.userId && cellText(rows[i][1]) === targetId) {
+          existed = true;
+          break;
+        }
+      }
+      if (existed) {
+        deps.db.deleteRows('follows', function (row) {
+          return cellText(row[0]) === caller.me.userId && cellText(row[1]) === targetId;
+        });
+      } else {
+        appendWithRoom(deps.db, 'follows', [[asText(caller.me.userId), asText(targetId), asText(new Date(deps.nowMs()).toISOString())]]);
+      }
+      deps.flush();
+      var followSets = readFollowSets(deps.db, caller.me.userId);
+      var memberByUserId = activeMemberMap(caller.members);
+      return ok({
+        following: !existed,
+        followingIds: followSets.followingIds,
+        followerIds: followSets.followerIds,
+        followingNames: mapUserIdsToNames(followSets.followingIds, memberByUserId),
+        followerNames: mapUserIdsToNames(followSets.followerIds, memberByUserId),
+      });
+    });
+  }],
   ['createGymGroup', function (body, caller, deps) { var name = typeof body.name === 'string' ? body.name.trim().slice(0, COMMUNITY_LIMITS.groupNameChars) : ''; var rawMembers = Array.isArray(body.memberIds) ? body.memberIds : []; if (!name || rawMembers.length === 0) return fail('bad_request'); var uniqueMembers = {}; for (var i = 0; i < rawMembers.length; i++) { if (typeof rawMembers[i] !== 'string' || !rawMembers[i].trim()) return fail('bad_request'); uniqueMembers[rawMembers[i].trim()] = true; } var memberIds = Object.keys(uniqueMembers).sort(); return deps.lock.withLock(function () { var mutuals = mutualFriendMap(deps.db, caller.me.userId); for (var m = 0; m < memberIds.length; m++) { if (!mutuals[memberIds[m]]) return fail('mutual_required'); } deps.db.ensureTab('groups', TABS.groups); deps.db.ensureTab('group_members', TABS.group_members); var nowIso = new Date(deps.nowMs()).toISOString(); var groupId = 'grp-' + deps.nowMs() + '-' + (deps.db.readRows('groups').length + 1); appendWithRoom(deps.db, 'groups', [[asText(groupId), asText(name), asText(caller.me.userId), asText(nowIso)]]); var toAppend = memberIds.map(function (uid) { return [asText(groupId), asText(uid), asText(nowIso)]; }); appendWithRoom(deps.db, 'group_members', toAppend); deps.flush(); return ok({ group: { id: groupId, name: name, memberIds: memberIds, createdBy: caller.me.userId, createdAt: nowIso } }); }); }],
   ['addGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (!mutualFriendMap(deps.db, caller.me.userId)[memberId]) return fail('mutual_required'); if (group.memberIds.indexOf(memberId) === -1) { appendWithRoom(deps.db, 'group_members', [[asText(groupId), asText(memberId), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); group.memberIds.push(memberId); group.memberIds.sort(); } return ok({ group: group }); }); }],
   ['removeGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (group.createdBy !== caller.me.userId && memberId !== caller.me.userId) return fail('forbidden'); deps.db.deleteRows('group_members', function (row) { return cellText(row[0]) === groupId && cellText(row[1]) === memberId; }); deps.flush(); group.memberIds = group.memberIds.filter(function (id) { return id !== memberId; }); return ok({ group: group }); }); }],
@@ -1745,7 +1796,35 @@ function validatePlanExercises(rawExercises, catalog) {
   return out;
 }
 function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
-function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
+function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } var MAX_DISPLAY_NAME_CHARS = 40; function sanitizeDisplayName(raw) { if (typeof raw !== 'string') return { valid: false, reason: 'invalid_type' }; var cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(); if (!cleaned) return { valid: false, reason: 'empty' }; if (cleaned.length > MAX_DISPLAY_NAME_CHARS) return { valid: false, reason: 'too_long' }; return { valid: true, value: cleaned }; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
+function resolveActiveMemberId(members, idOrName) {
+  if (typeof idOrName !== 'string') return null;
+  var query = idOrName.trim();
+  if (!query) return null;
+  var byId = activeMemberMap(members);
+  if (byId.has(query)) return query;
+  var lower = query.toLowerCase();
+  var found = null;
+  byId.forEach(function (member, uid) {
+    if (found) return;
+    if (member.name && member.name.trim().toLowerCase() === lower) {
+      found = uid;
+    }
+  });
+  return found;
+}
+
+function mapUserIdsToNames(ids, memberByUserId) {
+  var seen = {};
+  (ids || []).forEach(function (id) {
+    var member = memberByUserId.get(id);
+    if (member && member.name) {
+      seen[member.name] = true;
+    }
+  });
+  return Object.keys(seen).sort();
+}
+
 function readFollowSets(db, userId) { db.ensureTab('follows', TABS.follows); var rows = db.readRows('follows'); var followingMap = {}; var followerMap = {}; for (var i = 0; i < rows.length; i++) { var followerId = cellText(rows[i][0]); var followingId = cellText(rows[i][1]); if (!followerId || !followingId) continue; if (followerId === userId) followingMap[followingId] = true; if (followingId === userId) followerMap[followerId] = true; } return { followingIds: Object.keys(followingMap).sort(), followerIds: Object.keys(followerMap).sort() }; }
 function mutualFriendMap(db, userId) { var sets = readFollowSets(db, userId); var followers = {}; for (var i = 0; i < sets.followerIds.length; i++) followers[sets.followerIds[i]] = true; var mutuals = {}; for (var j = 0; j < sets.followingIds.length; j++) { if (followers[sets.followingIds[j]]) mutuals[sets.followingIds[j]] = true; } return mutuals; }
 function readCommunityStateForUser(db, userId) { var followSets = readFollowSets(db, userId); db.ensureTab('groups', TABS.groups); db.ensureTab('group_members', TABS.group_members); db.ensureTab('group_sessions', TABS.group_sessions); var memberRows = db.readRows('group_members'); var membersByGroup = {}; for (var i = 0; i < memberRows.length; i++) { var gid = cellText(memberRows[i][0]); var uid = cellText(memberRows[i][1]); if (!gid || !uid) continue; if (!membersByGroup[gid]) membersByGroup[gid] = {}; membersByGroup[gid][uid] = true; } var groupRows = db.readRows('groups'); var groups = []; var visibleGroupIds = {}; for (var g = 0; g < groupRows.length; g++) { var id = cellText(groupRows[g][0]); var name = cellText(groupRows[g][1]); var createdBy = cellText(groupRows[g][2]); var createdAt = cellText(groupRows[g][3]); if (!id || !name) continue; var memberMap = membersByGroup[id] || {}; if (createdBy !== userId && !memberMap[userId]) continue; visibleGroupIds[id] = true; groups.push({ id: id, name: name, memberIds: Object.keys(memberMap).sort(), createdBy: createdBy, createdAt: createdAt }); } var sessionRows = db.readRows('group_sessions'); var sessions = []; for (var s = 0; s < sessionRows.length; s++) { var sid = cellText(sessionRows[s][0]); var sgid = cellText(sessionRows[s][1]); if (!sid || !visibleGroupIds[sgid]) continue; var rsvps = {}; try { var parsed = JSON.parse(cellText(sessionRows[s][7]) || '{}'); if (parsed && typeof parsed === 'object') { Object.keys(parsed).forEach(function (k) { if (RSVP_STATUSES.indexOf(parsed[k]) !== -1) rsvps[k] = parsed[k]; }); } } catch (e) { rsvps = {}; } sessions.push({ id: sid, groupId: sgid, title: cellText(sessionRows[s][2]), date: cellText(sessionRows[s][3]), time: cellText(sessionRows[s][4]), location: cellText(sessionRows[s][5]), createdBy: cellText(sessionRows[s][6]), rsvps: rsvps, createdAt: cellText(sessionRows[s][8]) }); } return { followingIds: followSets.followingIds, followerIds: followSets.followerIds, groups: groups, sessions: sessions }; }
@@ -1958,6 +2037,26 @@ function seedActivePartnerProgressIfNeeded(deps, userId) {
   deps.flush();
   map[activePet.species] = { species: activePet.species, xp: historicalXp, active_skin: 'classic' };
   return map;
+}
+function computeUserXpByUser(db, userIds) { 
+  var idSet = new Set(userIds);
+  var xpByUser = new Map();
+  if (idSet.size === 0) return xpByUser;
+  var setCountByWorkout = new Map();
+  var setRows = db.readRows('sets');
+  for (var s = 0; s < setRows.length; s++) {
+    var wid = cellText(setRows[s][1]);
+    setCountByWorkout.set(wid, (setCountByWorkout.get(wid) || 0) + 1);
+  }
+  var workoutRows = db.readRows('workouts');
+  for (var w = 0; w < workoutRows.length; w++) {
+    var uid = cellText(workoutRows[w][WORKOUT.userId]);
+    if (!idSet.has(uid)) continue;
+    var workoutId = cellText(workoutRows[w][WORKOUT.id]);
+    var xp = petWorkoutXp(setCountByWorkout.get(workoutId) || 0);
+    xpByUser.set(uid, (xpByUser.get(uid) || 0) + xp);
+  }
+  return xpByUser;
 }
 
 function memberPetsMap(db, memberByUserId) {
@@ -2266,6 +2365,128 @@ function findOwnWorkout(db, workoutId, userId) {
     return cellText(row[WORKOUT.id]) === workoutId;
   })[0];
   return existing && cellText(existing[WORKOUT.userId]) === userId ? existing : null;
+}
+
+function findUnknownExerciseIssues(sets, known, prefix) {
+  var issues = [];
+  for (var i = 0; i < sets.length; i++) {
+    var id = sets[i].exercise_id;
+    if (!known.has(id)) {
+      issues.push({
+        field: prefix + '[' + i + '].exercise_id',
+        reason: 'unknown_exercise_id',
+        detail: 'unknown exercise_id at ' + prefix + '[' + i + ']: ' + id,
+      });
+    }
+  }
+  return issues;
+}
+
+function collectSetIssues(rawSets, prefix) {
+  var p = prefix || 'sets';
+  var issues = [];
+  if (!Array.isArray(rawSets)) {
+    issues.push({ field: p, reason: 'invalid_type', detail: p + ' must be an array' });
+    return { sets: null, issues: issues };
+  }
+  if (rawSets.length > LIMITS.sets) {
+    issues.push({ field: p, reason: 'max_length', detail: p + ' exceeds max length ' + LIMITS.sets });
+    return { sets: null, issues: issues };
+  }
+  var sets = [];
+  for (var i = 0; i < rawSets.length; i++) {
+    var s = rawSets[i];
+    var path = p + '[' + i + ']';
+    if (!s || typeof s !== 'object') {
+      issues.push({ field: path, reason: 'invalid_type', detail: path + ' must be an object' });
+      continue;
+    }
+    var setOk = true;
+    if (typeof s.exercise_id !== 'string' || !UUID.test(s.exercise_id)) {
+      issues.push({ field: path + '.exercise_id', reason: 'invalid_uuid', detail: 'invalid exercise_id at ' + path });
+      setOk = false;
+    }
+    if (s.position !== i + 1) {
+      issues.push({ field: path + '.position', reason: 'invalid_position', detail: 'invalid position at ' + path + ' (expected ' + (i + 1) + ')' });
+      setOk = false;
+    }
+    if (!isWhole(s.reps, 1, LIMITS.reps)) {
+      issues.push({ field: path + '.reps', reason: 'out_of_range', detail: 'reps out of range at ' + path + ' (1-' + LIMITS.reps + ')' });
+      setOk = false;
+    }
+    if (typeof s.weight_kg !== 'number' || !isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > LIMITS.kg) {
+      issues.push({ field: path + '.weight_kg', reason: 'out_of_range', detail: 'weight_kg out of range at ' + path + ' (0-' + LIMITS.kg + ')' });
+      setOk = false;
+    }
+    if (setOk) sets.push({ exercise_id: s.exercise_id, position: s.position, reps: s.reps, weight_kg: s.weight_kg });
+  }
+  return { sets: issues.length === 0 ? sets : null, issues: issues };
+}
+
+function collectWorkoutIssues(workout, nowMs) {
+  var issues = [];
+  if (!workout || typeof workout !== 'object') {
+    issues.push({ field: 'workout', reason: 'invalid_type', detail: 'workout must be an object' });
+    return { workout: null, issues: issues };
+  }
+  if (typeof workout.id !== 'string' || !UUID.test(workout.id)) {
+    issues.push({ field: 'workout.id', reason: 'invalid_uuid', detail: 'invalid workout id' });
+  }
+  if (typeof workout.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(workout.date)) {
+    issues.push({ field: 'workout.date', reason: 'invalid_date', detail: 'invalid date (expected YYYY-MM-DD)' });
+  }
+  var started = timeIn(workout.started_at, nowMs);
+  var finished = timeIn(workout.finished_at, nowMs);
+  if (!isFinite(started)) {
+    issues.push({ field: 'workout.started_at', reason: 'invalid_timestamp', detail: 'invalid started_at timestamp' });
+  }
+  if (!isFinite(finished)) {
+    issues.push({ field: 'workout.finished_at', reason: 'invalid_timestamp', detail: 'invalid finished_at timestamp' });
+  } else if (isFinite(started)) {
+    if (finished < started) {
+      issues.push({ field: 'workout.finished_at', reason: 'invalid_range', detail: 'finished_at must be >= started_at' });
+    } else if (finished - started > LIMITS.workoutHours * 60 * 60 * 1000) {
+      issues.push({ field: 'workout.finished_at', reason: 'out_of_range', detail: 'workout duration exceeds ' + LIMITS.workoutHours + ' hours' });
+    }
+  }
+
+  var rawSets = workout.sets === undefined ? [] : workout.sets;
+  var rawNotes = workout.voice_notes === undefined ? [] : workout.voice_notes;
+  var setResult = collectSetIssues(rawSets, 'sets');
+  for (var si = 0; si < setResult.issues.length; si++) issues.push(setResult.issues[si]);
+
+  var notes = [];
+  if (!Array.isArray(rawNotes)) {
+    issues.push({ field: 'voice_notes', reason: 'invalid_type', detail: 'voice_notes must be an array' });
+  } else if (rawNotes.length > LIMITS.voiceNotes) {
+    issues.push({ field: 'voice_notes', reason: 'max_length', detail: 'voice_notes exceeds max length ' + LIMITS.voiceNotes });
+  } else {
+    for (var j = 0; j < rawNotes.length; j++) {
+      var n = rawNotes[j];
+      var nPath = 'voice_notes[' + j + ']';
+      if (!n || typeof n !== 'object' || typeof n.text !== 'string') {
+        issues.push({ field: nPath, reason: 'invalid_type', detail: nPath + ' must be an object with text' });
+      } else if (!n.text.trim()) {
+        issues.push({ field: nPath + '.text', reason: 'empty', detail: 'empty text at ' + nPath });
+      } else if (n.text.length > LIMITS.voiceNoteChars) {
+        issues.push({ field: nPath + '.text', reason: 'max_length', detail: 'text exceeds max length ' + LIMITS.voiceNoteChars + ' at ' + nPath });
+      } else if (!isFinite(timeIn(n.created_at, nowMs))) {
+        issues.push({ field: nPath + '.created_at', reason: 'invalid_timestamp', detail: 'invalid created_at at ' + nPath });
+      } else {
+        notes.push({ text: n.text, created_at: n.created_at });
+      }
+    }
+  }
+
+  if (Array.isArray(rawSets) && Array.isArray(rawNotes) && rawSets.length + rawNotes.length === 0) {
+    issues.push({ field: 'workout', reason: 'empty', detail: 'workout must include at least one set or voice note' });
+  }
+
+  if (issues.length > 0 || !setResult.sets) return { workout: null, issues: issues };
+  return {
+    workout: { id: workout.id, date: workout.date, started_at: workout.started_at, finished_at: workout.finished_at, sets: setResult.sets, voice_notes: notes },
+    issues: [],
+  };
 }
 
 function validateSets(rawSets) {

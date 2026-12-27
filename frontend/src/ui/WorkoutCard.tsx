@@ -37,6 +37,7 @@ export function WorkoutCard(props: WorkoutCardProps) {
     socialDisabled,
     authorPet,
     onPressAuthor,
+    userLevel,
   } = props;
 
   const styles = useStyles();
@@ -94,27 +95,31 @@ export function WorkoutCard(props: WorkoutCardProps) {
       <View style={styles.feedHeaderMain}>
         <View style={styles.authorRow}>
           <Text style={styles.author}>{name}</Text>
-          {authorPet &&
-            (() => {
-              const avatar = partnerAvatar(authorPet.species, authorPet.skin);
-              return (
-                <View style={styles.petMiniBadge}>
-                  {avatar && (
-                    <Image
-                      source={avatar}
-                      style={styles.petMiniAvatar}
-                      resizeMode="cover"
-                      accessibilityElementsHidden
-                      importantForAccessibility="no"
-                    />
-                  )}
-                  <Text style={styles.petMiniBadgeText}>
-                    {avatar ? '' : `${PET_STARTERS[authorPet.species].emoji} `}
-                    {authorPet.name} · Lv.{authorPet.level}
-                  </Text>
-                </View>
-              );
-            })()}
+          {userLevel !== undefined && (
+            <View style={styles.petMiniBadge}>
+              <Text style={styles.petMiniBadgeText}>User Lv.{userLevel}</Text>
+            </View>
+          )}
+          {authorPet && (() => {
+            const avatar = partnerAvatar(authorPet.species, authorPet.skin);
+            return (
+              <View style={styles.petMiniBadge}>
+                {avatar && (
+                  <Image
+                    source={avatar}
+                    style={styles.petMiniAvatar}
+                    resizeMode="cover"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                )}
+                <Text style={styles.petMiniBadgeText}>
+                  {avatar ? '' : `${PET_STARTERS[authorPet.species].emoji} `}
+                 {userLevel !== undefined ? authorPet.name : `${authorPet.name} · Lv.${authorPet.level}`}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
         <Text style={styles.feedTime}>
           {formatCardTime(card.started_at, new Date())}

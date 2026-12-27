@@ -56,7 +56,7 @@ export function BadgesModal(props: {
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.notifMessage}>
-                    {pet ? pet.name : 'Your companion'} · Lv.{evolution.level}
+                   User Level · Lv.{evolution.level}
                   </Text>
                   <Text style={styles.notifMeta}>
                     {evolution.currentBadge}
