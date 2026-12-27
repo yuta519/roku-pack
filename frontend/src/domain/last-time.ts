@@ -1,5 +1,5 @@
-import type { WorkoutCard } from '@/infra/api-client';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import type { WorkoutCard } from '@/infra/api-client';
 
 export type PastSet = { set: number; reps: number; weight_kg: number };
 export type LastTime = { date: string; sets: PastSet[] };
@@ -34,9 +34,11 @@ export function formatShortDate(date: string): string {
 }
 
 // The Last column: the set with this number.
-export const lastSetNumbered = (lastTime: LastTime, setNumber: number) => lastTime.sets.find((s) => s.set === setNumber);
+export const lastSetNumbered = (lastTime: LastTime, setNumber: number) =>
+  lastTime.sets.find((s) => s.set === setNumber);
 
 // With the unit, "60 kg × 10", or "BW × 10" for bodyweight.
 export const formatPastSet = (set: PastSet, unit: WeightUnit = 'kg') =>
   set.weight_kg === 0 ? `BW × ${set.reps}` : `${toDisplayWeight(set.weight_kg, unit)} ${unit} × ${set.reps}`;
-export const formatLastSets = (sets: PastSet[], unit: WeightUnit = 'kg') => sets.map((s) => formatPastSet(s, unit)).join(', ');
+export const formatLastSets = (sets: PastSet[], unit: WeightUnit = 'kg') =>
+  sets.map((s) => formatPastSet(s, unit)).join(', ');

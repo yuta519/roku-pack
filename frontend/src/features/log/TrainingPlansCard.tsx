@@ -3,9 +3,9 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 
 import { exerciseDisplayName, searchAllExercises } from '@/domain/exercises';
 import {
+  type CreateTrainingPlanInput,
   formatPlannedExerciseTarget,
   formatPlanSummary,
-  type CreateTrainingPlanInput,
   type PlanExerciseInput,
   type PlannedExercise,
   type TrainingPlan,
@@ -53,7 +53,9 @@ export function TrainingPlansCard(props: {
 
   const [newTitle, setNewTitle] = useState('');
   const [newSearch, setNewSearch] = useState('');
-  const [draftItems, setDraftItems] = useState<Array<{ exercise: Exercise; sets: string; reps: string; weight: string }>>([]);
+  const [draftItems, setDraftItems] = useState<
+    Array<{ exercise: Exercise; sets: string; reps: string; weight: string }>
+  >([]);
 
   const activePlan = useMemo(() => {
     if (plans.length === 0) return null;
@@ -151,7 +153,11 @@ export function TrainingPlansCard(props: {
                 <Text style={styles.note}>{t('noTrainingPlansYet')}</Text>
               ) : (
                 <>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nextExCategoryRow}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.nextExCategoryRow}
+                  >
                     {plans.map((plan) => {
                       const selected = activePlan?.id === plan.id;
                       return (
@@ -167,7 +173,9 @@ export function TrainingPlansCard(props: {
                           </Text>
                           {plan.source === 'ai' && (
                             <View style={[styles.planAiBadge, selected && styles.planAiBadgeSelected]}>
-                              <Text style={[styles.planAiBadgeText, selected && styles.planAiBadgeTextSelected]}>AI</Text>
+                              <Text style={[styles.planAiBadgeText, selected && styles.planAiBadgeTextSelected]}>
+                                AI
+                              </Text>
                             </View>
                           )}
                         </Pressable>

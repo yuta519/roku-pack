@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
 import { Tabs } from 'expo-router';
+import { useEffect } from 'react';
 
 import { getIdToken } from '@/infra/auth';
 import { services } from '@/infra/services';

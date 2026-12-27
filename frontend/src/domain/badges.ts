@@ -2,21 +2,14 @@ import {
   computePetState,
   PET_STAGE_META,
   PET_STARTERS,
-  xpNeededForLevel,
   type PetStage,
   type PetState,
+  xpNeededForLevel,
 } from '@/domain/pet/pet';
 import type { WorkoutCard } from '@/domain/workout/types';
 
 export type BadgeId =
-  | 'first_workout'
-  | 'workouts_5'
-  | 'workouts_25'
-  | 'sets_50'
-  | 'sets_250'
-  | 'streak_3w'
-  | 'variety_4'
-  | 'volume_5000';
+  'first_workout' | 'workouts_5' | 'workouts_25' | 'sets_50' | 'sets_250' | 'streak_3w' | 'variety_4' | 'volume_5000';
 
 export type BadgeCategory = 'milestone' | 'streak' | 'variety' | 'volume';
 

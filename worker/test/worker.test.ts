@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import worker from '../src/index.js';
 import type { Env } from '../src/env.js';
+import worker from '../src/index.js';
 
 const baseUrl = 'https://roku-pack-relay.example.workers.dev';
 

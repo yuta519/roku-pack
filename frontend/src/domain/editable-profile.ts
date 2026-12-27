@@ -76,7 +76,9 @@ function parseAgeBracket(raw: unknown): AgeBracket {
   return (AGE_BRACKETS as readonly string[]).includes(raw) ? (raw as AgeBracket) : '';
 }
 
-export function normalizeVisibility(raw?: Partial<Record<string, unknown>>): Record<ProfileFieldKey, ProfileVisibility> {
+export function normalizeVisibility(
+  raw?: Partial<Record<string, unknown>>,
+): Record<ProfileFieldKey, ProfileVisibility> {
   return {
     weightKg: raw?.weightKg === 'friends' ? 'friends' : 'private',
     heightCm: raw?.heightCm === 'friends' ? 'friends' : 'private',

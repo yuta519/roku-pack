@@ -1,8 +1,8 @@
 import {
-  PET_STARTERS,
   computePetState,
   isPetSpecies,
   levelFromXp,
+  PET_STARTERS,
   stageForLevel,
   validatePetName,
   workoutXp,

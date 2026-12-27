@@ -1,8 +1,8 @@
 import type { WorkoutItem } from '@/domain/current-workout';
 import {
-  SUGGESTION_CATEGORIES,
   completedExerciseIdsFromWorkout,
   detectActiveCategory,
+  SUGGESTION_CATEGORIES,
   suggestNextExercises,
 } from '@/domain/workout-suggestions';
 import type { Exercise, WorkoutCard } from '@/infra/api-client';
@@ -70,10 +70,7 @@ describe('in-workout next-exercises engine', () => {
   });
 
   test('deduplicates aliases and boosts exercises performed frequently in history', () => {
-    const catalogWithAlias: Exercise[] = [
-      ...catalog,
-      makeExercise('alias-fly', 'Dumbbell Fly', 'chest'),
-    ];
+    const catalogWithAlias: Exercise[] = [...catalog, makeExercise('alias-fly', 'Dumbbell Fly', 'chest')];
     const history: WorkoutCard[] = [
       makeCard('w1', '2026-12-20T10:00:00Z', [
         { exercise_id: 'alias-fly', exercise: 'Dumbbell Fly', category: 'chest', position: 1, reps: 10, weight_kg: 12 },
@@ -82,10 +79,24 @@ describe('in-workout next-exercises engine', () => {
         { exercise_id: 'chest-fly', exercise: 'Dumbbell Fly', category: 'chest', position: 1, reps: 10, weight_kg: 12 },
       ]),
       makeCard('w3', '2026-12-24T10:00:00Z', [
-        { exercise_id: 'chest-db-press', exercise: 'Dumbbell Press', category: 'chest', position: 1, reps: 10, weight_kg: 22 },
+        {
+          exercise_id: 'chest-db-press',
+          exercise: 'Dumbbell Press',
+          category: 'chest',
+          position: 1,
+          reps: 10,
+          weight_kg: 22,
+        },
       ]),
       makeCard('w4', '2026-12-25T10:00:00Z', [
-        { exercise_id: 'chest-db-press', exercise: 'Dumbbell Press', category: 'chest', position: 1, reps: 10, weight_kg: 22 },
+        {
+          exercise_id: 'chest-db-press',
+          exercise: 'Dumbbell Press',
+          category: 'chest',
+          position: 1,
+          reps: 10,
+          weight_kg: 22,
+        },
       ]),
     ];
 
@@ -135,9 +146,7 @@ describe('in-workout next-exercises engine', () => {
         id: 's1',
         kind: 'sets',
         created_at: '2026-12-26T10:05:00Z',
-        sets: [
-          { exercise_id: 'local-bench', exercise: 'Bench Press', category: 'chest', reps: 8, weight_kg: 60 },
-        ],
+        sets: [{ exercise_id: 'local-bench', exercise: 'Bench Press', category: 'chest', reps: 8, weight_kg: 60 }],
       },
     ];
     const completed = completedExerciseIdsFromWorkout(items, { 'local-bench': 'chest-bench' });

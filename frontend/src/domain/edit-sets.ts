@@ -1,8 +1,8 @@
-import type { CardSet, Exercise, WorkoutSet } from '@/infra/api-client';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 import { KG_PER_LB, toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import { parseReps, parseWeightKg } from '@/features/log/workout-form';
+import type { CardSet, Exercise, WorkoutSet } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 
 export type EditableSet = {

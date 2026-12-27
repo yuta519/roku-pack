@@ -1,8 +1,16 @@
 import { Image, Pressable, Text, View } from 'react-native';
 
-import { levelFromXp, PET_STARTERS, stageForLevel, type PetMood, type PetProfile, type PetStage, type PetState } from '@/domain/pet/pet';
+import {
+  levelFromXp,
+  PET_STARTERS,
+  type PetMood,
+  type PetProfile,
+  type PetStage,
+  type PetState,
+  stageForLevel,
+} from '@/domain/pet/pet';
 import type { PartnerSkinId } from '@/domain/pet/skins';
-import { useI18n, type I18nKey } from '@/ui/i18n';
+import { type I18nKey, useI18n } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 
@@ -75,9 +83,15 @@ export function PetCard(props: {
   const starter = PET_STARTERS[pet.species];
   const activeSkin = skin ?? pet.skin ?? 'classic';
   const avatar = partnerAvatar(pet.species, activeSkin);
-  const effectiveLevelInfo = partnerXp !== undefined ? levelFromXp(partnerXp) : { level: state.level, xpInLevel: state.xpInLevel, xpToNext: state.xpToNext };
+  const effectiveLevelInfo =
+    partnerXp !== undefined
+      ? levelFromXp(partnerXp)
+      : { level: state.level, xpInLevel: state.xpInLevel, xpToNext: state.xpToNext };
   const effectiveStage = partnerXp !== undefined ? stageForLevel(effectiveLevelInfo.level) : state.stage;
-  const pct = effectiveLevelInfo.xpToNext > 0 ? Math.min(100, Math.round((effectiveLevelInfo.xpInLevel / effectiveLevelInfo.xpToNext) * 100)) : 0;
+  const pct =
+    effectiveLevelInfo.xpToNext > 0
+      ? Math.min(100, Math.round((effectiveLevelInfo.xpInLevel / effectiveLevelInfo.xpToNext) * 100))
+      : 0;
 
   return (
     <View style={styles.card}>
@@ -105,7 +119,11 @@ export function PetCard(props: {
             </View>
           </View>
           <Text style={styles.petMetaText}>
-            {t('petStreakXp', { streak: state.weeklyStreak, xp: effectiveLevelInfo.xpInLevel, xpToNext: effectiveLevelInfo.xpToNext })}
+            {t('petStreakXp', {
+              streak: state.weeklyStreak,
+              xp: effectiveLevelInfo.xpInLevel,
+              xpToNext: effectiveLevelInfo.xpToNext,
+            })}
           </Text>
         </View>
         <Pressable accessibilityRole="button" style={styles.softButton} onPress={onPressPick}>

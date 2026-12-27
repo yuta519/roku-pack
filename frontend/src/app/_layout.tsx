@@ -1,6 +1,6 @@
-import { Stack, type ErrorBoundaryProps } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { type ErrorBoundaryProps, Stack } from 'expo-router';
 import { useEffect } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
 import { loadGoogleIdentity } from '@/infra/auth';
 import { onOnline } from '@/infra/connectivity';
@@ -25,7 +25,16 @@ export default function RootLayout() {
 export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   const theme = useTheme();
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: theme.background,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        gap: 16,
+      }}
+    >
       <Text style={{ color: theme.text, fontSize: 20, fontWeight: '800' }}>Something went wrong</Text>
       <Text style={{ color: theme.muted, fontSize: 14, textAlign: 'center' }}>{error.message}</Text>
       <Pressable

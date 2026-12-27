@@ -1,7 +1,9 @@
 import { summarizeMemberProfile } from '@/domain/member-profile';
 import type { FeedItem } from '@/domain/workout/types';
 
-function makeItem(overrides: Partial<FeedItem> & { id: string; author: string; isYou: boolean; started_at: string }): FeedItem {
+function makeItem(
+  overrides: Partial<FeedItem> & { id: string; author: string; isYou: boolean; started_at: string },
+): FeedItem {
   return {
     date: overrides.started_at.slice(0, 10),
     finished_at: overrides.started_at,
@@ -20,7 +22,15 @@ describe('summarizeMemberProfile', () => {
       started_at: '2026-12-20T10:00:00.000Z',
       finished_at: '2026-12-20T10:45:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Bench', exercise_ja: '', category: 'chest', position: 1, reps: 10, weight_kg: 50 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Bench',
+          exercise_ja: '',
+          category: 'chest',
+          position: 1,
+          reps: 10,
+          weight_kg: 50,
+        },
         { exercise_id: 'e2', exercise: 'Row', exercise_ja: '', category: 'back', position: 2, reps: 8, weight_kg: 60 },
       ],
     }),
@@ -31,7 +41,15 @@ describe('summarizeMemberProfile', () => {
       started_at: '2026-12-22T10:00:00.000Z',
       finished_at: '2026-12-22T10:30:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Bench', exercise_ja: '', category: 'chest', position: 1, reps: 5, weight_kg: 60 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Bench',
+          exercise_ja: '',
+          category: 'chest',
+          position: 1,
+          reps: 5,
+          weight_kg: 60,
+        },
       ],
     }),
     makeItem({
@@ -40,7 +58,15 @@ describe('summarizeMemberProfile', () => {
       isYou: true,
       started_at: '2026-12-23T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Bench', exercise_ja: '', category: 'chest', position: 1, reps: 1, weight_kg: 100 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Bench',
+          exercise_ja: '',
+          category: 'chest',
+          position: 1,
+          reps: 1,
+          weight_kg: 100,
+        },
       ],
     }),
   ];

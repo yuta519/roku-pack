@@ -1,10 +1,10 @@
-import type { CardSet, WorkoutCard } from '@/infra/api-client';
 import { exerciseDisplayName } from '@/domain/exercises';
-import type { SpeechLanguage } from '@/infra/speech';
 import { formatShortDate } from '@/domain/last-time';
-import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
-import type { OutboxItem } from '@/infra/outbox';
 import { localDate } from '@/domain/time';
+import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import type { CardSet, WorkoutCard } from '@/infra/api-client';
+import type { OutboxItem } from '@/infra/outbox';
+import type { SpeechLanguage } from '@/infra/speech';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -35,17 +35,31 @@ export function workoutDuration(startedAt: string, finishedAt: string): string {
 }
 
 // Big numbers on the card. Null for a voice-only Workout.
-export function cardStats(sets: CardSet[], unit: WeightUnit = 'kg'): { exercises: number; sets: number; kg: string } | null {
+export function cardStats(
+  sets: CardSet[],
+  unit: WeightUnit = 'kg',
+): { exercises: number; sets: number; kg: string } | null {
   if (sets.length === 0) return null;
   const total = sets.reduce((sum, s) => sum + s.reps * toDisplayWeight(s.weight_kg, unit), 0);
-  return { exercises: new Set(sets.map((s) => s.exercise_id)).size, sets: sets.length, kg: total.toLocaleString('en-US', { maximumFractionDigits: 1 }) };
+  return {
+    exercises: new Set(sets.map((s) => s.exercise_id)).size,
+    sets: sets.length,
+    kg: total.toLocaleString('en-US', { maximumFractionDigits: 1 }),
+  };
 }
 
 // "Squat 80 kg × 8, × 8 · 85 kg × 6": one line per exercise, in workout order; a repeated weight is not written again.
-export function setLines(sets: CardSet[], language: SpeechLanguage = 'en-US', unit: WeightUnit = 'kg'): { exercise_id: string; exercise: string; detail: string }[] {
+export function setLines(
+  sets: CardSet[],
+  language: SpeechLanguage = 'en-US',
+  unit: WeightUnit = 'kg',
+): { exercise_id: string; exercise: string; detail: string }[] {
   const groups = new Map<string, { exercise: string; sets: CardSet[] }>();
   for (const s of [...sets].sort((a, b) => a.position - b.position)) {
-    const group = groups.get(s.exercise_id) ?? { exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language), sets: [] };
+    const group = groups.get(s.exercise_id) ?? {
+      exercise: exerciseDisplayName({ name: s.exercise, name_ja: s.exercise_ja }, language),
+      sets: [],
+    };
     group.sets.push(s);
     groups.set(s.exercise_id, group);
   }
@@ -74,7 +88,13 @@ export function exerciseGroups(
   sets: CardSet[],
   language: SpeechLanguage = 'en-US',
   unit: WeightUnit = 'kg',
-): { exercise_id: string; exercise: string; exerciseName: string; category: string; sets: { setNumber: number; reps: number; weight_kg: number; value: string }[] }[] {
+): {
+  exercise_id: string;
+  exercise: string;
+  exerciseName: string;
+  category: string;
+  sets: { setNumber: number; reps: number; weight_kg: number; value: string }[];
+}[] {
   const groups = new Map<string, { exercise: string; exerciseName: string; category: string; sets: CardSet[] }>();
   for (const s of [...sets].sort((a, b) => a.position - b.position)) {
     const group = groups.get(s.exercise_id) ?? {
@@ -95,14 +115,18 @@ export function exerciseGroups(
       setNumber: index + 1,
       reps: s.reps,
       weight_kg: s.weight_kg,
-      value: s.weight_kg === 0 ? `BW × ${s.reps}` : `${formatSetWeight(toDisplayWeight(s.weight_kg, unit))} × ${s.reps}`,
+      value:
+        s.weight_kg === 0 ? `BW × ${s.reps}` : `${formatSetWeight(toDisplayWeight(s.weight_kg, unit))} × ${s.reps}`,
     })),
   }));
 }
 
 // For Copy on "Couldn't save".
 export const workoutText = (card: WorkoutCard) =>
-  [...setLines(card.sets).map((line) => `${line.exercise}: ${line.detail}`), ...card.voice_notes.map((n) => `🎙 ${n.text}`)].join('\n');
+  [
+    ...setLines(card.sets).map((line) => `${line.exercise}: ${line.detail}`),
+    ...card.voice_notes.map((n) => `🎙 ${n.text}`),
+  ].join('\n');
 
 export function avatarInitial(name: string): string {
   const first = Array.from(name.trim())[0];

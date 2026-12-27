@@ -44,14 +44,23 @@ describe('community graph', () => {
     const items = [
       makeItem('w1', 'You', true),
       makeItem('w2', 'Alex', false), // mutual
-      makeItem('w3', 'Sam', false),  // following only
+      makeItem('w3', 'Sam', false), // following only
       makeItem('w4', 'Maya', false), // neither
     ];
     const following = ['Alex', 'Sam'];
     const followers = ['Alex'];
 
-    expect(filterFeedByScope(items, 'all', following, 'You', followers).map((i) => i.id)).toEqual(['w1', 'w2', 'w3', 'w4']);
-    expect(filterFeedByScope(items, 'following', following, 'You', followers).map((i) => i.id)).toEqual(['w1', 'w2', 'w3']);
+    expect(filterFeedByScope(items, 'all', following, 'You', followers).map((i) => i.id)).toEqual([
+      'w1',
+      'w2',
+      'w3',
+      'w4',
+    ]);
+    expect(filterFeedByScope(items, 'following', following, 'You', followers).map((i) => i.id)).toEqual([
+      'w1',
+      'w2',
+      'w3',
+    ]);
     expect(filterFeedByScope(items, 'mutuals', following, 'You', followers).map((i) => i.id)).toEqual(['w1', 'w2']);
   });
 

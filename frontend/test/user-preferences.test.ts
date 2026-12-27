@@ -3,13 +3,13 @@ import {
   DEFAULT_THEME_PREFERENCE,
   DEFAULT_USER_PREFERENCES,
   DEFAULT_WEIGHT_UNIT,
-  USER_PREFERENCES_KEYS,
   normalizeUserPreferences,
   parseIdleMinutes,
   parseThemePreference,
   parseWeightUnit,
   toDisplayWeight,
   toKg,
+  USER_PREFERENCES_KEYS,
 } from '@/domain/user-preferences';
 
 describe('user-preferences domain', () => {
@@ -53,7 +53,11 @@ describe('user-preferences domain', () => {
   });
 
   test('normalizeUserPreferences fills defaults cleanly', () => {
-    expect(normalizeUserPreferences()).toEqual({ weightUnit: 'kg', idleMinutes: DEFAULT_IDLE_MINUTES, theme: 'system' });
+    expect(normalizeUserPreferences()).toEqual({
+      weightUnit: 'kg',
+      idleMinutes: DEFAULT_IDLE_MINUTES,
+      theme: 'system',
+    });
     expect(normalizeUserPreferences({ weightUnit: 'lb', idleMinutes: '60', theme: 'dark' })).toEqual({
       weightUnit: 'lb',
       idleMinutes: 60,

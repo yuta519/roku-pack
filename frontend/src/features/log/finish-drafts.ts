@@ -42,7 +42,8 @@ export async function runFinish(steps: FinishSteps, choice?: FinishChoice): Prom
 
 export function finishPlan(drafts: Drafts, choice?: FinishChoice): FinishPlan {
   // Words still on their way would be lost: wait, whatever was chosen.
-  if (drafts.listening && choice !== 'cancel') return { ask: false, add: [], finish: false, message: LISTENING_MESSAGE };
+  if (drafts.listening && choice !== 'cancel')
+    return { ask: false, add: [], finish: false, message: LISTENING_MESSAGE };
   const unsaved = (['voice', 'form'] as const).filter((kind) => drafts[kind]);
   if (unsaved.length === 0) return { ask: false, add: [], finish: true };
   if (!choice) return { ask: true, add: [], finish: false };

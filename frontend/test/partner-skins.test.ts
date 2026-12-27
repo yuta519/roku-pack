@@ -3,8 +3,8 @@ import {
   isPartnerSkinId,
   isSkinUnlocked,
   PARTNER_SKIN_CATALOG,
-  partnerXpForSpecies,
   type PartnerProgressMap,
+  partnerXpForSpecies,
 } from '@/domain/pet/skins';
 
 describe('partner skins domain (#138)', () => {

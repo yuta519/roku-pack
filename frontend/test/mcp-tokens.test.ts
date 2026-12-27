@@ -1,9 +1,4 @@
-import {
-  DEFAULT_MCP_URL,
-  MAX_TOKEN_LABEL_CHARS,
-  buildMcpConfigSnippet,
-  validateTokenLabel,
-} from '@/domain/mcp-tokens';
+import { buildMcpConfigSnippet, DEFAULT_MCP_URL, MAX_TOKEN_LABEL_CHARS, validateTokenLabel } from '@/domain/mcp-tokens';
 
 describe('mcp-tokens domain', () => {
   test('exposes expected default MCP URL and max label length', () => {

@@ -1,5 +1,5 @@
 import { CATEGORIES } from '@/domain/categories';
-import { categoryLabel, EN, JA, localeFromLanguage, t, type I18nKey } from '@/ui/i18n';
+import { categoryLabel, EN, type I18nKey, JA, localeFromLanguage, t } from '@/ui/i18n';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),

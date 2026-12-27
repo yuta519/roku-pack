@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
+  type CommunityState,
   computeMutualFriends,
   createGymGroup,
   isFollowing,
+  type RsvpStatus,
   scheduleGroupSession,
   setSessionRsvp,
   toggleFollow,
-  type CommunityState,
-  type RsvpStatus,
 } from '@/domain/community';
 import { Avatar } from '@/ui/Avatar';
-import { Segmented } from '@/ui/Segmented';
 import { useI18n } from '@/ui/i18n';
+import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
@@ -164,7 +164,9 @@ export function CommunityModal(props: {
                 <View style={{ gap: 8 }}>
                   <Text style={styles.notifSectionTitle}>Create group (mutual friends only)</Text>
                   {mutuals.length === 0 ? (
-                    <Text style={styles.notifMeta}>Follow each other to become mutual friends before creating a group.</Text>
+                    <Text style={styles.notifMeta}>
+                      Follow each other to become mutual friends before creating a group.
+                    </Text>
                   ) : (
                     <>
                       <TextInput
@@ -182,9 +184,7 @@ export function CommunityModal(props: {
                               key={m}
                               style={[styles.chip, picked && styles.chipSelected]}
                               onPress={() =>
-                                setSelectedMutuals((prev) =>
-                                  picked ? prev.filter((x) => x !== m) : [...prev, m],
-                                )
+                                setSelectedMutuals((prev) => (picked ? prev.filter((x) => x !== m) : [...prev, m]))
                               }
                             >
                               <Text style={[styles.chipText, picked && styles.chipTextSelected]}>{m}</Text>
@@ -211,7 +211,10 @@ export function CommunityModal(props: {
                     state.sessions.map((s) => {
                       const myRsvp = s.rsvps[viewerHandle];
                       return (
-                        <View key={s.id} style={[styles.notifRow, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
+                        <View
+                          key={s.id}
+                          style={[styles.notifRow, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}
+                        >
                           <Text style={styles.notifMessage}>{s.title}</Text>
                           <Text style={styles.notifMeta}>
                             {s.date} {s.time}
@@ -279,4 +282,4 @@ export function CommunityModal(props: {
       </View>
     </Modal>
   );
-      }
+}

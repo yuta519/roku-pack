@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
-  USER_PREFERENCES_KEYS,
   normalizeUserPreferences,
   parseIdleMinutes,
   parseThemePreference,
   parseWeightUnit,
   type ThemePreference,
+  USER_PREFERENCES_KEYS,
   type UserPreferences,
   type WeightUnit,
 } from '@/domain/user-preferences';
@@ -18,7 +18,12 @@ const MODE_KEY = 'roku-pack.logMode';
 const LANGUAGE_KEY = 'roku-pack.speechLanguage';
 
 // The first time: Voice, in the phone's language.
-export async function loadLogPreferences(): Promise<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number; weightUnit: WeightUnit }> {
+export async function loadLogPreferences(): Promise<{
+  mode: LogMode;
+  language: SpeechLanguage;
+  idleMinutes: number;
+  weightUnit: WeightUnit;
+}> {
   const [mode, language, idleRaw, weightUnit] = await Promise.all([
     AsyncStorage.getItem(MODE_KEY),
     AsyncStorage.getItem(LANGUAGE_KEY),

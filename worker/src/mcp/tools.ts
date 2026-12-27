@@ -257,7 +257,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'get_strength_summary',
-    description: 'Compute BIG3 totals, DOTS score, strength tier, per-lift metrics, and training overview from workout history.',
+    description:
+      'Compute BIG3 totals, DOTS score, strength tier, per-lift metrics, and training overview from workout history.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -311,17 +312,19 @@ export async function executeTool(
 
       case 'list_exercises': {
         const category = input.category;
-        if (category !== undefined && (typeof category !== 'string' || !(CATEGORIES as readonly string[]).includes(category))) {
+        if (
+          category !== undefined &&
+          (typeof category !== 'string' || !(CATEGORIES as readonly string[]).includes(category))
+        ) {
           return errorResult('Invalid category.');
         }
         const query = input.query;
         if (query !== undefined && typeof query !== 'string') {
           return errorResult('Invalid query.');
         }
-        const res = await ctx.gas.call<{ exercises?: Array<{ id: string; category: string; name: string; name_ja?: string }> }>(
-          'exercises',
-          ctx.idToken,
-        );
+        const res = await ctx.gas.call<{
+          exercises?: Array<{ id: string; category: string; name: string; name_ja?: string }>;
+        }>('exercises', ctx.idToken);
         let exercises = res.exercises ?? [];
         if (category) {
           exercises = exercises.filter((e) => e.category === category);
@@ -416,7 +419,12 @@ export async function executeTool(
           if (!isWhole(s.reps, 1, 1000)) {
             return errorResult(`sets[${i}].reps must be an integer between 1 and 1000.`);
           }
-          if (typeof s.weight_kg !== 'number' || !Number.isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > 1000) {
+          if (
+            typeof s.weight_kg !== 'number' ||
+            !Number.isFinite(s.weight_kg) ||
+            s.weight_kg < 0 ||
+            s.weight_kg > 1000
+          ) {
             return errorResult(`sets[${i}].weight_kg must be a number between 0 and 1000.`);
           }
           sets.push({
@@ -541,7 +549,12 @@ export async function executeTool(
         }
         let bodyWeightKg: number | null = null;
         if (input.body_weight_kg !== undefined) {
-          if (typeof input.body_weight_kg !== 'number' || !Number.isFinite(input.body_weight_kg) || input.body_weight_kg <= 0 || input.body_weight_kg > 500) {
+          if (
+            typeof input.body_weight_kg !== 'number' ||
+            !Number.isFinite(input.body_weight_kg) ||
+            input.body_weight_kg <= 0 ||
+            input.body_weight_kg > 500
+          ) {
             return errorResult('body_weight_kg must be a number between 1 and 500.');
           }
           bodyWeightKg = input.body_weight_kg;
@@ -550,7 +563,10 @@ export async function executeTool(
         const workouts = historyRes.workouts ?? [];
         if (bodyWeightKg === null) {
           try {
-            const profileRes = await ctx.gas.call<{ profile?: { weightKg?: number | null } }>('getMemberProfile', ctx.idToken);
+            const profileRes = await ctx.gas.call<{ profile?: { weightKg?: number | null } }>(
+              'getMemberProfile',
+              ctx.idToken,
+            );
             const profileBw = profileRes.profile?.weightKg;
             if (typeof profileBw === 'number' && Number.isFinite(profileBw) && profileBw > 0) {
               bodyWeightKg = profileBw;

@@ -12,10 +12,19 @@ export function Avatar({ name, picture, size = 40 }: { name: string; picture?: s
   const [broken, setBroken] = useState(false);
   const round = { width: size, height: size, borderRadius: size / 2 };
   if (picture && !broken) {
-    return <Image accessibilityIgnoresInvertColors source={{ uri: picture }} style={[styles.avatarImage, round]} onError={() => setBroken(true)} />;
+    return (
+      <Image
+        accessibilityIgnoresInvertColors
+        source={{ uri: picture }}
+        style={[styles.avatarImage, round]}
+        onError={() => setBroken(true)}
+      />
+    );
   }
   return (
-    <View style={[styles.avatar, round, { backgroundColor: theme.avatars[avatarColorIndex(name, theme.avatars.length)] }]}>
+    <View
+      style={[styles.avatar, round, { backgroundColor: theme.avatars[avatarColorIndex(name, theme.avatars.length)] }]}
+    >
       <Text style={[styles.avatarText, { fontSize: size * 0.45 }]}>{avatarInitial(name)}</Text>
     </View>
   );

@@ -3,7 +3,12 @@
 type Config = { client_id: string; callback(response: { credential: string }): void; auto_select?: boolean };
 type Notification = { isNotDisplayed?(): boolean; isSkippedMoment?(): boolean };
 
-let google: { config: Config | null; buttons: unknown[]; prompts: ((n: Notification) => void)[]; autoSelectDisabled: number };
+let google: {
+  config: Config | null;
+  buttons: unknown[];
+  prompts: ((n: Notification) => void)[];
+  autoSelectDisabled: number;
+};
 let scriptsAdded = 0;
 
 // An ID token shaped like Google's (header.payload.signature); the payload is what the app reads.
@@ -79,7 +84,9 @@ test("asks Google for ID tokens with this client ID, and draws Google's own butt
   auth.renderGoogleButton(element, 'dark');
 
   expect(google.config).toMatchObject({ client_id: 'client-id', auto_select: true });
-  expect(google.buttons).toEqual([{ element, options: expect.objectContaining({ theme: 'filled_black', text: 'signin_with' }) }]);
+  expect(google.buttons).toEqual([
+    { element, options: expect.objectContaining({ theme: 'filled_black', text: 'signin_with' }) },
+  ]);
 });
 
 test('a credential from Google signs the user in: token for requests, and who they are', async () => {
@@ -100,8 +107,15 @@ test("the token's Google profile picture is kept for the account menu, only if i
   const auth = loadAuth({ clientId: 'client-id' });
   await auth.loadGoogleIdentity();
 
-  google.config!.callback({ credential: idToken(userClaims('user-1', { picture: 'https://lh3.googleusercontent.com/a/photo' })) });
-  expect(auth.getSignedInUser()).toEqual({ sub: 'user-1', email: 'user-1@example.com', name: 'Member Ä', picture: 'https://lh3.googleusercontent.com/a/photo' });
+  google.config!.callback({
+    credential: idToken(userClaims('user-1', { picture: 'https://lh3.googleusercontent.com/a/photo' })),
+  });
+  expect(auth.getSignedInUser()).toEqual({
+    sub: 'user-1',
+    email: 'user-1@example.com',
+    name: 'Member Ä',
+    picture: 'https://lh3.googleusercontent.com/a/photo',
+  });
 
   google.config!.callback({ credential: idToken(userClaims('user-1', { picture: 'javascript:alert(1)' })) });
   expect(auth.getSignedInUser()).toEqual({ sub: 'user-1', email: 'user-1@example.com', name: 'Member Ä' });
@@ -157,15 +171,18 @@ test('renewing quietly resolves with the next credential', async () => {
   await expect(renewed).resolves.toBe(token);
 });
 
-test.each(['isNotDisplayed', 'isSkippedMoment'] as const)('renewing fails when Google says %s, so the app shows Sign in again', async (moment) => {
-  const auth = loadAuth({ clientId: 'client-id' });
-  await auth.loadGoogleIdentity();
+test.each(['isNotDisplayed', 'isSkippedMoment'] as const)(
+  'renewing fails when Google says %s, so the app shows Sign in again',
+  async (moment) => {
+    const auth = loadAuth({ clientId: 'client-id' });
+    await auth.loadGoogleIdentity();
 
-  const renewed = auth.renewSignIn();
-  google.prompts[0]({ [moment]: () => true });
+    const renewed = auth.renewSignIn();
+    google.prompts[0]({ [moment]: () => true });
 
-  await expect(renewed).rejects.toThrow();
-});
+    await expect(renewed).rejects.toThrow();
+  },
+);
 
 test('renewing gives up after about 5 s if Google never answers', async () => {
   const auth = loadAuth({ clientId: 'client-id' });
@@ -214,7 +231,9 @@ test('a missing client ID gives a clear error, and loads no Google script', asyn
 
   await expect(auth.loadGoogleIdentity()).rejects.toBeInstanceOf(auth.SignInNotSetUpError);
   expect(scriptsAdded).toBe(0);
-  expect(auth.signInErrorMessage(await auth.renewSignIn().catch((e) => e))).toBe('Sign-in is not set up: missing client ID.');
+  expect(auth.signInErrorMessage(await auth.renewSignIn().catch((e) => e))).toBe(
+    'Sign-in is not set up: missing client ID.',
+  );
 });
 
 describe('the session: who is signed in, their token, and a generation', () => {
@@ -262,7 +281,7 @@ describe('the session: who is signed in, their token, and a generation', () => {
     expect(auth.getSession()).toMatchObject({ sub: 'user-a', generation: before + 1 });
   });
 
-  test("a refused token is cleared only if it is still the active one", async () => {
+  test('a refused token is cleared only if it is still the active one', async () => {
     const auth = loadAuth({ clientId: 'client-id' });
     await auth.loadGoogleIdentity();
     const tokenA = idToken(userClaims('user-a'));
@@ -276,7 +295,7 @@ describe('the session: who is signed in, their token, and a generation', () => {
     expect(auth.getIdToken()).toBeNull();
   });
 
-  test("acceptSessionToken updates the active token for matching sub without changing generation", async () => {
+  test('acceptSessionToken updates the active token for matching sub without changing generation', async () => {
     const auth = loadAuth({ clientId: 'client-id' });
     await auth.loadGoogleIdentity();
     google.config!.callback({ credential: idToken(userClaims('user-a')) });

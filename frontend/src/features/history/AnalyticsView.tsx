@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, Share, Text, View } from 'react-native';
 
 import {
+  type AnalyticsCardConfig,
   DEFAULT_BIG3_CARD,
   MAX_CUSTOM_ANALYTICS_CARDS,
   resolveCardFeaturedLifts,
-  type AnalyticsCardConfig,
 } from '@/domain/analytics-cards';
 import { formatShortDate } from '@/domain/last-time';
 import {
@@ -16,13 +16,13 @@ import {
   type StrengthTier,
 } from '@/domain/strength-analytics';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import { AnalyticsCardEditorModal } from '@/features/history/AnalyticsCardEditorModal';
 import { loadCustomAnalyticsCards, saveCustomAnalyticsCards } from '@/infra/analytics-cards-storage';
-import type { Exercise, WorkoutCard as Card } from '@/infra/api-client';
+import type { WorkoutCard as Card, Exercise } from '@/infra/api-client';
 import { copyText } from '@/infra/clipboard';
 import type { SpeechLanguage } from '@/infra/speech';
-import { AnalyticsCardEditorModal } from '@/features/history/AnalyticsCardEditorModal';
 import { exerciseIcon } from '@/ui/exercise-icons';
-import { useI18n, type I18nKey } from '@/ui/i18n';
+import { type I18nKey, useI18n } from '@/ui/i18n';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
 import { useSessionChange } from '@/ui/use-session';
@@ -86,7 +86,7 @@ export function AnalyticsView(props: {
   );
 
   const activeEntry = useMemo(
-    () => (selectedCardId ? cardSummaries.find((c) => c.cardConfig.id === selectedCardId) ?? null : null),
+    () => (selectedCardId ? (cardSummaries.find((c) => c.cardConfig.id === selectedCardId) ?? null) : null),
     [selectedCardId, cardSummaries],
   );
 
@@ -115,7 +115,10 @@ export function AnalyticsView(props: {
     setEditingCard(null);
   }
 
-  async function handleShare(entry: { cardConfig: AnalyticsCardConfig; summary: ReturnType<typeof computeStrengthDashboard> }) {
+  async function handleShare(entry: {
+    cardConfig: AnalyticsCardConfig;
+    summary: ReturnType<typeof computeStrengthDashboard>;
+  }) {
     const text = formatStrengthShareSummary(entry.summary, {
       unit: weightUnit,
       language,

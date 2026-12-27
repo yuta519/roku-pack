@@ -10,11 +10,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 async function generateTestVapidKeys() {
-  const pair = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign', 'verify'],
-  );
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
   const jwkPriv = await crypto.subtle.exportKey('jwk', pair.privateKey);
   return {
@@ -40,22 +36,12 @@ async function hmacSha256(
   keyBytes: Uint8Array<ArrayBuffer>,
   data: Uint8Array<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
 }
 
 async function generateTestSubscription() {
-  const pair = await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveBits'],
-  );
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
   const authBytes = crypto.getRandomValues(new Uint8Array(16));
   return {
@@ -82,13 +68,7 @@ async function decryptWebPushPayload(
   const asPublic = body.slice(21, 21 + idlen);
   const ciphertext = body.slice(21 + idlen);
 
-  const asPublicKey = await crypto.subtle.importKey(
-    'raw',
-    asPublic,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    [],
-  );
+  const asPublicKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const ecdhSecret = new Uint8Array(
     await crypto.subtle.deriveBits({ name: 'ECDH', public: asPublicKey }, subscriberPrivateKey, 256),
   );
@@ -104,9 +84,7 @@ async function decryptWebPushPayload(
   ).slice(0, 12);
 
   const cekKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
-  const padded = new Uint8Array(
-    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, cekKey, ciphertext),
-  );
+  const padded = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, cekKey, ciphertext));
   expect(padded[padded.byteLength - 1]).toBe(0x02);
   return padded.slice(0, padded.byteLength - 1);
 }

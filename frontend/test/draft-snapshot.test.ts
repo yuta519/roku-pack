@@ -1,5 +1,5 @@
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
-import { finishPlan, runFinish, type Drafts } from '@/features/log/finish-drafts';
+import { type Drafts, finishPlan, runFinish } from '@/features/log/finish-drafts';
 import { createMicHold } from '@/features/log/mic-hold';
 
 test('a change is readable at once, before any render', () => {

@@ -19,7 +19,7 @@ export const PARTNER_SUIT_AVATARS: Partial<Record<PetSpecies, ImageSourcePropTyp
 
 export function partnerAvatar(species: string | undefined, skin?: string): ImageSourcePropType | null {
   if (!species) return null;
-  if (Object.prototype.hasOwnProperty.call(PARTNER_AVATARS, species)) {
+  if (Object.hasOwn(PARTNER_AVATARS, species)) {
     const sp = species as PetSpecies;
     if (skin === 'suit' && PARTNER_SUIT_AVATARS[sp]) {
       return PARTNER_SUIT_AVATARS[sp]!;

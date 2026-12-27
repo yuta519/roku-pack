@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import worker from '../src/index.js';
 import type { Env } from '../src/env.js';
+import worker from '../src/index.js';
 
 const baseUrl = 'https://roku-pack-relay.example.workers.dev';
 const gasUrl = 'https://script.google.com/macros/s/test/exec';
@@ -41,10 +41,9 @@ describe('MCP /mcp endpoint', () => {
     });
 
     it('returns 401 with WWW-Authenticate when Authorization header is missing or malformed', async () => {
-      const noHeader = await worker.fetch(
-        new Request(`${baseUrl}/mcp`, { method: 'POST', body: '{}' }),
-        { ROKU_GAS_URL: gasUrl },
-      );
+      const noHeader = await worker.fetch(new Request(`${baseUrl}/mcp`, { method: 'POST', body: '{}' }), {
+        ROKU_GAS_URL: gasUrl,
+      });
       expect(noHeader.status).toBe(401);
       expect(noHeader.headers.get('WWW-Authenticate')).toBe('Bearer realm="roku-pack-mcp"');
       expect(noHeader.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -85,10 +84,9 @@ describe('MCP /mcp endpoint', () => {
     });
 
     it('handles notifications/initialized with 202 Accepted', async () => {
-      const res = await worker.fetch(
-        mcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }),
-        { ROKU_GAS_URL: gasUrl },
-      );
+      const res = await worker.fetch(mcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }), {
+        ROKU_GAS_URL: gasUrl,
+      });
       expect(res.status).toBe(202);
       expect(res.headers.get('MCP-Protocol-Version')).toBe('2025-06-18');
     });
@@ -138,16 +136,17 @@ describe('MCP /mcp endpoint', () => {
     it('whoami strips sessionToken and sessionExpiresAt from output', async () => {
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () =>
-          new Response(
-            JSON.stringify({
-              ok: true,
-              displayName: 'Yuta',
-              sessionToken: 'rp1.secret.sig',
-              sessionExpiresAt: 9999999999,
-            }),
-            { status: 200 },
-          ),
+        vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                ok: true,
+                displayName: 'Yuta',
+                sessionToken: 'rp1.secret.sig',
+                sessionExpiresAt: 9999999999,
+              }),
+              { status: 200 },
+            ),
         ),
       );
 
@@ -165,18 +164,19 @@ describe('MCP /mcp endpoint', () => {
     it('list_exercises filters by category and query', async () => {
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () =>
-          new Response(
-            JSON.stringify({
-              ok: true,
-              exercises: [
-                { id: '1', category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' },
-                { id: '2', category: 'legs', name: 'Squat', name_ja: 'スクワット' },
-                { id: '3', category: 'chest', name: 'Incline press' },
-              ],
-            }),
-            { status: 200 },
-          ),
+        vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                ok: true,
+                exercises: [
+                  { id: '1', category: 'chest', name: 'Bench press', name_ja: 'ベンチプレス' },
+                  { id: '2', category: 'legs', name: 'Squat', name_ja: 'スクワット' },
+                  { id: '3', category: 'chest', name: 'Incline press' },
+                ],
+              }),
+              { status: 200 },
+            ),
         ),
       );
 
@@ -240,8 +240,9 @@ describe('MCP /mcp endpoint', () => {
     });
 
     it('get_feed forwards cursor and returns items + nextCursor', async () => {
-      const fetchMock = vi.fn(async () =>
-        new Response(JSON.stringify({ ok: true, items: [{ id: 'f1' }], nextCursor: 'c2' }), { status: 200 }),
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ ok: true, items: [{ id: 'f1' }], nextCursor: 'c2' }), { status: 200 }),
       );
       vi.stubGlobal('fetch', fetchMock);
 
@@ -352,8 +353,8 @@ describe('MCP /mcp endpoint', () => {
     });
 
     it('maps static MCP_AUTH_TOKEN to ROKU_SESSION_TOKEN when both are configured', async () => {
-      const fetchMock = vi.fn(async () =>
-        new Response(JSON.stringify({ ok: true, displayName: 'Static User' }), { status: 200 }),
+      const fetchMock = vi.fn(
+        async () => new Response(JSON.stringify({ ok: true, displayName: 'Static User' }), { status: 200 }),
       );
       vi.stubGlobal('fetch', fetchMock);
 
@@ -417,17 +418,21 @@ describe('MCP /mcp endpoint', () => {
           );
         }
         if (body.action === 'updateTrainingPlan') {
-          return new Response(
-            JSON.stringify({ ok: true, plan: { id: body.planId, title: body.title } }),
-            { status: 200 },
-          );
+          return new Response(JSON.stringify({ ok: true, plan: { id: body.planId, title: body.title } }), {
+            status: 200,
+          });
         }
         return new Response(JSON.stringify({ ok: true, deleted: true }), { status: 200 });
       });
       vi.stubGlobal('fetch', fetchMock);
 
       const listRes = await worker.fetch(
-        mcpRequest({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'list_training_plans', arguments: {} } }),
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 20,
+          method: 'tools/call',
+          params: { name: 'list_training_plans', arguments: {} },
+        }),
         { ROKU_GAS_URL: gasUrl },
       );
       expect(listRes.status).toBe(200);

@@ -17,8 +17,17 @@ test('"Add and finish" adds each unsaved draft, then finishes; "Finish without t
 });
 
 test('while speech is still being finalised, Finish waits: it neither asks nor finishes', () => {
-  expect(finishPlan({ voice: false, form: false, listening: true })).toEqual({ ask: false, add: [], finish: false, message: LISTENING_MESSAGE });
-  expect(finishPlan({ voice: true, form: false, listening: true }, 'add')).toMatchObject({ add: [], finish: false, message: LISTENING_MESSAGE });
+  expect(finishPlan({ voice: false, form: false, listening: true })).toEqual({
+    ask: false,
+    add: [],
+    finish: false,
+    message: LISTENING_MESSAGE,
+  });
+  expect(finishPlan({ voice: true, form: false, listening: true }, 'add')).toMatchObject({
+    add: [],
+    finish: false,
+    message: LISTENING_MESSAGE,
+  });
   expect(LISTENING_MESSAGE).toBe('Still listening — one moment');
 });
 

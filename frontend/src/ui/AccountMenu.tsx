@@ -6,14 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from '@/domain/user-preferences';
 import { forgetSignedInUser, getSignedInUser } from '@/infra/auth';
 import { loadUserPreferences, saveThemePreference, subscribeThemePreference } from '@/infra/log-preferences';
-import { useI18n } from '@/ui/i18n';
-import { useNotifications } from '@/ui/notifications-context';
-import { useStyles } from '@/ui/styles';
 import { Avatar } from '@/ui/Avatar';
 import { ConnectAiModal } from '@/ui/ConnectAiModal';
+import { useI18n } from '@/ui/i18n';
 import { NotificationsModal } from '@/ui/NotificationsModal';
+import { useNotifications } from '@/ui/notifications-context';
 import { ProfileModal } from '@/ui/ProfileModal';
 import { SettingsModal } from '@/ui/SettingsModal';
+import { useStyles } from '@/ui/styles';
 import { useSessionChange } from '@/ui/use-session';
 
 // Top right on the tabs: the user's Google picture (or initial); a tap opens name, email, Notifications,
@@ -70,7 +70,12 @@ export function AccountMenu() {
 
   return (
     <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('accountLabel')} style={styles.headerButton} onPress={() => setOpen((o) => !o)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('accountLabel')}
+        style={styles.headerButton}
+        onPress={() => setOpen((o) => !o)}
+      >
         <Avatar name={user.name || user.email} picture={user.picture} size={36} />
       </Pressable>
       {/* Over the whole screen, so a tap outside the menu closes it. */}
@@ -127,11 +132,13 @@ export function AccountMenu() {
           <View style={{ gap: 6, paddingVertical: 6 }}>
             <Text style={styles.notifSectionTitle}>{t('themeLabel')}</Text>
             <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={t('themeLabel')}>
-              {([
-                { value: 'system', label: t('themeSystem') },
-                { value: 'light', label: t('themeLight') },
-                { value: 'dark', label: t('themeDark') },
-              ] as const).map((opt) => (
+              {(
+                [
+                  { value: 'system', label: t('themeSystem') },
+                  { value: 'light', label: t('themeLight') },
+                  { value: 'dark', label: t('themeDark') },
+                ] as const
+              ).map((opt) => (
                 <Pressable
                   key={opt.value}
                   accessibilityRole="radio"
@@ -139,9 +146,7 @@ export function AccountMenu() {
                   style={[styles.chip, themePref === opt.value && styles.chipSelected]}
                   onPress={() => saveThemePreference(opt.value)}
                 >
-                  <Text style={[styles.chipText, themePref === opt.value && styles.chipTextSelected]}>
-                    {opt.label}
-                  </Text>
+                  <Text style={[styles.chipText, themePref === opt.value && styles.chipTextSelected]}>{opt.label}</Text>
                 </Pressable>
               ))}
             </View>
@@ -154,11 +159,7 @@ export function AccountMenu() {
           </Pressable>
         </View>
       </Modal>
-      <NotificationsModal
-        visible={notifOpen}
-        onClose={() => setNotifOpen(false)}
-        onUnreadChange={setUnreadCount}
-      />
+      <NotificationsModal visible={notifOpen} onClose={() => setNotifOpen(false)} onUnreadChange={setUnreadCount} />
       <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)} />
       <SettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ConnectAiModal visible={connectAiOpen} onClose={() => setConnectAiOpen(false)} />

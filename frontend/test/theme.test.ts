@@ -66,10 +66,13 @@ describe.each([
   ['light', lightTheme],
   ['dark', darkTheme],
 ])('contrast in the %s theme', (_, t) => {
-  test.each(['text', 'muted', 'accent', 'danger'] as const)('%s text reaches 4.5:1 on the background and on cards', (token) => {
-    expect(contrast(t[token], t.background)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(t[token], t.surface)).toBeGreaterThanOrEqual(4.5);
-  });
+  test.each(['text', 'muted', 'accent', 'danger'] as const)(
+    '%s text reaches 4.5:1 on the background and on cards',
+    (token) => {
+      expect(contrast(t[token], t.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t[token], t.surface)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 
   test('button text reaches 4.5:1 on its button', () => {
     expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);

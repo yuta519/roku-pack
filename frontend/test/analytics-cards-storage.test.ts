@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { MAX_CARD_TITLE_CHARS, type AnalyticsCardConfig } from '@/domain/analytics-cards';
+import { type AnalyticsCardConfig, MAX_CARD_TITLE_CHARS } from '@/domain/analytics-cards';
 import { loadCustomAnalyticsCards, saveCustomAnalyticsCards } from '@/infra/analytics-cards-storage';
 import { getSession } from '@/infra/auth';
 
@@ -15,9 +15,7 @@ jest.mock('@/infra/auth', () => ({
 const mockGetSession = getSession as jest.MockedFunction<typeof getSession>;
 
 const setSignedInSub = (sub: string | null) => {
-  mockGetSession.mockReturnValue(
-    sub ? { sub, email: `${sub}@example.com`, token: 'tok', generation: 1 } : null,
-  );
+  mockGetSession.mockReturnValue(sub ? { sub, email: `${sub}@example.com`, token: 'tok', generation: 1 } : null);
 };
 
 beforeEach(async () => {
@@ -83,6 +81,9 @@ test('returns empty array when stored JSON is corrupt or invalid', async () => {
   await AsyncStorage.setItem('roku-pack.analyticsCards.user-a', JSON.stringify({ not: 'an array' }));
   expect(await loadCustomAnalyticsCards()).toEqual([]);
 
-  await AsyncStorage.setItem('roku-pack.analyticsCards.user-a', JSON.stringify([{ id: '', title: 'Bad', exerciseIds: [] }]));
+  await AsyncStorage.setItem(
+    'roku-pack.analyticsCards.user-a',
+    JSON.stringify([{ id: '', title: 'Bad', exerciseIds: [] }]),
+  );
   expect(await loadCustomAnalyticsCards()).toEqual([]);
 });

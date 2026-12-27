@@ -1,11 +1,17 @@
-import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
+import type { Category } from '@/domain/categories';
+import type {
+  CommunitiesState,
+  Community,
+  CommunityEvent,
+  CommunityEventRsvp,
+  CommunityVisibility,
+} from '@/domain/communities';
+import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
+import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import { PET_SPECIES_LIST, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
 import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
-import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
-import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
-import type { CommunitiesState, Community, CommunityEvent, CommunityEventRsvp, CommunityVisibility } from '@/domain/communities';
 import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
 import type {
   AuthorPet,
@@ -37,7 +43,11 @@ export type {
 
 export type Exercise = { id: string; category: Category; name: string; name_ja?: string };
 export type History = { workouts: WorkoutCard[] };
-export type FeedPage = { items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> };
+export type FeedPage = {
+  items: FeedItem[];
+  nextCursor: string | null;
+  memberProfiles?: Record<string, VisibleProfileSnapshot>;
+};
 
 export type NotificationType = 'friend_activity' | 'kudos' | 'comments';
 
@@ -101,7 +111,11 @@ export type ApiClient = {
   updateWorkoutSets(workoutId: string, sets: WorkoutSet[], idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
   feed(cursor?: string | null, idToken?: string): Promise<FeedPage>;
-  toggleReaction(workoutId: string, emoji: ReactionEmoji, idToken?: string): Promise<{ active: boolean; emoji: ReactionEmoji | null }>;
+  toggleReaction(
+    workoutId: string,
+    emoji: ReactionEmoji,
+    idToken?: string,
+  ): Promise<{ active: boolean; emoji: ReactionEmoji | null }>;
   addComment(workoutId: string, body: string, idToken?: string): Promise<WorkoutComment>;
   deleteComment(commentId: string, idToken?: string): Promise<void>;
   listNotifications(idToken?: string): Promise<NotificationsPage>;
@@ -110,36 +124,67 @@ export type ApiClient = {
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
   getPushSubscriptionStatus(idToken?: string): Promise<PushSubscriptionStatus>;
   savePushSubscription(input: PushSubscriptionInput, idToken?: string): Promise<{ subscribed: boolean; count: number }>;
-  removePushSubscription(endpoint?: string, idToken?: string): Promise<{ removed: number; subscribed: boolean; count: number }>;
+  removePushSubscription(
+    endpoint?: string,
+    idToken?: string,
+  ): Promise<{ removed: number; subscribed: boolean; count: number }>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
   getPartnerProgress(idToken?: string): Promise<PartnerProgressMap>;
-  setPartnerSkin(species: PetSpecies, skin: PartnerSkinId, idToken?: string): Promise<{ species: PetSpecies; xp: number; activeSkin: PartnerSkinId }>;
+  setPartnerSkin(
+    species: PetSpecies,
+    skin: PartnerSkinId,
+    idToken?: string,
+  ): Promise<{ species: PetSpecies; xp: number; activeSkin: PartnerSkinId }>;
   createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
   listMcpTokens(idToken?: string): Promise<McpTokenRecord[]>;
   revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
   getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
   syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
-  getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
+  getMemberProfile(
+    userId?: string,
+    idToken?: string,
+  ): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean }>;
   updateMyProfile(profile: EditableMemberProfile, idToken?: string): Promise<EditableMemberProfile>;
-getCommunityState(idToken?: string): Promise<CommunityState>;
-toggleFollow(targetUserId: string, idToken?: string): Promise<{ following: boolean; followingIds: string[]; followerIds: string[] }>;
-createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
-addGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
-removeGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
-scheduleGroupSession(input: { groupId: string; title: string; date: string; time: string; location?: string }, idToken?: string): Promise<GroupSession>;
-setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
-getCommunitiesState(idToken?: string): Promise<CommunitiesState>;
-createCommunity(input: { name: string; description?: string; visibility?: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<Community>;
-joinCommunity(communityId: string, idToken?: string): Promise<Community>;
-leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
-inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
-createCommunityEvent(input: { communityId: string; title: string; description?: string; date: string; time: string; location?: string; visibility: CommunityVisibility; invitedIds?: string[] }, idToken?: string): Promise<CommunityEvent>;
-rsvpCommunityEvent(eventId: string, status: CommunityEventRsvp, idToken?: string): Promise<CommunityEvent>;
-listTrainingPlans(idToken?: string): Promise<TrainingPlan[]>;
-createTrainingPlan(input: CreateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
-updateTrainingPlan(input: UpdateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
-deleteTrainingPlan(planId: string, idToken?: string): Promise<void>;
+  getCommunityState(idToken?: string): Promise<CommunityState>;
+  toggleFollow(
+    targetUserId: string,
+    idToken?: string,
+  ): Promise<{ following: boolean; followingIds: string[]; followerIds: string[] }>;
+  createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
+  addGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
+  removeGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
+  scheduleGroupSession(
+    input: { groupId: string; title: string; date: string; time: string; location?: string },
+    idToken?: string,
+  ): Promise<GroupSession>;
+  setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
+  getCommunitiesState(idToken?: string): Promise<CommunitiesState>;
+  createCommunity(
+    input: { name: string; description?: string; visibility?: CommunityVisibility; invitedIds?: string[] },
+    idToken?: string,
+  ): Promise<Community>;
+  joinCommunity(communityId: string, idToken?: string): Promise<Community>;
+  leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
+  inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
+  createCommunityEvent(
+    input: {
+      communityId: string;
+      title: string;
+      description?: string;
+      date: string;
+      time: string;
+      location?: string;
+      visibility: CommunityVisibility;
+      invitedIds?: string[];
+    },
+    idToken?: string,
+  ): Promise<CommunityEvent>;
+  rsvpCommunityEvent(eventId: string, status: CommunityEventRsvp, idToken?: string): Promise<CommunityEvent>;
+  listTrainingPlans(idToken?: string): Promise<TrainingPlan[]>;
+  createTrainingPlan(input: CreateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
+  updateTrainingPlan(input: UpdateTrainingPlanInput, idToken?: string): Promise<TrainingPlan>;
+  deleteTrainingPlan(planId: string, idToken?: string): Promise<void>;
 };
 
 // The script refuses these for good: sending the same item again will never work.

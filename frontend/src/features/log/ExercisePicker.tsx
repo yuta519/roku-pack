@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-
-import type { Exercise } from '@/infra/api-client';
-import { CATEGORIES, categoryName, type Category } from '@/domain/categories';
+import { CATEGORIES, type Category, categoryName } from '@/domain/categories';
 import { addExerciseOffer, closeMatch, exerciseDisplayName, exercisesIn, searchAllExercises } from '@/domain/exercises';
-import type { SpeechLanguage } from '@/infra/speech';
 import { WORKOUT_LIMITS } from '@/domain/limits';
+import type { Exercise } from '@/infra/api-client';
+import type { SpeechLanguage } from '@/infra/speech';
 import { exerciseIcon } from '@/ui/exercise-icons';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
-export type AddExercise = (category: Category, name: string, nameJa?: string) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
+export type AddExercise = (
+  category: Category,
+  name: string,
+  nameJa?: string,
+) => Promise<{ ok: true; exercise: Exercise } | { ok: false; error: string }>;
 
 // Quick-pick recent exercises, cross-category search when no category is chosen, or category-filtered dropdown + Add exercise.
 export function ExercisePicker(props: {
@@ -61,7 +64,12 @@ export function ExercisePicker(props: {
       {recent.length > 0 && (
         <View style={styles.recentSection}>
           <Text style={styles.categoryLabel}>{t('recent')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentChips} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.recentChips}
+            keyboardShouldPersistTaps="handled"
+          >
             {recent.map((exercise) => (
               <Pressable
                 key={exercise.id}
@@ -110,7 +118,9 @@ export function ExercisePicker(props: {
             style={styles.dropdownTrigger}
             onPress={() => setOpen((prev) => !prev)}
           >
-            <Text style={styles.dropdownTriggerText}>{t('selectCategoryExercise', { category: categoryLabel(category).toLowerCase() })}</Text>
+            <Text style={styles.dropdownTriggerText}>
+              {t('selectCategoryExercise', { category: categoryLabel(category).toLowerCase() })}
+            </Text>
             <Text style={styles.dropdownChevron}>{open ? '▲' : '▼'}</Text>
           </Pressable>
           {open && (
@@ -142,32 +152,44 @@ export function ExercisePicker(props: {
                         onPick(exercise);
                       }}
                     >
-                            <View style={styles.exerciseTitleRow}>
-                              <View style={styles.categoryBadge}>
-                                <Image
-                                  source={exerciseIcon(exercise.name, exercise.category)}
-                                  style={styles.categoryIcon}
-                                  resizeMode="contain"
-                                  accessibilityElementsHidden
-                                  importantForAccessibility="no"
-                                />
-                              </View>
-                      <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
-                  </View>
+                      <View style={styles.exerciseTitleRow}>
+                        <View style={styles.categoryBadge}>
+                          <Image
+                            source={exerciseIcon(exercise.name, exercise.category)}
+                            style={styles.categoryIcon}
+                            resizeMode="contain"
+                            accessibilityElementsHidden
+                            importantForAccessibility="no"
+                          />
+                        </View>
+                        <Text style={styles.pickText}>{exerciseDisplayName(exercise, language)}</Text>
+                      </View>
                     </Pressable>
                   ))}
                 </ScrollView>
               )}
               {matches.length === 0 && !search.trim() && (
-                <Text style={styles.note}>{t('noCategoryExercisesYet', { category: categoryLabel(category).toLowerCase() })}</Text>
+                <Text style={styles.note}>
+                  {t('noCategoryExercisesYet', { category: categoryLabel(category).toLowerCase() })}
+                </Text>
               )}
               {offer === 'button' && !confirming && (
-                <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.softButton} onPress={() => setConfirming(true)}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled || adding}
+                  style={styles.softButton}
+                  onPress={() => setConfirming(true)}
+                >
                   <Text style={styles.softButtonText}>{t('addExerciseButton', { name: typed })}</Text>
                 </Pressable>
               )}
               {offer === 'link' && !confirming && (
-                <Pressable accessibilityRole="button" disabled={disabled || adding} style={styles.textLinkButton} onPress={() => setConfirming(true)}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled || adding}
+                  style={styles.textLinkButton}
+                  onPress={() => setConfirming(true)}
+                >
                   <Text style={styles.textLink}>{t('notListedAddLink', { name: typed })}</Text>
                 </Pressable>
               )}
@@ -194,14 +216,25 @@ export function ExercisePicker(props: {
                         onPick(close);
                       }}
                     >
-                      <Text style={styles.textLink}>{t('didYouMean', { name: exerciseDisplayName(close, language) })}</Text>
+                      <Text style={styles.textLink}>
+                        {t('didYouMean', { name: exerciseDisplayName(close, language) })}
+                      </Text>
                     </Pressable>
                   )}
                   <View style={styles.buttonRow}>
-                    <Pressable accessibilityRole="button" disabled={disabled || adding} style={[styles.softButton, styles.buttonInRow]} onPress={add}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={disabled || adding}
+                      style={[styles.softButton, styles.buttonInRow]}
+                      onPress={add}
+                    >
                       <Text style={styles.softButtonText}>{t('add')}</Text>
                     </Pressable>
-                    <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => setConfirming(false)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={[styles.softButton, styles.buttonInRow]}
+                      onPress={() => setConfirming(false)}
+                    >
                       <Text style={styles.softButtonText}>{t('cancel')}</Text>
                     </Pressable>
                   </View>

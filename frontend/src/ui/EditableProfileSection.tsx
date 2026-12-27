@@ -3,17 +3,17 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import {
   AGE_BRACKETS,
+  type AgeBracket,
   DEFAULT_EDITABLE_PROFILE,
+  type EditableMemberProfile,
   MAX_BIO_CHARS,
   MAX_HOBBIES_CHARS,
   MAX_REGION_CHARS,
-  type AgeBracket,
-  type EditableMemberProfile,
   type ProfileFieldKey,
   type ProfileVisibility,
 } from '@/domain/editable-profile';
 import { toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
-import { loadEditableProfile, } from '@/infra/editable-profile-storage';
+import { loadEditableProfile } from '@/infra/editable-profile-storage';
 import { services } from '@/infra/services';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -88,8 +88,7 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
           ? toKg(parsedWeight, weightUnit)
           : null;
       const parsedHeight = heightInput.trim() === '' ? null : Number(heightInput.trim());
-      const heightCm =
-        parsedHeight !== null && Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : null;
+      const heightCm = parsedHeight !== null && Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : null;
 
       const res = await services.saveMyProfile({
         ...profile,
@@ -260,7 +259,8 @@ export function EditableProfileSection(props: { visible: boolean; weightUnit: We
 
       {status ? <Text style={styles.notifMeta}>{status}</Text> : null}
       <Text style={styles.notifMeta}>
-        Optional profile fields sync to Google Sheets when online with graceful offline fallback. Private fields are never shared, and email/auth metadata are never exposed.
+        Optional profile fields sync to Google Sheets when online with graceful offline fallback. Private fields are
+        never shared, and email/auth metadata are never exposed.
       </Text>
     </View>
   );

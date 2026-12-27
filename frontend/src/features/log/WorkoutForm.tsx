@@ -1,34 +1,33 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-
-import type { Exercise } from '@/infra/api-client';
 import { categoryName } from '@/domain/categories';
 import type { NewSet } from '@/domain/current-workout';
-import { formatLastSets, formatPastSet, formatShortDate, lastSetNumbered, type LastTime } from '@/domain/last-time';
-import { useStyles } from '@/ui/styles';
-import { useTheme } from '@/ui/theme';
+import { exerciseDisplayName } from '@/domain/exercises';
+import { formatLastSets, formatPastSet, formatShortDate, type LastTime, lastSetNumbered } from '@/domain/last-time';
+import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import { createDraftSnapshot } from '@/features/log/draft-snapshot';
+import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
+import { type AddExercise, ExercisePicker } from '@/features/log/ExercisePicker';
+import type { DraftHandle } from '@/features/log/save-note';
 import {
   addSet,
   applyLastTime,
   emptyExercise,
+  type FormExercise,
+  type FormSet,
   formHasDraft,
   hasTypedSets,
   isUndoActive,
   readForm,
+  type Undo,
   undoAfterChange,
   undoLastTime,
-  type FormExercise,
-  type FormSet,
-  type Undo,
 } from '@/features/log/workout-form';
-import { exerciseDisplayName } from '@/domain/exercises';
-import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import type { Exercise } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
-import { ExercisePicker, type AddExercise } from '@/features/log/ExercisePicker';
-import { createDraftSnapshot } from '@/features/log/draft-snapshot';
-import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
-import type { DraftHandle } from '@/features/log/save-note';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
 
 // The form: one card per exercise, each Save adds its sets to the open Workout. lastTime is keyed by canonical
 // exercise id; aliases maps ids made on the phone to canonical ones.
@@ -48,7 +47,22 @@ export function WorkoutForm(props: {
   draftKey?: string;
   prefillRequest?: { exercise: Exercise; token: number; overrideWeightKg?: number; overrideReps?: number } | null;
 }) {
-  const { catalog, recent, language, weightUnit = 'kg', aliases, lastTime, onSave, onAddExercise, onOpenGuide, onEdit, handle, onDraftChange, draftKey, prefillRequest } = props;
+  const {
+    catalog,
+    recent,
+    language,
+    weightUnit = 'kg',
+    aliases,
+    lastTime,
+    onSave,
+    onAddExercise,
+    onOpenGuide,
+    onEdit,
+    handle,
+    onDraftChange,
+    draftKey,
+    prefillRequest,
+  } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t, categoryLabel } = useI18n();
@@ -60,7 +74,14 @@ export function WorkoutForm(props: {
     edited.current = true;
     setExercisesState(draft.update(change));
   };
-  useDraftAutosave(draftKey, exercises, serializeFormDraft, parseFormDraft, (restored) => setExercisesState(draft.update(() => restored)), edited);
+  useDraftAutosave(
+    draftKey,
+    exercises,
+    serializeFormDraft,
+    parseFormDraft,
+    (restored) => setExercisesState(draft.update(() => restored)),
+    edited,
+  );
   const [error, setError] = useState<string | null>(null);
   // Inputs are frozen while saving, so the saved form is what gets cleared.
   const [saving, setSaving] = useState(false);
@@ -169,9 +190,12 @@ export function WorkoutForm(props: {
   const hasDraft = formHasDraft(exercises);
   const canAdd = readForm(exercises, language, weightUnit).ok;
   useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
-  useEffect(() => () => {
-    if (handle) handle.current = null;
-  }, [handle]);
+  useEffect(
+    () => () => {
+      if (handle) handle.current = null;
+    },
+    [handle],
+  );
 
   return (
     <>
@@ -187,7 +211,9 @@ export function WorkoutForm(props: {
                   <Text style={styles.exerciseName}>{exerciseDisplayName(picked, language)}</Text>
                 </View>
               ) : (
-                <Text style={[styles.exerciseName, styles.lastTimeText]}>{t('exerciseN', { n: exerciseIndex + 1 })}</Text>
+                <Text style={[styles.exerciseName, styles.lastTimeText]}>
+                  {t('exerciseN', { n: exerciseIndex + 1 })}
+                </Text>
               )}
               {picked && onOpenGuide && (
                 <Pressable
@@ -229,14 +255,17 @@ export function WorkoutForm(props: {
                 category={exercise.category}
                 disabled={saving}
                 onCategory={(category) => changeExercise(exerciseIndex, { ...exercise, category })}
-                onPick={(chosen) => changeExercise(exerciseIndex, { ...exercise, category: chosen.category, exercise: chosen })}
+                onPick={(chosen) =>
+                  changeExercise(exerciseIndex, { ...exercise, category: chosen.category, exercise: chosen })
+                }
                 onAdd={onAddExercise}
               />
             )}
             {last && (
               <View style={styles.lastTimeRow}>
                 <Text style={[styles.lastTime, styles.lastTimeText]}>
-                  {t('lastTimeLabel', { date: formatShortDate(last.date) })} <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
+                  {t('lastTimeLabel', { date: formatShortDate(last.date) })}{' '}
+                  <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
                 </Text>
                 {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
                   <Pressable
@@ -273,10 +302,12 @@ export function WorkoutForm(props: {
             {exercise.sets.map((set, setIndex) => (
               <View key={setIndex} style={styles.setRow}>
                 <Text style={styles.setNumber}>{setIndex + 1}</Text>
-                <Text style={styles.lastCell}>{(() => {
+                <Text style={styles.lastCell}>
+                  {(() => {
                     const past = last && lastSetNumbered(last, setIndex + 1);
                     return past ? formatPastSet(past, weightUnit) : '';
-                  })()}</Text>
+                  })()}
+                </Text>
                 <TextInput
                   style={styles.numberInput}
                   editable={!saving}
@@ -293,7 +324,9 @@ export function WorkoutForm(props: {
                   placeholder={t('repsPlaceholder')}
                   placeholderTextColor={theme.placeholder}
                   value={set.reps}
-                  onChangeText={(reps) => changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, reps }))}
+                  onChangeText={(reps) =>
+                    changeExercise(exerciseIndex, changeSet(exercise, setIndex, { ...set, reps }))
+                  }
                 />
                 <View style={styles.removeSlot}>
                   {exercise.sets.length > 1 && (
@@ -302,7 +335,10 @@ export function WorkoutForm(props: {
                       disabled={saving}
                       style={styles.removeButton}
                       onPress={() =>
-                        changeExercise(exerciseIndex, { ...exercise, sets: exercise.sets.filter((_, i) => i !== setIndex) })
+                        changeExercise(exerciseIndex, {
+                          ...exercise,
+                          sets: exercise.sets.filter((_, i) => i !== setIndex),
+                        })
                       }
                     >
                       <Text style={styles.removeText}>✕</Text>

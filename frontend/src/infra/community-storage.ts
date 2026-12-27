@@ -2,9 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   COMMUNITY_STORAGE_KEY,
+  type CommunityState,
   DEFAULT_COMMUNITY_STATE,
   sanitizeCommunityState,
-  type CommunityState,
 } from '@/domain/community';
 
 type CommunityListener = (state: CommunityState) => void;

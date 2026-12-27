@@ -95,16 +95,17 @@ const startedMs = (card: WorkoutCard) => Date.parse(card.started_at) || Date.par
 
 /** Standard DOTS score for a total (kg) at bodyWeightKg (clamped to [40, 210]). */
 export function computeDotsScore(totalKg: number, bodyWeightKg: number | null | undefined): number | null {
-  if (!Number.isFinite(totalKg) || totalKg <= 0 || !bodyWeightKg || !Number.isFinite(bodyWeightKg) || bodyWeightKg <= 0) {
+  if (
+    !Number.isFinite(totalKg) ||
+    totalKg <= 0 ||
+    !bodyWeightKg ||
+    !Number.isFinite(bodyWeightKg) ||
+    bodyWeightKg <= 0
+  ) {
     return null;
   }
   const bw = Math.min(210, Math.max(40, bodyWeightKg));
-  const denom =
-    -0.000001093 * bw ** 4 +
-    0.0007391293 * bw ** 3 -
-    0.1918759221 * bw ** 2 +
-    24.0900756 * bw -
-    307.75076;
+  const denom = -0.000001093 * bw ** 4 + 0.0007391293 * bw ** 3 - 0.1918759221 * bw ** 2 + 24.0900756 * bw - 307.75076;
   if (denom <= 0) return null;
   const coeff = 500 / denom;
   return round1(totalKg * coeff);

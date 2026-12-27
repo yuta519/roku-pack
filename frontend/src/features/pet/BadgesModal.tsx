@@ -71,7 +71,8 @@ export function BadgesModal(props: {
               </View>
               {evolution.nextLabel && (
                 <Text style={styles.notifMeta}>
-                  {evolution.xpInStage} / {evolution.xpNeededForNextStage} stage XP ({evolution.progressToNextStagePct}%)
+                  {evolution.xpInStage} / {evolution.xpNeededForNextStage} stage XP ({evolution.progressToNextStagePct}
+                  %)
                 </Text>
               )}
             </View>
@@ -86,13 +87,15 @@ export function BadgesModal(props: {
                     {badge.emoji}
                   </Text>
                   <View style={styles.notifBody}>
-                    <Text style={[styles.notifMessage, !badge.unlocked && { color: theme.muted }]}>
-                      {badge.title}
-                    </Text>
+                    <Text style={[styles.notifMessage, !badge.unlocked && { color: theme.muted }]}>{badge.title}</Text>
                     <Text style={styles.notifMeta}>{badge.description}</Text>
                   </View>
                   <Text style={[styles.notifMeta, badge.unlocked && { color: theme.accent }]}>
-                    {badge.unlocked ? (badge.unlockedAt ? `Unlocked · ${formatUnlockDate(badge.unlockedAt)}` : 'Unlocked') : `${badge.progress}/${badge.target}`}
+                    {badge.unlocked
+                      ? badge.unlockedAt
+                        ? `Unlocked · ${formatUnlockDate(badge.unlockedAt)}`
+                        : 'Unlocked'
+                      : `${badge.progress}/${badge.target}`}
                   </Text>
                 </View>
               ))}
@@ -115,7 +118,9 @@ export function BadgesModal(props: {
                         importantForAccessibility="no"
                       />
                     ) : (
-                      <Text style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: entry.unlocked ? 1 : 0.5 }}>
+                      <Text
+                        style={{ fontSize: 20, minWidth: 28, textAlign: 'center', opacity: entry.unlocked ? 1 : 0.5 }}
+                      >
                         {entry.unlocked ? entry.emoji : '🔒'}
                       </Text>
                     )}
@@ -126,7 +131,11 @@ export function BadgesModal(props: {
                       <Text style={styles.notifMeta}>{entry.unlockHint}</Text>
                     </View>
                     <Text style={[styles.notifMeta, entry.unlocked && { color: theme.accent }]}>
-                      {entry.unlocked ? (entry.unlockedAt ? `Owned · ${formatUnlockDate(entry.unlockedAt)}` : 'Owned') : 'Locked'}
+                      {entry.unlocked
+                        ? entry.unlockedAt
+                          ? `Owned · ${formatUnlockDate(entry.unlockedAt)}`
+                          : 'Owned'
+                        : 'Locked'}
                     </Text>
                   </View>
                 );
@@ -134,7 +143,8 @@ export function BadgesModal(props: {
             </View>
 
             <Text style={styles.notifMeta}>
-              Phase 2 syncs unlocked badges and companions to Google Sheets when online, with graceful offline fallback. Original illustrations are coming in Phase 3.
+              Phase 2 syncs unlocked badges and companions to Google Sheets when online, with graceful offline fallback.
+              Original illustrations are coming in Phase 3.
             </Text>
           </ScrollView>
         </View>

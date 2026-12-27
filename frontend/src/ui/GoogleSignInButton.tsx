@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Text, useColorScheme, View } from 'react-native';
 
 import { loadGoogleIdentity, onSignedIn, renderGoogleButton, signInErrorMessage } from '@/infra/auth';

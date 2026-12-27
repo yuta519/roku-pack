@@ -1,13 +1,23 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'node:crypto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { createApiClient } from '@/infra/api-client';
 import { isOnline } from '@/infra/connectivity';
 import type { OutboxItem } from '@/infra/outbox';
 import { AccountChangedError, createServices } from '@/infra/services';
-import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex, type FakeCell } from '../../backend/test/helpers/fake-backend';
+import {
+  createFakeCache,
+  createFakeDb,
+  createFakeLock,
+  createFakeTokenInfo,
+  type FakeCell,
+  fakeSha256Hex,
+} from '../../backend/test/helpers/fake-backend';
 
-const backendCode: { handleRequest(body: unknown, deps: unknown): Record<string, unknown>; TABS: Record<string, string[]> } = require('../../backend/Code.js');
+const backendCode: {
+  handleRequest(body: unknown, deps: unknown): Record<string, unknown>;
+  TABS: Record<string, string[]>;
+} = require('../../backend/Code.js');
 
 // A fake session the tests can switch at any moment: who is signed in, their token, a generation.
 const session = {
@@ -47,7 +57,13 @@ const A = 'user-a';
 const B = 'user-b';
 const USER_A = { sub: A, email: `${A}@example.com`, name: 'User A' };
 const makeIdToken = (user = USER_A) => {
-  const payload = { ...user, aud: CLIENT_ID, iss: 'https://accounts.google.com', email_verified: true, exp: Math.floor(NOW / 1000) + 3600 };
+  const payload = {
+    ...user,
+    aud: CLIENT_ID,
+    iss: 'https://accounts.google.com',
+    email_verified: true,
+    exp: Math.floor(NOW / 1000) + 3600,
+  };
   return ['header', Buffer.from(JSON.stringify(payload)).toString('base64url'), 'signature'].join('.');
 };
 // The test backend knows one member: Account A. "Account B" is someone else signed in on the phone.
@@ -56,20 +72,38 @@ const TOKEN_B = 'b'.repeat(40);
 const ID = { n1: '00000000-0000-4000-8000-000000000001', n2: '00000000-0000-4000-8000-000000000002' };
 const SQUAT = { exercise_id: 'd3e0a7c2-6f1b-4c8e-9a52-1b7f3e9d0006', exercise: 'Squat', category: 'legs' };
 const USER_A_ROW: FakeCell[] = ['00000000-0000-4000-8000-000000009003', USER_A.email, USER_A.name, '', '2026-12-01'];
-const FRIEND_ROW: FakeCell[] = ['00000000-0000-4000-8000-000000009001', 'friend@example.com', 'Friend', 'sub-friend', '2026-12-01'];
+const FRIEND_ROW: FakeCell[] = [
+  '00000000-0000-4000-8000-000000009001',
+  'friend@example.com',
+  'Friend',
+  'sub-friend',
+  '2026-12-01',
+];
 const SEED_WORKOUT_ID = '00000000-0000-4000-8000-000000009050';
 const SEED_SET_ID = '00000000-0000-4000-8000-000000009051';
 
 function createTestBackend() {
   const db = createFakeDb({
     members: [backendCode.TABS.members, USER_A_ROW, FRIEND_ROW],
-    exercises: [backendCode.TABS.exercises, [SQUAT.exercise_id, SQUAT.category, SQUAT.exercise, USER_A_ROW[0], '2026-12-01T00:00:00.000Z', 'スクワット']],
-    workouts: [backendCode.TABS.workouts, [SEED_WORKOUT_ID, FRIEND_ROW[0], '2026-12-15T12:00:00-05:00', '2026-12-15T12:45:00-05:00', '2026-12-15']],
+    exercises: [
+      backendCode.TABS.exercises,
+      [SQUAT.exercise_id, SQUAT.category, SQUAT.exercise, USER_A_ROW[0], '2026-12-01T00:00:00.000Z', 'スクワット'],
+    ],
+    workouts: [
+      backendCode.TABS.workouts,
+      [SEED_WORKOUT_ID, FRIEND_ROW[0], '2026-12-15T12:00:00-05:00', '2026-12-15T12:45:00-05:00', '2026-12-15'],
+    ],
     sets: [backendCode.TABS.sets, [SEED_SET_ID, SEED_WORKOUT_ID, SQUAT.exercise_id, 1, 8, 80]],
     voice_notes: [backendCode.TABS.voice_notes],
   });
   const tokenInfo = createFakeTokenInfo({
-    [TOKEN_A]: { ...USER_A, aud: CLIENT_ID, iss: 'https://accounts.google.com', email_verified: 'true', exp: String(Math.floor(NOW / 1000) + 3600) },
+    [TOKEN_A]: {
+      ...USER_A,
+      aud: CLIENT_ID,
+      iss: 'https://accounts.google.com',
+      email_verified: 'true',
+      exp: String(Math.floor(NOW / 1000) + 3600),
+    },
   });
   const deps = {
     clientId: CLIENT_ID,
@@ -162,7 +196,11 @@ function setup(options: { url?: string } = {}) {
       return AsyncStorage.removeItem(key);
     },
   };
-  const api = createApiClient({ url: options.url ?? 'https://script.google.com/macros/s/test/exec', getIdToken: () => session.current?.token ?? null, fetchFn });
+  const api = createApiClient({
+    url: options.url ?? 'https://script.google.com/macros/s/test/exec',
+    getIdToken: () => session.current?.token ?? null,
+    fetchFn,
+  });
   // A new services on the same storage, as after the app restarts (nothing held in memory).
   const restart = () => createServices(api, storage);
   return { backend, during, requests, restart, services: createServices(api, storage) };
@@ -171,7 +209,19 @@ function setup(options: { url?: string } = {}) {
 beforeEach(async () => {
   // The backend clock is fixed at NOW; the phone clock must agree, or a Workout
   // started "today" is finished in the backend's future and refused.
-  jest.useFakeTimers({ now: NOW, doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick'] });
+  jest.useFakeTimers({
+    now: NOW,
+    doNotFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'setImmediate',
+      'clearImmediate',
+      'queueMicrotask',
+      'nextTick',
+    ],
+  });
   await AsyncStorage.clear();
   session.signIn(A, TOKEN_A);
   session.cleared = [];
@@ -400,7 +450,8 @@ describe('final round: denial and recheck are serialised and tied to their sessi
     t.backend.setMember(false);
     const atFirstWrite: { invalidations: number; marked: Promise<boolean> }[] = [];
     t.during.onWrite = () => {
-      if (atFirstWrite.length === 0) atFirstWrite.push({ invalidations: session.invalidations, marked: t.services.isMarkedNotMember(A) });
+      if (atFirstWrite.length === 0)
+        atFirstWrite.push({ invalidations: session.invalidations, marked: t.services.isMarkedNotMember(A) });
     };
 
     await t.services.loadHistory();
@@ -506,7 +557,10 @@ describe('the open Workout', () => {
     const history = await t.services.loadHistory();
     expect(history.waiting).toEqual([]);
     expect(history.rows!.workouts).toHaveLength(1);
-    expect(history.rows!.workouts[0]).toMatchObject({ voice_notes: [{ text: 'felt strong' }], sets: [{ exercise: 'Squat', position: 1, reps: 5, weight_kg: 100 }] });
+    expect(history.rows!.workouts[0]).toMatchObject({
+      voice_notes: [{ text: 'felt strong' }],
+      sets: [{ exercise: 'Squat', position: 1, reps: 5, weight_kg: 100 }],
+    });
   });
 
   test('Finish needs something in the Workout, and nothing is posted before Finish', async () => {
@@ -552,14 +606,19 @@ describe('the open Workout', () => {
     expect((await t.services.addVoiceNote("B's note")).ok).toBe(false);
 
     session.signIn(A, TOKEN_A);
-    expect((await t.services.openWorkout())!.items.map((i) => (i.kind === 'voice' ? i.text : ''))).toEqual(["A's note"]);
+    expect((await t.services.openWorkout())!.items.map((i) => (i.kind === 'voice' ? i.text : ''))).toEqual([
+      "A's note",
+    ]);
   });
 
   test('a limit reached keeps the Workout as it was', async () => {
     const t = setup();
     await t.services.startWorkout();
 
-    expect(await t.services.addSets(Array.from({ length: 101 }, () => ({ ...SQUAT, reps: 1, weight_kg: 1 })))).toEqual({ ok: false, error: 'Too many sets: at most 100 in one workout.' });
+    expect(await t.services.addSets(Array.from({ length: 101 }, () => ({ ...SQUAT, reps: 1, weight_kg: 1 })))).toEqual({
+      ok: false,
+      error: 'Too many sets: at most 100 in one workout.',
+    });
     expect((await t.services.openWorkout())!.items).toEqual([]);
   });
 });
@@ -586,7 +645,10 @@ describe('the exercise catalog', () => {
 
     const added = await t.services.addExercise('legs', 'SQUAT ');
 
-    expect(added).toEqual({ ok: true, exercise: { id: SQUAT.exercise_id, category: 'legs', name: 'Squat', name_ja: 'スクワット' } });
+    expect(added).toEqual({
+      ok: true,
+      exercise: { id: SQUAT.exercise_id, category: 'legs', name: 'Squat', name_ja: 'スクワット' },
+    });
     expect(await t.services.outboxFor(A).list()).toEqual([]);
   });
 
@@ -594,7 +656,10 @@ describe('the exercise catalog', () => {
     const t = setup();
 
     expect(await t.services.addExercise('back', '   ')).toEqual({ ok: false, error: 'Give the exercise a name.' });
-    expect(await t.services.addExercise('back', 'x'.repeat(61))).toEqual({ ok: false, error: 'Exercise names are at most 60 characters.' });
+    expect(await t.services.addExercise('back', 'x'.repeat(61))).toEqual({
+      ok: false,
+      error: 'Exercise names are at most 60 characters.',
+    });
   });
 
   test('added offline and used in a Workout: sent first, then the Workout with it', async () => {
@@ -603,14 +668,19 @@ describe('the exercise catalog', () => {
     const added = await t.services.addExercise('back', 'Cable row');
     if (!added.ok) throw new Error(added.error);
     await t.services.startWorkout();
-    await t.services.addSets([{ exercise_id: added.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 }]);
+    await t.services.addSets([
+      { exercise_id: added.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 },
+    ]);
     await t.services.finishWorkout();
 
     jest.mocked(isOnline).mockReturnValue(true);
     expect(await t.services.syncOutbox()).toBe('done');
 
     expect(t.requests.map((r) => r.action)).toEqual(['addExercise', 'saveWorkout']);
-    expect((await t.services.loadHistory()).rows!.workouts[0].sets[0]).toMatchObject({ exercise_id: added.exercise.id, exercise: 'Cable row' });
+    expect((await t.services.loadHistory()).rows!.workouts[0].sets[0]).toMatchObject({
+      exercise_id: added.exercise.id,
+      exercise: 'Cable row',
+    });
   });
 
   test('when someone else added the same name first, the Workout is sent with their id, and last time agrees', async () => {
@@ -621,9 +691,14 @@ describe('the exercise catalog', () => {
     if (!mine.ok) throw new Error(mine.error);
     // Meanwhile another member adds it.
     jest.mocked(isOnline).mockReturnValue(true);
-    const theirs = await t.services.api.addExercise({ id: '00000000-0000-4000-8000-0000000000aa', category: 'back', name: 'cable  ROW' }, TOKEN_A);
+    const theirs = await t.services.api.addExercise(
+      { id: '00000000-0000-4000-8000-0000000000aa', category: 'back', name: 'cable  ROW' },
+      TOKEN_A,
+    );
     await t.services.startWorkout();
-    await t.services.addSets([{ exercise_id: mine.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 }]);
+    await t.services.addSets([
+      { exercise_id: mine.exercise.id, exercise: 'Cable row', category: 'back', reps: 12, weight_kg: 40 },
+    ]);
     await t.services.finishWorkout();
 
     await t.services.syncOutbox();
@@ -748,7 +823,7 @@ test('local-only methods do not trigger Google renewal when the token is expired
   expect(await services.waitingItems()).toHaveLength(1);
   expect(renewals).toBe(0);
   session.renew = null;
-  });;
+});
 test('convertWorkoutVoiceNotes handles offline, needsSignIn, and done results', async () => {
   const { services } = setup();
   jest.mocked(isOnline).mockReturnValue(false);
@@ -784,7 +859,9 @@ test('deleteWorkout and updateWorkoutSets handle offline, needsSignIn, failed, a
   const updatedSets = [{ exercise_id: SQUAT.exercise_id, position: 1, reps: 10, weight_kg: 120 }];
   expect(await t.services.updateWorkoutSets(ID.n1, updatedSets)).toBe('done');
   const afterUpdate = await t.services.loadHistory();
-  expect(afterUpdate.rows!.workouts[0].sets).toMatchObject([{ exercise_id: SQUAT.exercise_id, position: 1, reps: 10, weight_kg: 120 }]);
+  expect(afterUpdate.rows!.workouts[0].sets).toMatchObject([
+    { exercise_id: SQUAT.exercise_id, position: 1, reps: 10, weight_kg: 120 },
+  ]);
 
   expect(await t.services.deleteWorkout(ID.n1)).toBe('done');
   const afterDelete = await t.services.loadHistory();

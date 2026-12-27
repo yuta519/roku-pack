@@ -1,55 +1,64 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-
-import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
-import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
-import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
-import { categoryName, type Category } from '@/domain/categories';
-import { copyText } from '@/infra/clipboard';
-import { isOnline, onOnline } from '@/infra/connectivity';
+import { computeBadgesAndCollection, type PersistedBadgeUnlocks } from '@/domain/badges';
+import { type Category, categoryName } from '@/domain/categories';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog, recentExercises } from '@/domain/exercises';
+import { DEFAULT_IDLE_MINUTES, evaluateIdleWorkout } from '@/domain/idle-workout';
 import { findLastTime } from '@/domain/last-time';
 import { computePetState, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
-import { activeSkinForSpecies, partnerXpForSpecies, type PartnerProgressMap, type PartnerSkinId } from '@/domain/pet/skins';
-import { PetCard } from '@/features/pet/PetCard';
-import { PetPickerModal } from '@/features/pet/PetPickerModal';
-import { computeBadgesAndCollection, type PersistedBadgeUnlocks } from '@/domain/badges';
-import { BadgesModal } from '@/features/pet/BadgesModal';
 import {
-  DEFAULT_IDLE_MINUTES,
-  evaluateIdleWorkout,
-} from '@/domain/idle-workout';
-import { loadLogPreferences, saveLogMode, saveSpeechLanguage, subscribeIdleMinutes, subscribeLanguage, subscribeWeightUnit, type LogMode } from '@/infra/log-preferences';
+  activeSkinForSpecies,
+  type PartnerProgressMap,
+  type PartnerSkinId,
+  partnerXpForSpecies,
+} from '@/domain/pet/skins';
+import type { CreateTrainingPlanInput, PlannedExercise, TrainingPlan } from '@/domain/training-plans';
 import type { WeightUnit } from '@/domain/weight-unit';
-import { createDraftOwner } from '@/features/log/draft-owner';
-import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
-import { canFinish, needsDiscardConfirm, runFinish, type FinishChoice } from '@/features/log/finish-drafts';
-import { syncThenReadSheet } from '@/features/log/open-log';
-import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
-import { Segmented } from '@/ui/Segmented';
-import { ThisWorkout } from '@/features/log/ThisWorkout';
-import { RestTimer } from '@/features/log/RestTimer';
-import { VoiceInput } from '@/features/log/VoiceInput';
-import { WorkoutForm } from '@/features/log/WorkoutForm';
 import {
   completedExerciseIdsFromWorkout,
   detectActiveCategory,
   suggestNextExercises,
 } from '@/domain/workout-suggestions';
+import { createDraftOwner } from '@/features/log/draft-owner';
+import { clearDrafts, draftStorageKey } from '@/features/log/draft-storage';
+import { canFinish, type FinishChoice, needsDiscardConfirm, runFinish } from '@/features/log/finish-drafts';
 import { NextExercisesCard } from '@/features/log/NextExercisesCard';
+import { syncThenReadSheet } from '@/features/log/open-log';
+import { RestTimer } from '@/features/log/RestTimer';
+import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
+import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
-import type { CreateTrainingPlanInput, PlannedExercise, TrainingPlan } from '@/domain/training-plans';
+import { VoiceInput } from '@/features/log/VoiceInput';
+import { WorkoutForm } from '@/features/log/WorkoutForm';
+import { BadgesModal } from '@/features/pet/BadgesModal';
+import { PetCard } from '@/features/pet/PetCard';
+import { PetPickerModal } from '@/features/pet/PetPickerModal';
+import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
+import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
+import { copyText } from '@/infra/clipboard';
+import { isOnline, onOnline } from '@/infra/connectivity';
+import {
+  type LogMode,
+  loadLogPreferences,
+  saveLogMode,
+  saveSpeechLanguage,
+  subscribeIdleMinutes,
+  subscribeLanguage,
+  subscribeWeightUnit,
+} from '@/infra/log-preferences';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
-import { AccountChangedError, services, type SyncResult } from '@/infra/services';
+import { AccountChangedError, type SyncResult, services } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
-import { useI18n } from '@/ui/i18n';
-import { useStyles } from '@/ui/styles';
-import { ScreenHeader } from '@/ui/ScreenHeader';
-import { SyncProblem } from '@/ui/SyncProblem';
+import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
 import { ExerciseGuideModal, type ExerciseGuideTarget } from '@/ui/ExerciseGuideModal';
+import { useI18n } from '@/ui/i18n';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { Segmented } from '@/ui/Segmented';
+import { SyncProblem } from '@/ui/SyncProblem';
+import { useStyles } from '@/ui/styles';
 import { useSessionChange } from '@/ui/use-session';
 
 const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
@@ -59,7 +68,9 @@ const LANGUAGES: { value: SpeechLanguage; label: string }[] = [
 
 // "Couldn't save": a refused Workout as its text, a refused exercise by name.
 const failedText = (item: OutboxItem) =>
-  item.kind === 'workout' ? workoutText(cardFromQueued(item)) : `Exercise: ${item.exercise.name} (${categoryName(item.exercise.category)})`;
+  item.kind === 'workout'
+    ? workoutText(cardFromQueued(item))
+    : `Exercise: ${item.exercise.name} (${categoryName(item.exercise.category)})`;
 
 export default function LogScreen() {
   const styles = useStyles();
@@ -68,7 +79,12 @@ export default function LogScreen() {
     { value: 'voice', label: t('modeVoice') },
     { value: 'form', label: t('modeForm') },
   ];
-  const [preferences, setPreferences] = useState<{ mode: LogMode; language: SpeechLanguage; idleMinutes: number; weightUnit: WeightUnit } | null>(null);
+  const [preferences, setPreferences] = useState<{
+    mode: LogMode;
+    language: SpeechLanguage;
+    idleMinutes: number;
+    weightUnit: WeightUnit;
+  } | null>(null);
 
   useEffect(
     () =>
@@ -103,7 +119,10 @@ export default function LogScreen() {
   const [waiting, setWaiting] = useState<OutboxItem[]>([]);
   // The account's own Workouts and the ones still waiting, for last time (cleared when the session changes).
   const [history, setHistory] = useState<{ rows: History | null; waiting: WorkoutCard[] }>({ rows: null, waiting: [] });
-  const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({ exercises: [], aliases: {} });
+  const [catalog, setCatalog] = useState<{ exercises: Exercise[]; aliases: Record<string, string> }>({
+    exercises: [],
+    aliases: {},
+  });
   const [pet, setPet] = useState<PetProfile | null | undefined>(undefined);
   const [partnerProgress, setPartnerProgress] = useState<PartnerProgressMap>({});
   const [skinSaving, setSkinSaving] = useState(false);
@@ -142,7 +161,10 @@ export default function LogScreen() {
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
   // Which editors hold unsaved input, as they report it; enables Finish on an empty Workout.
   const [drafts, setDrafts] = useState({ voice: false, form: false });
-  const voiceDraftChanged = useCallback((voice: boolean) => setDrafts((d) => (d.voice === voice ? d : { ...d, voice })), []);
+  const voiceDraftChanged = useCallback(
+    (voice: boolean) => setDrafts((d) => (d.voice === voice ? d : { ...d, voice })),
+    [],
+  );
   const formDraftChanged = useCallback((form: boolean) => setDrafts((d) => (d.form === form ? d : { ...d, form })), []);
   const draftsDenied = useCallback(() => {
     draftOwner.current.denied();
@@ -174,7 +196,10 @@ export default function LogScreen() {
   );
 
   const refreshCatalog = useCallback(
-    () => forThisSession(services.loadExercises, (loaded) => setCatalog({ exercises: loaded.exercises, aliases: loaded.aliases })),
+    () =>
+      forThisSession(services.loadExercises, (loaded) =>
+        setCatalog({ exercises: loaded.exercises, aliases: loaded.aliases }),
+      ),
     [forThisSession],
   );
 
@@ -183,19 +208,16 @@ export default function LogScreen() {
     [forThisSession],
   );
 
-  const handleCreatePlan = useCallback(
-    async (input: CreateTrainingPlanInput): Promise<boolean> => {
-      const generation = getSession()?.generation;
-      const res = await services.createTrainingPlan(input);
-      if (getSession()?.generation !== generation) return false;
-      if (res.result === 'done' && res.plan) {
-        setTrainingPlans((prev) => [res.plan!, ...prev.filter((p) => p.id !== res.plan!.id)]);
-        return true;
-      }
-      return false;
-    },
-    [],
-  );
+  const handleCreatePlan = useCallback(async (input: CreateTrainingPlanInput): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const res = await services.createTrainingPlan(input);
+    if (getSession()?.generation !== generation) return false;
+    if (res.result === 'done' && res.plan) {
+      setTrainingPlans((prev) => [res.plan!, ...prev.filter((p) => p.id !== res.plan!.id)]);
+      return true;
+    }
+    return false;
+  }, []);
 
   const handleDeletePlan = useCallback(async (planId: string): Promise<boolean> => {
     const generation = getSession()?.generation;
@@ -210,13 +232,12 @@ export default function LogScreen() {
 
   const handlePickPlannedExercise = useCallback(
     (planned: PlannedExercise) => {
-      const ex: Exercise =
-        catalog.exercises.find((e) => e.id === planned.exercise_id) ?? {
-          id: planned.exercise_id,
-          name: planned.exercise,
-          name_ja: planned.exercise_ja || undefined,
-          category: planned.category,
-        };
+      const ex: Exercise = catalog.exercises.find((e) => e.id === planned.exercise_id) ?? {
+        id: planned.exercise_id,
+        name: planned.exercise,
+        name_ja: planned.exercise_ja || undefined,
+        category: planned.category,
+      };
       changeMode('form');
       setFormPrefill({
         exercise: ex,
@@ -259,10 +280,7 @@ export default function LogScreen() {
     [history, catalog.exercises, catalog.aliases],
   );
 
-  const petState = useMemo(
-    () => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]),
-    [history],
-  );
+  const petState = useMemo(() => computePetState([...(history.rows?.workouts ?? []), ...history.waiting]), [history]);
 
   const badgesSummary = useMemo(
     () => computeBadgesAndCollection([...(history.rows?.workouts ?? []), ...history.waiting], new Date(), badgeUnlocks),
@@ -277,9 +295,12 @@ export default function LogScreen() {
     if (!badgesOpen) return;
     const unlockedBadges = badgesSummary.badges.filter((b) => b.unlocked).map((b) => b.id);
     const unlockedCompanions = badgesSummary.collection.filter((c) => c.unlocked).map((c) => c.id);
-    services.syncBadgeUnlocks({ badges: unlockedBadges, companions: unlockedCompanions }).then((res) => {
-      setBadgeUnlocks(res.unlocks);
-    }).catch(() => {});
+    services
+      .syncBadgeUnlocks({ badges: unlockedBadges, companions: unlockedCompanions })
+      .then((res) => {
+        setBadgeUnlocks(res.unlocks);
+      })
+      .catch(() => {});
   }, [badgesOpen]);
 
   const activeCategory = focusCategory ?? (workout ? detectActiveCategory(workout.items) : null);
@@ -306,10 +327,7 @@ export default function LogScreen() {
     const generation = getSession()?.generation;
     setPetLoading(true);
     try {
-      const [loaded, progLoaded] = await Promise.all([
-        services.loadPet(),
-        services.loadPartnerProgress(),
-      ]);
+      const [loaded, progLoaded] = await Promise.all([services.loadPet(), services.loadPartnerProgress()]);
       if (getSession()?.generation !== generation) return;
       if (loaded.result === 'done' || loaded.pet !== null) {
         setPet(loaded.pet);
@@ -428,7 +446,10 @@ export default function LogScreen() {
   });
 
   // One change at a time, only for the session it started in. Resolves true once done on the phone.
-  async function change(work: () => Promise<{ ok: true; workout: OpenWorkout } | { ok: false; error: string } | null>, done?: string): Promise<boolean> {
+  async function change(
+    work: () => Promise<{ ok: true; workout: OpenWorkout } | { ok: false; error: string } | null>,
+    done?: string,
+  ): Promise<boolean> {
     if (busy.current) return false;
     busy.current = true;
     setBusyShown(true);
@@ -452,16 +473,18 @@ export default function LogScreen() {
     }
   }
 
-  const start = () => change(async () => {
-    const started = await services.startWorkout();
-    return started && { ok: true, workout: started };
-  });
-const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
+  const start = () =>
+    change(async () => {
+      const started = await services.startWorkout();
+      return started && { ok: true, workout: started };
+    });
+  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
-  const remove = (itemId: string) => change(async () => {
-    const left = await services.removeWorkoutItem(itemId);
-    return left && { ok: true, workout: left };
-  });
+  const remove = (itemId: string) =>
+    change(async () => {
+      const left = await services.removeWorkoutItem(itemId);
+      return left && { ok: true, workout: left };
+    });
   const repeat = (itemId: string) => {
     noteActivity();
     return change(() => services.repeatWorkoutItem(itemId), t('addedToWorkout'));
@@ -500,7 +523,12 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
   // While speech is still being finalised, it waits ("Still listening — one moment").
   // The editors' handles read their live drafts, not the last render.
   const requestFinish = (choice?: FinishChoice) => {
-    if (!choice && !voiceDraft.current?.hasDraft() && !formDraft.current?.hasDraft() && !voiceDraft.current?.listening?.()) {
+    if (
+      !choice &&
+      !voiceDraft.current?.hasDraft() &&
+      !formDraft.current?.hasDraft() &&
+      !voiceDraft.current?.listening?.()
+    ) {
       setConfirmFinishOpen(true);
       return Promise.resolve();
     }
@@ -619,7 +647,11 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
       <ScreenHeader
         title={t('tabLog')}
         account
-        right={showLanguage && <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />}
+        right={
+          showLanguage && (
+            <Segmented variant="pill" options={LANGUAGES} value={preferences.language} onChange={changeLanguage} />
+          )
+        }
       />
       <ScrollView
         style={styles.scroll}
@@ -628,7 +660,12 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
       >
         {workout === null && (
           <>
-            <Pressable accessibilityRole="button" style={[styles.startButton, busyShown && styles.buttonDisabled]} disabled={busyShown} onPress={start}>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.startButton, busyShown && styles.buttonDisabled]}
+              disabled={busyShown}
+              onPress={start}
+            >
               <Text style={styles.startButtonText}>{t('startWorkout')}</Text>
               <Text style={styles.startButtonHint}>{t('startWorkoutHint')}</Text>
             </Pressable>
@@ -636,7 +673,13 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
               pet={pet}
               state={petState}
               partnerXp={pet ? partnerXpForSpecies(partnerProgress, pet.species, petState.xp) : undefined}
-              skin={pet ? (partnerProgress[pet.species] ? activeSkinForSpecies(partnerProgress, pet.species) : pet.skin) : undefined}
+              skin={
+                pet
+                  ? partnerProgress[pet.species]
+                    ? activeSkinForSpecies(partnerProgress, pet.species)
+                    : pet.skin
+                  : undefined
+              }
               loading={petLoading}
               badgeCount={badgesSummary.unlockedBadgeCount}
               onPressBadges={() => setBadgesOpen(true)}
@@ -645,7 +688,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 setPetPickerOpen(true);
               }}
             />
-        </>
+          </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
           <View style={styles.card}>
@@ -680,9 +723,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
           <>
             <View style={styles.card}>
               <Text style={styles.dayTitle}>{t('staleTitle')}</Text>
-              <Text style={styles.note}>
-                {t('staleBody', { duration: formatMinutes(minutesSince(workout, now)) })}
-              </Text>
+              <Text style={styles.note}>{t('staleBody', { duration: formatMinutes(minutesSince(workout, now)) })}</Text>
             </View>
           </>
         )}
@@ -718,7 +759,11 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 onSkipToday={() => setSuggestionsDismissed(true)}
               />
             ) : (
-              <Pressable accessibilityRole="button" style={styles.textLinkButton} onPress={() => setSuggestionsDismissed(false)}>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.textLinkButton}
+                onPress={() => setSuggestionsDismissed(false)}
+              >
                 <Text style={styles.textLink}>{t('showSuggestions')}</Text>
               </Pressable>
             )}
@@ -773,10 +818,18 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                   <Text style={styles.buttonText}>{t('addAndFinish')}</Text>
                 </Pressable>
                 <View style={styles.buttonRow}>
-                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('without')}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.softButton, styles.buttonInRow]}
+                    onPress={() => requestFinish('without')}
+                  >
                     <Text style={styles.softButtonText}>{t('finishWithoutThem')}</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" style={[styles.softButton, styles.buttonInRow]} onPress={() => requestFinish('cancel')}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.softButton, styles.buttonInRow]}
+                    onPress={() => requestFinish('cancel')}
+                  >
                     <Text style={styles.softButtonText}>{t('cancel')}</Text>
                   </Pressable>
                 </View>
@@ -831,12 +884,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
           </View>
         )}
       </ScrollView>
-      <BadgesModal
-        visible={badgesOpen}
-        summary={badgesSummary}
-        pet={pet}
-        onClose={() => setBadgesOpen(false)}
-      />
+      <BadgesModal visible={badgesOpen} summary={badgesSummary} pet={pet} onClose={() => setBadgesOpen(false)} />
       <PetPickerModal
         visible={petPickerOpen}
         initialPet={pet ?? null}
@@ -852,9 +900,11 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
               .map((c) => c.id as PetSpecies),
           ])
         }
-        unlockHints={Object.fromEntries(
-          badgesSummary.collection.map((c) => [c.id, c.unlockHint]),
-        ) as Partial<Record<PetSpecies, string>>}
+        unlockHints={
+          Object.fromEntries(badgesSummary.collection.map((c) => [c.id, c.unlockHint])) as Partial<
+            Record<PetSpecies, string>
+          >
+        }
         saving={petSaving}
         skinSaving={skinSaving}
         error={petError}
@@ -871,17 +921,24 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
           pet
             ? {
                 ...pet,
-                skin: partnerProgress[pet.species]
-                  ? activeSkinForSpecies(partnerProgress, pet.species)
-                  : pet.skin,
+                skin: partnerProgress[pet.species] ? activeSkinForSpecies(partnerProgress, pet.species) : pet.skin,
               }
             : null
         }
         onClose={() => setGuideExercise(null)}
       />
-      <Modal visible={confirmFinishOpen} transparent animationType="fade" onRequestClose={() => setConfirmFinishOpen(false)}>
+      <Modal
+        visible={confirmFinishOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmFinishOpen(false)}
+      >
         <View style={styles.modalOverlay}>
-          <Pressable accessibilityLabel={t('keepTraining')} style={styles.backdrop} onPress={() => setConfirmFinishOpen(false)} />
+          <Pressable
+            accessibilityLabel={t('keepTraining')}
+            style={styles.backdrop}
+            onPress={() => setConfirmFinishOpen(false)}
+          />
           <View style={[styles.card, styles.modalCard]}>
             <Text style={styles.dayTitle}>{t('confirmFinishTitle')}</Text>
             <Text style={styles.note}>

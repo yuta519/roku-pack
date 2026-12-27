@@ -125,9 +125,7 @@ export function toggleFollow(state: CommunityState, memberId: string): Community
   const id = cleanHandle(memberId);
   if (!id) return state;
   const exists = state.followingIds.includes(id);
-  const nextFollowing = exists
-    ? state.followingIds.filter((x) => x !== id)
-    : uniqueSorted([...state.followingIds, id]);
+  const nextFollowing = exists ? state.followingIds.filter((x) => x !== id) : uniqueSorted([...state.followingIds, id]);
   return { ...state, followingIds: nextFollowing };
 }
 
@@ -272,8 +270,6 @@ export function setSessionRsvp(
   if (!memberId) return state;
   return {
     ...state,
-    sessions: state.sessions.map((s) =>
-      s.id === sessionId ? { ...s, rsvps: { ...s.rsvps, [memberId]: status } } : s,
-    ),
+    sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, rsvps: { ...s.rsvps, [memberId]: status } } : s)),
   };
 }

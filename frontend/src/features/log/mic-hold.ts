@@ -1,5 +1,5 @@
-import type { HoldSession, SpeechError } from '@/infra/speech';
 import { speechErrorMessage } from '@/features/log/speech-messages';
+import type { HoldSession, SpeechError } from '@/infra/speech';
 
 // A press shorter than this does not record; the screen shows "Hold to talk".
 export const QUICK_TAP_MS = 300;
@@ -38,7 +38,14 @@ export function createMicHold(deps: {
   return {
     press() {
       if (hold) return;
-      const current: Hold = { session: null, pressedAt: deps.now(), released: false, endedEarly: false, textBeforeRelease: '', ended: false };
+      const current: Hold = {
+        session: null,
+        pressedAt: deps.now(),
+        released: false,
+        endedEarly: false,
+        textBeforeRelease: '',
+        ended: false,
+      };
       hold = current;
       deps.showMessage(null);
       deps.setListening(true);

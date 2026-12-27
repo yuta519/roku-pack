@@ -1,26 +1,25 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-
-import type { Exercise, WorkoutCard as Card, WorkoutComment, WorkoutSet } from '@/infra/api-client';
-import { getSession, getSignedInUser } from '@/infra/auth';
-import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
-import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
-import { detectWeightPrs } from '@/domain/progress';
 import type { PetProfile } from '@/domain/pet/pet';
+import { detectWeightPrs } from '@/domain/progress';
 import type { WeightUnit } from '@/domain/weight-unit';
-import { AccountChangedError, services, type SyncResult } from '@/infra/services';
-import type { SpeechLanguage } from '@/infra/speech';
-import { useI18n } from '@/ui/i18n';
-import { useStyles } from '@/ui/styles';
-import { useTheme } from '@/ui/theme';
-import { ScreenHeader } from '@/ui/ScreenHeader';
-import { SyncProblem } from '@/ui/SyncProblem';
-import { useSessionChange } from '@/ui/use-session';
 import { AnalyticsView } from '@/features/history/AnalyticsView';
 import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
 import { ProgressView } from '@/features/history/ProgressView';
+import type { WorkoutCard as Card, Exercise, WorkoutComment, WorkoutSet } from '@/infra/api-client';
+import { getSession, getSignedInUser } from '@/infra/auth';
+import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
+import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
+import { AccountChangedError, type SyncResult, services } from '@/infra/services';
+import type { SpeechLanguage } from '@/infra/speech';
+import { useI18n } from '@/ui/i18n';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { SyncProblem } from '@/ui/SyncProblem';
+import { useStyles } from '@/ui/styles';
+import { useTheme } from '@/ui/theme';
+import { useSessionChange } from '@/ui/use-session';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
@@ -30,9 +29,10 @@ const startedMs = (card: Card) => Date.parse(card.started_at) || 0;
 // The user's own Workouts, newest first; one still waiting to be sent shows once, as waiting.
 function historyRows(waiting: Card[], saved: Card[]): Row[] {
   const waitingIds = new Set(waiting.map((c) => c.id));
-  return [...waiting.map((card) => ({ card, waiting: true })), ...saved.filter((c) => !waitingIds.has(c.id)).map((card) => ({ card, waiting: false }))].sort(
-    (a, b) => startedMs(b.card) - startedMs(a.card),
-  );
+  return [
+    ...waiting.map((card) => ({ card, waiting: true })),
+    ...saved.filter((c) => !waitingIds.has(c.id)).map((card) => ({ card, waiting: false })),
+  ].sort((a, b) => startedMs(b.card) - startedMs(a.card));
 }
 
 export default function HistoryScreen() {
@@ -140,7 +140,9 @@ export default function HistoryScreen() {
         if (getSession()?.generation !== generation) return;
         if (res.result === 'done') {
           if (res.converted === 0) {
-            setConvertNotice('No sets could be matched from those voice notes. Check Apps Script Executions logs for details.');
+            setConvertNotice(
+              'No sets could be matched from those voice notes. Check Apps Script Executions logs for details.',
+            );
           }
           await load();
         } else if (res.result === 'failed') {
@@ -243,7 +245,10 @@ export default function HistoryScreen() {
         setRows((current) =>
           current.map((r) =>
             r.card.id === card.id
-              ? { ...r, card: { ...r.card, comments: (r.card.comments ?? []).map((c) => (c.id === tempId ? saved : c)) } }
+              ? {
+                  ...r,
+                  card: { ...r.card, comments: (r.card.comments ?? []).map((c) => (c.id === tempId ? saved : c)) },
+                }
               : r,
           ),
         );
@@ -303,7 +308,11 @@ export default function HistoryScreen() {
   const shown = selected ? rows.filter((row) => row.card.date === selected) : rows;
   const headerControls = (
     <>
-      {result === 'failed' ? <Text style={styles.warning}>{t('historyLoadError')}</Text> : <SyncProblem result={result} onSignedIn={load} />}
+      {result === 'failed' ? (
+        <Text style={styles.warning}>{t('historyLoadError')}</Text>
+      ) : (
+        <SyncProblem result={result} onSignedIn={load} />
+      )}
       {convertNotice && <Text style={styles.warning}>{convertNotice}</Text>}
       {result !== 'notMember' && (
         <View style={styles.segmented}>
@@ -313,7 +322,9 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'workouts' }}
           >
-            <Text style={[styles.segmentText, tab === 'workouts' && styles.segmentTextSelected]}>{t('segmentWorkouts')}</Text>
+            <Text style={[styles.segmentText, tab === 'workouts' && styles.segmentTextSelected]}>
+              {t('segmentWorkouts')}
+            </Text>
           </Pressable>
           <Pressable
             style={[styles.segment, tab === 'progress' && styles.segmentSelected]}
@@ -321,7 +332,9 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'progress' }}
           >
-            <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>{t('segmentProgress')}</Text>
+            <Text style={[styles.segmentText, tab === 'progress' && styles.segmentTextSelected]}>
+              {t('segmentProgress')}
+            </Text>
           </Pressable>
           <Pressable
             style={[styles.segment, tab === 'analytics' && styles.segmentSelected]}
@@ -329,7 +342,9 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'analytics' }}
           >
-            <Text style={[styles.segmentText, tab === 'analytics' && styles.segmentTextSelected]}>{t('segmentAnalytics')}</Text>
+            <Text style={[styles.segmentText, tab === 'analytics' && styles.segmentTextSelected]}>
+              {t('segmentAnalytics')}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -345,7 +360,11 @@ export default function HistoryScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('refresh')}
             disabled={refreshing}
-            style={[styles.headerButton, refreshing && styles.buttonDisabled, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+            style={[
+              styles.headerButton,
+              refreshing && styles.buttonDisabled,
+              { flexDirection: 'row', alignItems: 'center', gap: 6 },
+            ]}
             onPress={handleRefresh}
           >
             {refreshing ? (
@@ -445,7 +464,9 @@ export default function HistoryScreen() {
           }
           ListEmptyComponent={
             result === 'notMember' ? undefined : (
-              <Text style={styles.note}>{refreshing ? t('loading') : selected ? t('noWorkoutOnDay') : t('noWorkoutsYet')}</Text>
+              <Text style={styles.note}>
+                {refreshing ? t('loading') : selected ? t('noWorkoutOnDay') : t('noWorkoutsYet')}
+              </Text>
             )
           }
           renderItem={({ item }) => (

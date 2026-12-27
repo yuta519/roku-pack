@@ -2,15 +2,15 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
+  type CommunitiesState,
+  type CommunityEventRsvp,
+  type CommunityVisibility,
   canJoinCommunityEvent,
   createCommunity,
   createCommunityEvent,
   joinCommunity,
   leaveCommunity,
   rsvpCommunityEvent,
-  type CommunitiesState,
-  type CommunityEventRsvp,
-  type CommunityVisibility,
 } from '@/domain/communities';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
@@ -278,7 +278,8 @@ export function CommunitiesModal(props: {
             )}
 
             <Text style={styles.notifMeta}>
-             Communities & events are separate from mutual-only Gym Groups (issue 102). Phase 2 syncs to Google Sheets when online with graceful offline fallback.
+              Communities & events are separate from mutual-only Gym Groups (issue 102). Phase 2 syncs to Google Sheets
+              when online with graceful offline fallback.
             </Text>
           </ScrollView>
         </View>

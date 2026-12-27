@@ -1,10 +1,10 @@
-import type { Exercise } from '@/infra/api-client';
-import { exerciseDisplayName } from '@/domain/exercises';
-import type { SpeechLanguage } from '@/infra/speech';
 import type { Category } from '@/domain/categories';
 import type { NewSet } from '@/domain/current-workout';
+import { exerciseDisplayName } from '@/domain/exercises';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 import { KG_PER_LB, toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
+import type { Exercise } from '@/infra/api-client';
+import type { SpeechLanguage } from '@/infra/speech';
 
 // What the boxes hold, as typed.
 export type FormSet = { reps: string; kg: string };
@@ -15,10 +15,19 @@ export type FormExercise = { id: number; category: Category | null; exercise: Ex
 export type FormResult = { ok: true; sets: NewSet[] } | { ok: false; error: string };
 
 let lastCardId = 0;
-export const emptyExercise = (): FormExercise => ({ id: ++lastCardId, category: null, exercise: null, sets: [{ reps: '', kg: '' }] });
+export const emptyExercise = (): FormExercise => ({
+  id: ++lastCardId,
+  category: null,
+  exercise: null,
+  sets: [{ reps: '', kg: '' }],
+});
 
 // "Use" on the last-time line: the card's sets become last time's sets.
-export const withLastSets = (exercise: FormExercise, sets: { reps: number; weight_kg: number }[], unit: WeightUnit = 'kg'): FormExercise => ({
+export const withLastSets = (
+  exercise: FormExercise,
+  sets: { reps: number; weight_kg: number }[],
+  unit: WeightUnit = 'kg',
+): FormExercise => ({
   ...exercise,
   sets: sets.map((set) => ({ reps: String(set.reps), kg: String(toDisplayWeight(set.weight_kg, unit)) })),
 });
@@ -38,13 +47,20 @@ export type Undo = { cardId: number; sets: FormSet[]; expiresAt: number } | null
 type PastSets = { reps: number; weight_kg: number }[];
 
 // "Use": the card's sets become last time's. Undo is offered only if the card had typed sets.
-export function applyLastTime(exercises: FormExercise[], cardId: number, last: PastSets, now: number, unit: WeightUnit = 'kg') {
+export function applyLastTime(
+  exercises: FormExercise[],
+  cardId: number,
+  last: PastSets,
+  now: number,
+  unit: WeightUnit = 'kg',
+) {
   const card = exercises.find((e) => e.id === cardId);
   const undo: Undo = card && hasTypedSets(card) ? { cardId, sets: card.sets, expiresAt: now + UNDO_MS } : null;
   return { exercises: exercises.map((e) => (e.id === cardId ? withLastSets(e, last, unit) : e)), undo };
 }
 
-export const isUndoActive = (undo: Undo, now: number): undo is NonNullable<Undo> => undo !== null && now < undo.expiresAt;
+export const isUndoActive = (undo: Undo, now: number): undo is NonNullable<Undo> =>
+  undo !== null && now < undo.expiresAt;
 
 // Puts the typed sets back on that card only. Unchanged if Undo has expired or the card is gone.
 export function undoLastTime(exercises: FormExercise[], undo: Undo, now: number): FormExercise[] {
@@ -94,7 +110,11 @@ export function parseKg(text: string): number | null {
 }
 
 // The sets of one form Save, in card order. Errors name the card and set as shown on screen.
-export function readForm(exercises: FormExercise[], language: SpeechLanguage = 'en-US', unit: WeightUnit = 'kg'): FormResult {
+export function readForm(
+  exercises: FormExercise[],
+  language: SpeechLanguage = 'en-US',
+  unit: WeightUnit = 'kg',
+): FormResult {
   const sets: NewSet[] = [];
   const maxDisplay = unit === 'lb' ? Math.floor(MAX_KG / KG_PER_LB) : MAX_KG;
 
@@ -111,10 +131,18 @@ export function readForm(exercises: FormExercise[], language: SpeechLanguage = '
       if (reps === null) return { ok: false, error: `${place}: reps must be a whole number from 1 to ${MAX_REPS}.` };
       const kg = parseWeightKg(set.kg, unit);
       if (kg === null) return { ok: false, error: `${place}: weight must be from 0 to ${maxDisplay} ${unit}.` };
-      sets.push({ exercise_id: exercise.id, exercise: exercise.name, exercise_ja: exercise.name_ja, category: exercise.category, reps, weight_kg: kg });
+      sets.push({
+        exercise_id: exercise.id,
+        exercise: exercise.name,
+        exercise_ja: exercise.name_ja,
+        category: exercise.category,
+        reps,
+        weight_kg: kg,
+      });
       count += 1;
     }
-    if (count === 0) return { ok: false, error: `${exerciseDisplayName(exercise, language)}: add at least one set with reps.` };
+    if (count === 0)
+      return { ok: false, error: `${exerciseDisplayName(exercise, language)}: add at least one set with reps.` };
   }
 
   if (sets.length === 0) return { ok: false, error: 'Pick an exercise and add at least one set with reps.' };

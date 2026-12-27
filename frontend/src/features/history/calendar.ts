@@ -5,7 +5,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export const monthKey = (year: number, month: number) => `${year}-${pad(month + 1)}`;
 
 // month is 0-based, like Date. activeDates and today are "2026-12-19" local dates.
-export function monthCells(year: number, month: number, activeDates: ReadonlySet<string>, today: string): CalendarCell[] {
+export function monthCells(
+  year: number,
+  month: number,
+  activeDates: ReadonlySet<string>,
+  today: string,
+): CalendarCell[] {
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells: CalendarCell[] = Array.from({ length: firstWeekday }, () => null);

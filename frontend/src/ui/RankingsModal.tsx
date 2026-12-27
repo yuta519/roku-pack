@@ -1,23 +1,20 @@
 import { useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import {
-  AGE_BRACKETS,
-  type AgeBracket,
-} from '@/domain/editable-profile';
+import { AGE_BRACKETS, type AgeBracket } from '@/domain/editable-profile';
 import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
 import {
   computeRankings,
-  resolveVisibleRankingProfile,
   type RankEntry,
   type RankMetric,
   type RankProfileEntry,
   type RankWindow,
+  resolveVisibleRankingProfile,
 } from '@/domain/rankings';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { FeedItem } from '@/domain/workout/types';
 import { Avatar } from '@/ui/Avatar';
-import { useI18n, type I18nKey } from '@/ui/i18n';
+import { type I18nKey, useI18n } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
@@ -167,33 +164,30 @@ export function RankingsModal(props: {
                       >
                         {entry.rank}
                       </Text>
-                      <Avatar
-                        name={entry.author}
-                        picture={entry.isYou ? currentUserPicture : undefined}
-                        size={36}
-                      />
+                      <Avatar name={entry.author} picture={entry.isYou ? currentUserPicture : undefined} size={36} />
                       <View style={styles.notifBody}>
                         <Text style={styles.notifMessage}>{displayName}</Text>
-                        {entry.authorPet && (() => {
-                          const avatar = partnerAvatar(entry.authorPet.species, entry.authorPet.skin);
-                          return (
-                            <View style={[styles.petMiniBadge, { alignSelf: 'flex-start', marginTop: 2 }]}>
-                              {avatar && (
-                                <Image
-                                  source={avatar}
-                                  style={styles.petMiniAvatar}
-                                  resizeMode="cover"
-                                  accessibilityElementsHidden
-                                  importantForAccessibility="no"
-                                />
-                              )}
-                              <Text style={styles.petMiniBadgeText}>
-                                {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
-                                {entry.authorPet.name} · Lv.{entry.authorPet.level}
-                              </Text>
-                            </View>
-                          );
-                        })()}
+                        {entry.authorPet &&
+                          (() => {
+                            const avatar = partnerAvatar(entry.authorPet.species, entry.authorPet.skin);
+                            return (
+                              <View style={[styles.petMiniBadge, { alignSelf: 'flex-start', marginTop: 2 }]}>
+                                {avatar && (
+                                  <Image
+                                    source={avatar}
+                                    style={styles.petMiniAvatar}
+                                    resizeMode="cover"
+                                    accessibilityElementsHidden
+                                    importantForAccessibility="no"
+                                  />
+                                )}
+                                <Text style={styles.petMiniBadgeText}>
+                                  {!avatar && petStarter ? `${petStarter.emoji} ` : ''}
+                                  {entry.authorPet.name} · Lv.{entry.authorPet.level}
+                                </Text>
+                              </View>
+                            );
+                          })()}
                       </View>
                       <Text style={styles.notifMeta}>{formatRankValue(entry, metric, t)}</Text>
                     </View>

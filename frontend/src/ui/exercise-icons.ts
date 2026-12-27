@@ -61,7 +61,7 @@ function normalizeExerciseName(name?: string): string {
 
 export function exerciseIcon(name?: string, _category?: string): ImageSourcePropType {
   const key = normalizeExerciseName(name);
-  if (key && Object.prototype.hasOwnProperty.call(EXERCISE_ICONS, key)) {
+  if (key && Object.hasOwn(EXERCISE_ICONS, key)) {
     return EXERCISE_ICONS[key];
   }
   return DEFAULT_EXERCISE_ICON;

@@ -1,4 +1,8 @@
-import { sanitizeEditableProfile, type EditableMemberProfile, type VisibleProfileSnapshot } from '@/domain/editable-profile';
+import {
+  type EditableMemberProfile,
+  sanitizeEditableProfile,
+  type VisibleProfileSnapshot,
+} from '@/domain/editable-profile';
 import { isPetSpecies } from '@/domain/pet/pet';
 import { computeRankings } from '@/domain/rankings';
 import type { FeedItem } from '@/domain/workout/types';
@@ -26,7 +30,15 @@ describe('computeRankings', () => {
       isYou: false,
       started_at: '2026-12-25T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Bench', exercise_ja: '', category: 'chest', position: 1, reps: 10, weight_kg: 50 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Bench',
+          exercise_ja: '',
+          category: 'chest',
+          position: 1,
+          reps: 10,
+          weight_kg: 50,
+        },
         { exercise_id: 'e2', exercise: 'Row', exercise_ja: '', category: 'back', position: 2, reps: 8, weight_kg: 50 },
       ],
     }),
@@ -36,7 +48,15 @@ describe('computeRankings', () => {
       isYou: false,
       started_at: '2026-12-22T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Bench', exercise_ja: '', category: 'chest', position: 1, reps: 5, weight_kg: 60 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Bench',
+          exercise_ja: '',
+          category: 'chest',
+          position: 1,
+          reps: 5,
+          weight_kg: 60,
+        },
       ],
     }),
     makeItem({
@@ -45,8 +65,24 @@ describe('computeRankings', () => {
       isYou: true,
       started_at: '2026-12-24T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Squat', exercise_ja: '', category: 'legs', position: 1, reps: 10, weight_kg: 100 },
-        { exercise_id: 'e1', exercise: 'Squat', exercise_ja: '', category: 'legs', position: 2, reps: 10, weight_kg: 100 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Squat',
+          exercise_ja: '',
+          category: 'legs',
+          position: 1,
+          reps: 10,
+          weight_kg: 100,
+        },
+        {
+          exercise_id: 'e1',
+          exercise: 'Squat',
+          exercise_ja: '',
+          category: 'legs',
+          position: 2,
+          reps: 10,
+          weight_kg: 100,
+        },
       ],
     }),
     // Within last 30 days, outside last 7 days
@@ -56,7 +92,15 @@ describe('computeRankings', () => {
       isYou: false,
       started_at: '2026-12-10T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Deadlift', exercise_ja: '', category: 'back', position: 1, reps: 5, weight_kg: 120 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Deadlift',
+          exercise_ja: '',
+          category: 'back',
+          position: 1,
+          reps: 5,
+          weight_kg: 120,
+        },
       ],
     }),
     // Older than 30 days
@@ -66,7 +110,15 @@ describe('computeRankings', () => {
       isYou: false,
       started_at: '2026-11-10T10:00:00.000Z',
       sets: [
-        { exercise_id: 'e1', exercise: 'Deadlift', exercise_ja: '', category: 'back', position: 1, reps: 5, weight_kg: 120 },
+        {
+          exercise_id: 'e1',
+          exercise: 'Deadlift',
+          exercise_ja: '',
+          category: 'back',
+          position: 1,
+          reps: 5,
+          weight_kg: 120,
+        },
       ],
     }),
   ];

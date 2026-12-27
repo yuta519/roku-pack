@@ -1,16 +1,18 @@
-import {
-  appendExerciseSet,
-  buildUpdatedSets,
-  duplicateSetAt,
-  removeSetAt,
-  toEditableSets,
-} from '@/domain/edit-sets';
+import { appendExerciseSet, buildUpdatedSets, duplicateSetAt, removeSetAt, toEditableSets } from '@/domain/edit-sets';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 
 test('toEditableSets sorts by position and formats reps/kg as strings', () => {
   const editable = toEditableSets([
     { exercise_id: 'ex2', exercise: 'Squat', category: 'legs', position: 2, reps: 5, weight_kg: 100 },
-    { exercise_id: 'ex1', exercise: 'Bench press', exercise_ja: 'ベンチプレス', category: 'chest', position: 1, reps: 10, weight_kg: 62.5 },
+    {
+      exercise_id: 'ex1',
+      exercise: 'Bench press',
+      exercise_ja: 'ベンチプレス',
+      category: 'chest',
+      position: 1,
+      reps: 10,
+      weight_kg: 62.5,
+    },
   ]);
 
   expect(editable).toEqual([
@@ -36,7 +38,10 @@ test('buildUpdatedSets parses valid reps and kg (including comma decimals and bl
 
 test('buildUpdatedSets rejects invalid reps or weight with localized exercise label', () => {
   expect(
-    buildUpdatedSets([{ exercise_id: 'ex1', exercise: 'Bench press', exercise_ja: 'ベンチプレス', reps: '0', kg: '60' }], 'ja-JP'),
+    buildUpdatedSets(
+      [{ exercise_id: 'ex1', exercise: 'Bench press', exercise_ja: 'ベンチプレス', reps: '0', kg: '60' }],
+      'ja-JP',
+    ),
   ).toEqual({
     ok: false,
     error: `ベンチプレス set 1: reps must be 1–${WORKOUT_LIMITS.reps}.`,

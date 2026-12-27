@@ -16,7 +16,14 @@ const ex = (id: string, name: string, category: Exercise['category'], name_ja?: 
   name_ja,
 });
 
-const s = (exercise_id: string, exercise: string, category: string, position: number, reps: number, weight_kg: number): CardSet => ({
+const s = (
+  exercise_id: string,
+  exercise: string,
+  category: string,
+  position: number,
+  reps: number,
+  weight_kg: number,
+): CardSet => ({
   exercise_id,
   exercise,
   category,

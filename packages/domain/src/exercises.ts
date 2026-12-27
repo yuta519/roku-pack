@@ -12,7 +12,10 @@ export const exerciseDisplayName = (exercise: { name: string; name_ja?: string }
   language === 'ja-JP' && exercise.name_ja ? exercise.name_ja : exercise.name;
 
 // Both names an exercise answers to (search and same-name checks match either).
-export const exerciseNames = (exercise: Exercise): string[] => [exercise.name, ...(exercise.name_ja ? [exercise.name_ja] : [])];
+export const exerciseNames = (exercise: Exercise): string[] => [
+  exercise.name,
+  ...(exercise.name_ja ? [exercise.name_ja] : []),
+];
 
 export const findSameName = (catalog: Exercise[], category: Category, name: string) =>
   catalog.find((e) => e.category === category && exerciseNames(e).some((n) => nameKey(n) === nameKey(name)));
@@ -62,7 +65,10 @@ export function recentExercises(
 }
 
 // The loaded catalog with the exercises still waiting to be sent.
-export const mergeCatalog = (loaded: Exercise[], waiting: Exercise[]) => [...loaded, ...waiting.filter((w) => !loaded.some((e) => e.id === w.id))];
+export const mergeCatalog = (loaded: Exercise[], waiting: Exercise[]) => [
+  ...loaded,
+  ...waiting.filter((w) => !loaded.some((e) => e.id === w.id)),
+];
 
 // How "+ Add exercise" shows for a search: not at all (empty, or the name is listed), as the button when
 // nothing matches, or as a small link below the matches.
@@ -76,7 +82,8 @@ function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
-    for (let j = 1; j <= b.length; j++) current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++)
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
     previous = current;
   }
   return previous[b.length];
@@ -90,7 +97,12 @@ export function closeMatch(catalog: Exercise[], category: Category, typed: strin
   let best: { exercise: Exercise; distance: number } | undefined;
   for (const exercise of catalog) {
     if (exercise.category !== category) continue;
-    const distance = Math.min(...exerciseNames(exercise).map((n) => { const other = nameKey(n); return other.startsWith(key) ? 0 : editDistance(key, other); }));
+    const distance = Math.min(
+      ...exerciseNames(exercise).map((n) => {
+        const other = nameKey(n);
+        return other.startsWith(key) ? 0 : editDistance(key, other);
+      }),
+    );
     if (distance <= 2 && (!best || distance < best.distance)) best = { exercise, distance };
   }
   return best?.exercise;
