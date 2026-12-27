@@ -380,6 +380,14 @@ export const EN = {
   rankingsEmpty: 'No loaded workouts in this filter yet.',
   rankingsEmptyRatio: 'No members with visible body weight in this filter yet.',
   rankingsOptInTip: 'Opt in by setting Region, Age bracket, or Weight to Friends in your Profile.',
+
+  // Exercise Guides
+  guideButton: 'Guide',
+  guidePartnerTitle: "{name}'s Guide",
+  guideTargetMuscles: 'Target muscles',
+  guideFormSteps: 'Form steps',
+  guidePartnerTips: 'Coaching tips',
+  guideYourStats: 'Your stats',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -754,6 +762,14 @@ export const JA: Record<I18nKey, string> = {
   rankingsEmpty: '該当するワークアウトがまだありません。',
   rankingsEmptyRatio: 'この条件で体重を公開しているメンバーがいません。',
   rankingsOptInTip: 'プロフィールで地域・年代・体重を「仲間」に公開するとランキングに参加できます。',
+
+  // Exercise Guides
+  guideButton: 'ガイド',
+  guidePartnerTitle: '{name}のフォーム解説',
+  guideTargetMuscles: '対象部位',
+  guideFormSteps: 'フォーム手順',
+  guidePartnerTips: 'コツ・注意点',
+  guideYourStats: 'あなたの記録',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {
