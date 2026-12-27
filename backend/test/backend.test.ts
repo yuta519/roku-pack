@@ -1602,6 +1602,83 @@ describe('open_communities', () => {
     expect(serialized).not.toContain('google_sub');
   });
 });
+
+describe('suggestWorkoutsAi', () => {
+  const geminiJson = (payload: unknown) => ({
+    status: 200,
+    body: JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }],
+    }),
+  });
+
+  test('falls back cleanly when GEMINI_API_KEY is missing', () => {
+    const t = setup();
+    expect(t.call({ action: 'suggestWorkoutsAi', idToken: TOKENS.a, dateKey: '2026-12-26' })).toEqual({
+      ok: true,
+      source: 'fallback',
+      reason: 'gemini_unconfigured',
+      suggestions: [],
+    });
+  });
+
+  test('filters AI suggestions strictly against catalog, clamps bounds, and sends no PII in prompt', () => {
+    const t = setup();
+    t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    let capturedPrompt = '';
+    const res = t.call(
+      { action: 'suggestWorkoutsAi', idToken: TOKENS.a, dateKey: '2026-12-26' },
+      {
+        geminiApiKey: 'test-key',
+        fetchGemini: (prompt: string) => {
+          capturedPrompt = prompt;
+          return geminiJson([
+            {
+              title: 'Upper Body Focus',
+              reason: 'Balanced push session',
+              exercises: [
+                { exercise_id: ID.bench, sets: 99, reps: 8, weight_kg: 60 },
+                { exercise_id: 'unknown-fake-id', sets: 3, reps: 10, weight_kg: 20 },
+              ],
+            },
+          ]);
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.source).toBe('ai');
+    expect(res.reason).toBeNull();
+    expect(res.suggestions).toHaveLength(1);
+    expect(res.suggestions[0].exercises).toHaveLength(1);
+    expect(res.suggestions[0].exercises[0]).toMatchObject({ exercise_id: ID.bench, sets: 3, reps: 8, weight_kg: 60 });
+    expect(capturedPrompt).not.toContain('member-a@example.com');
+    expect(capturedPrompt).not.toContain(aId);
+  });
+
+  test('falls back cleanly on HTTP errors or malformed Gemini JSON', () => {
+    const t = setup();
+    expect(
+      t.call(
+        { action: 'suggestWorkoutsAi', idToken: TOKENS.a },
+        { geminiApiKey: 'test-key', fetchGemini: () => ({ status: 429, body: 'rate limited' }) },
+      ),
+    ).toEqual({ ok: true, source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+
+    expect(
+      t.call(
+        { action: 'suggestWorkoutsAi', idToken: TOKENS.a },
+        {
+          geminiApiKey: 'test-key',
+          fetchGemini: () => ({
+            status: 200,
+            body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'not json' }] } }] }),
+          }),
+        },
+      ),
+    ).toEqual({ ok: true, source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+  });
+});
+
 describe('exercises catalog cache', () => {
   test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {
     const t = setup();
