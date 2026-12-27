@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Image, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
+  levelFromXp,
   MAX_PET_NAME_CHARS,
   PET_SPECIES_LIST,
   PET_STARTERS,
@@ -9,6 +10,14 @@ import {
   type PetProfile,
   type PetSpecies,
 } from '@/domain/pet/pet';
+import {
+  activeSkinForSpecies,
+  isSkinUnlocked,
+  PARTNER_SKIN_CATALOG,
+  partnerXpForSpecies,
+  type PartnerProgressMap,
+  type PartnerSkinId,
+} from '@/domain/pet/skins';
 import { useI18n, type I18nKey } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
@@ -23,12 +32,16 @@ const SPECIES_KEYS: Record<PetSpecies, I18nKey> = {
 export function PetPickerModal(props: {
   visible: boolean;
   initialPet: PetProfile | null;
+  progress: PartnerProgressMap;
+  personalXp: number;
   saving?: boolean;
+  skinSaving?: boolean;
   error?: string | null;
   onSave: (pet: PetProfile) => void;
+  onSelectSkin: (species: PetSpecies, skin: PartnerSkinId) => Promise<void>;
   onClose: () => void;
 }) {
-  const { visible, initialPet, saving, error: externalError, onSave, onClose } = props;
+  const { visible, initialPet, progress, personalXp, saving, skinSaving, error: externalError, onSave, onSelectSkin, onClose } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t } = useI18n();
@@ -60,16 +73,18 @@ export function PetPickerModal(props: {
       return;
     }
     setLocalError(null);
-    onSave({ species, name: validation.name });
+    onSave({ species, name: validation.name, skin: activeSkinForSpecies(progress, species) });
   }
 
+  const selectedXp = partnerXpForSpecies(progress, species, 0);
+  const selectedSkin = activeSkinForSpecies(progress, species);
   const errorMessage = localError ?? externalError ?? null;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={onClose} />
-        <View style={[styles.card, { width: '100%', maxWidth: 420 }]}>
+        <View style={[styles.card, { width: '100%', maxWidth: 420, maxHeight: '88%' }]}>
           <View style={styles.calendarHeader}>
             <Text style={styles.menuName}>{initialPet ? t('editPartnerTitle') : t('choosePartnerButton')}</Text>
             <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
@@ -77,23 +92,30 @@ export function PetPickerModal(props: {
             </Pressable>
           </View>
 
-          <Text style={styles.notifSectionTitle}>{t('petSpecies')}</Text>
-          <View style={styles.petStarterRow} accessibilityRole="radiogroup">
-            {PET_SPECIES_LIST.map((sp) => {
-              const starter = PET_STARTERS[sp];
-              const selected = species === sp;
-              return (
-                <Pressable
-                  key={sp}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  disabled={saving}
-                  style={[styles.petStarterOption, selected && styles.petStarterOptionSelected]}
-                  onPress={() => selectSpecies(sp)}
-                >
-                  {(() => {
-                    const avatar = partnerAvatar(sp);
-                    return avatar ? (
+          <ScrollView contentContainerStyle={{ gap: 12 }}>
+            <View style={styles.petPersonalXpBadge}>
+              <Text style={styles.petPersonalXpText}>{t('personalXpLabel', { xp: personalXp })}</Text>
+            </View>
+
+            <Text style={styles.notifSectionTitle}>{t('petSpecies')}</Text>
+            <View style={styles.petStarterRow} accessibilityRole="radiogroup">
+              {PET_SPECIES_LIST.map((sp) => {
+                const starter = PET_STARTERS[sp];
+                const selected = species === sp;
+                const spXp = partnerXpForSpecies(progress, sp, 0);
+                const spLevel = levelFromXp(spXp).level;
+                const spSkin = activeSkinForSpecies(progress, sp);
+                const avatar = partnerAvatar(sp, spSkin);
+                return (
+                  <Pressable
+                    key={sp}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    disabled={saving}
+                    style={[styles.petStarterOption, selected && styles.petStarterOptionSelected]}
+                    onPress={() => selectSpecies(sp)}
+                  >
+                    {avatar ? (
                       <Image
                         source={avatar}
                         style={styles.petStarterImage}
@@ -103,41 +125,90 @@ export function PetPickerModal(props: {
                       />
                     ) : (
                       <Text style={styles.petStarterEmoji}>{starter.emoji}</Text>
-                    );
-                  })()}
-                  <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
-                    {t(SPECIES_KEYS[sp])}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    )}
+                    <Text style={[styles.petStarterLabel, selected && styles.petStarterLabelSelected]}>
+                      {t(SPECIES_KEYS[sp])}
+                    </Text>
+                    <Text style={styles.petStarterSub}>
+                      {t('partnerLvXp', { level: spLevel, xp: spXp })}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
 
-          <Text style={styles.notifSectionTitle}>{t('petName')}</Text>
-          <TextInput
-            style={styles.searchInput}
-            value={name}
-            onChangeText={(text) => {
-              setName(text);
-              if (localError) setLocalError(null);
-            }}
-            placeholder={PET_STARTERS[species].defaultName}
-            placeholderTextColor={theme.placeholder}
-            maxLength={MAX_PET_NAME_CHARS}
-            editable={!saving}
-            accessibilityLabel={t('petName')}
-          />
+            <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
+            <View style={styles.petSkinRow} accessibilityRole="radiogroup">
+              {PARTNER_SKIN_CATALOG.map((skinMeta) => {
+                const unlocked = isSkinUnlocked(skinMeta.id, selectedXp);
+                const equipped = selectedSkin === skinMeta.id;
+                const thumb = partnerAvatar(species, skinMeta.id);
+                return (
+                  <Pressable
+                    key={skinMeta.id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: equipped, disabled: !unlocked || skinSaving }}
+                    disabled={!unlocked || skinSaving || equipped}
+                    style={[
+                      styles.petSkinOption,
+                      equipped && styles.petSkinOptionSelected,
+                      !unlocked && styles.petSkinOptionLocked,
+                    ]}
+                    onPress={() => {
+                      if (!unlocked || equipped || skinSaving) return;
+                      void onSelectSkin(species, skinMeta.id);
+                    }}
+                  >
+                    {thumb ? (
+                      <Image
+                        source={thumb}
+                        style={styles.petSkinImage}
+                        resizeMode="cover"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    ) : null}
+                    <View style={styles.petSkinInfo}>
+                      <Text style={styles.petSkinLabel}>{t(skinMeta.nameKey)}</Text>
+                      <Text style={[styles.petSkinStatus, equipped && styles.petSkinStatusActive]}>
+                        {equipped
+                          ? t('skinEquipped')
+                          : unlocked
+                            ? t('skinEquip')
+                            : t('skinLockedXp', { xp: skinMeta.minXp })}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
 
-          {errorMessage ? <Text style={styles.commentError}>{errorMessage}</Text> : null}
+            <Text style={styles.notifSectionTitle}>{t('petName')}</Text>
+            <TextInput
+              style={styles.searchInput}
+              value={name}
+              onChangeText={(text) => {
+                setName(text);
+                if (localError) setLocalError(null);
+              }}
+              placeholder={PET_STARTERS[species].defaultName}
+              placeholderTextColor={theme.placeholder}
+              maxLength={MAX_PET_NAME_CHARS}
+              editable={!saving}
+              accessibilityLabel={t('petName')}
+            />
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={saving}
-            style={[styles.button, saving && styles.buttonDisabled]}
-            onPress={handleSave}
-          >
-            <Text style={styles.buttonText}>{saving ? t('saving') : t('savePartner')}</Text>
-          </Pressable>
+            {errorMessage ? <Text style={styles.commentError}>{errorMessage}</Text> : null}
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              style={[styles.button, saving && styles.buttonDisabled]}
+              onPress={handleSave}
+            >
+              <Text style={styles.buttonText}>{saving ? t('saving') : t('savePartner')}</Text>
+            </Pressable>
+          </ScrollView>
         </View>
       </View>
     </Modal>

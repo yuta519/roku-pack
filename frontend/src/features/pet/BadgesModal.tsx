@@ -24,7 +24,7 @@ export function BadgesModal(props: {
   const theme = useTheme();
   const { evolution, badges, unlockedBadgeCount, collection, unlockedCompanionCount } = summary;
   const starter = pet ? PET_STARTERS[pet.species] : PET_STARTERS.shiba;
-  const activeAvatar = partnerAvatar(pet?.species ?? 'shiba');
+  const activeAvatar = partnerAvatar(pet?.species ?? 'shiba', pet?.skin);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>

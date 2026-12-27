@@ -1,6 +1,7 @@
 import { Image, Pressable, Text, View } from 'react-native';
 
-import { PET_STARTERS, type PetMood, type PetProfile, type PetStage, type PetState } from '@/domain/pet/pet';
+import { levelFromXp, PET_STARTERS, stageForLevel, type PetMood, type PetProfile, type PetStage, type PetState } from '@/domain/pet/pet';
+import type { PartnerSkinId } from '@/domain/pet/skins';
 import { useI18n, type I18nKey } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
@@ -23,12 +24,14 @@ const MOOD_KEYS: Record<PetMood, I18nKey> = {
 export function PetCard(props: {
   pet: PetProfile | null | undefined;
   state: PetState;
+  partnerXp?: number;
+  skin?: PartnerSkinId;
   loading?: boolean;
   onPressPick: () => void;
   badgeCount?: number;
   onPressBadges?: () => void;
 }) {
-  const { pet, state, loading, onPressPick, badgeCount, onPressBadges } = props;
+  const { pet, state, partnerXp, skin, loading, onPressPick, badgeCount, onPressBadges } = props;
   const styles = useStyles();
   const { t } = useI18n();
 
@@ -70,8 +73,11 @@ export function PetCard(props: {
   }
 
   const starter = PET_STARTERS[pet.species];
-  const avatar = partnerAvatar(pet.species);
-  const pct = state.xpToNext > 0 ? Math.min(100, Math.round((state.xpInLevel / state.xpToNext) * 100)) : 0;
+  const activeSkin = skin ?? pet.skin ?? 'classic';
+  const avatar = partnerAvatar(pet.species, activeSkin);
+  const effectiveLevelInfo = partnerXp !== undefined ? levelFromXp(partnerXp) : { level: state.level, xpInLevel: state.xpInLevel, xpToNext: state.xpToNext };
+  const effectiveStage = partnerXp !== undefined ? stageForLevel(effectiveLevelInfo.level) : state.stage;
+  const pct = effectiveLevelInfo.xpToNext > 0 ? Math.min(100, Math.round((effectiveLevelInfo.xpInLevel / effectiveLevelInfo.xpToNext) * 100)) : 0;
 
   return (
     <View style={styles.card}>
@@ -94,12 +100,12 @@ export function PetCard(props: {
             <Text style={styles.petName}>{pet.name}</Text>
             <View style={styles.petLevelBadge}>
               <Text style={styles.petLevelText}>
-                Lv.{state.level} · {t(STAGE_KEYS[state.stage])}
+                Lv.{effectiveLevelInfo.level} · {t(STAGE_KEYS[effectiveStage])}
               </Text>
             </View>
           </View>
           <Text style={styles.petMetaText}>
-            {t('petStreakXp', { streak: state.weeklyStreak, xp: state.xpInLevel, xpToNext: state.xpToNext })}
+            {t('petStreakXp', { streak: state.weeklyStreak, xp: effectiveLevelInfo.xpInLevel, xpToNext: effectiveLevelInfo.xpToNext })}
           </Text>
         </View>
         <Pressable accessibilityRole="button" style={styles.softButton} onPress={onPressPick}>
