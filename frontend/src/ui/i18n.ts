@@ -65,6 +65,11 @@ export const EN = {
   friendActivity: 'Friend activity',
   kudos: 'Kudos',
   comments: 'Comments',
+  sendTestPush: 'Send test notification',
+  sendingTestPush: 'Sending…',
+  testPushSentTip: 'Test notification sent! Not seeing it? Check Chrome / Focus notification settings on your device.',
+  testPushNoDevice: 'No active push subscription found. Try toggling Push off and on again.',
+  testPushFailed: 'Could not send test notification.',
 
   // Notifications Modal
   notificationsLoadError: 'Could not load notifications.',
@@ -388,6 +393,11 @@ export const JA: Record<I18nKey, string> = {
   friendActivity: '仲間のアクティビティ',
   kudos: 'リアクション',
   comments: 'コメント',
+  sendTestPush: 'テスト通知を送る',
+  sendingTestPush: '送信中…',
+  testPushSentTip: 'テスト通知を送信しました！届かない場合は端末のChrome・集中モードの通知設定をご確認ください。',
+  testPushNoDevice: '有効なプッシュ登録が見つかりません。一度オフにして再度オンにしてみてください。',
+  testPushFailed: 'テスト通知を送信できませんでした。',
 
   // Notifications Modal
   notificationsLoadError: '通知を読み込めませんでした。',

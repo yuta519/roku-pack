@@ -1112,6 +1112,15 @@ var ACTIONS = new Map([
 
     return ok({ removed: outcome.removed, subscribed: outcome.count > 0, count: outcome.count });
   }],
+  ['sendTestPush', function (_body, caller, deps) {
+    var res = dispatchWebPushNotifications(deps, [caller.me.userId], {
+      title: 'Roku Pack',
+      body: 'Test notification — Web Push is working!',
+      url: '/',
+      type: 'test',
+    });
+    return ok({ sent: res.dispatched, gonePruned: res.gonePruned });
+  }],
   
   [
     'getPet',

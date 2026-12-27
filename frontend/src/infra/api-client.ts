@@ -109,6 +109,7 @@ export type ApiClient = {
   getPushSubscriptionStatus(idToken?: string): Promise<PushSubscriptionStatus>;
   savePushSubscription(input: PushSubscriptionInput, idToken?: string): Promise<{ subscribed: boolean; count: number }>;
   removePushSubscription(endpoint?: string, idToken?: string): Promise<{ removed: number; subscribed: boolean; count: number }>;
+  sendTestPush(idToken?: string): Promise<{ sent: number }>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
   createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
@@ -267,6 +268,10 @@ export function createApiClient(options: {
         subscribed: Boolean(data.subscribed),
         count: typeof data.count === 'number' ? data.count : 0,
       };
+    },
+    async sendTestPush(idToken) {
+      const data = await call('sendTestPush', {}, idToken);
+      return { sent: typeof data.sent === 'number' ? data.sent : 0 };
     },
     async getPet(idToken) {
       const data = await call('getPet', {}, idToken);

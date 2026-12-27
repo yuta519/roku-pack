@@ -763,6 +763,12 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
       return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
     },
+
+    async sendTestPush(): Promise<{ result: SyncResult; sent: number }> {
+      const res = await runOnlineMutation((ctx) => api.sendTestPush(ctx.token));
+      if (res.result !== 'done' || !res.value) return { result: res.result, sent: 0 };
+      return { result: 'done', sent: res.value.sent };
+    },
   };
 }
 

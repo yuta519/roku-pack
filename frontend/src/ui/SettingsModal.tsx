@@ -30,9 +30,15 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
+  const [testPushBusy, setTestPushBusy] = useState(false);
+  const [testPushNote, setTestPushNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      setTestPushBusy(false);
+      setTestPushNote(null);
+      return;
+    }
     let active = true;
     setLoading(true);
     setError(null);
@@ -104,6 +110,26 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
       }
     } finally {
       setPushBusy(false);
+    }
+  }
+
+  async function handleSendTestPush() {
+    if (testPushBusy) return;
+    setTestPushBusy(true);
+    setTestPushNote(null);
+    try {
+      const res = await services.sendTestPush();
+      if (res.result === 'done' && res.sent > 0) {
+        setTestPushNote(t('testPushSentTip'));
+      } else if (res.result === 'done' && res.sent === 0) {
+        setTestPushNote(t('testPushNoDevice'));
+      } else {
+        setTestPushNote(t('testPushFailed'));
+      }
+    } catch {
+      setTestPushNote(t('testPushFailed'));
+    } finally {
+      setTestPushBusy(false);
     }
   }
 
@@ -246,6 +272,21 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                     <Text style={styles.note}>Push delivery is not configured yet (VAPID key missing).</Text>
                   ) : pushNote ? (
                     <Text style={styles.note}>{pushNote}</Text>
+                  ) : null}
+                  {pushSubscribed && prefs.enabled && isWebPushSupported() && !!getVapidPublicKey() ? (
+                    <View style={{ gap: 6 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={testPushBusy}
+                        style={[styles.softButton, { alignSelf: 'flex-start', opacity: testPushBusy ? 0.6 : 1 }]}
+                        onPress={() => void handleSendTestPush()}
+                      >
+                        <Text style={styles.softButtonText}>
+                          {testPushBusy ? t('sendingTestPush') : t('sendTestPush')}
+                        </Text>
+                      </Pressable>
+                      {testPushNote ? <Text style={styles.note}>{testPushNote}</Text> : null}
+                    </View>
                   ) : null}
               </View>
             </ScrollView>

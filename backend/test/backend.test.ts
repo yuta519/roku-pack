@@ -2032,4 +2032,35 @@ describe('web push dispatch', () => {
     );
     expect(kudosRes).toEqual({ ok: true, active: true, emoji: '👏' });
   });
+
+  test('sendTestPush dispatches to caller subscription and returns sent count', () => {
+    const t = setup();
+    const endpointA = 'https://push.example/sub/a1';
+    t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: endpointA,
+      p256dh: 'p256dh-a1',
+      auth: 'auth-a1',
+    });
+    const calls: Array<{ url: string; secret: string; body: any }> = [];
+    const fetchPush = (url: string, secret: string, body: unknown) => {
+      calls.push({ url, secret, body });
+      return { status: 200, body: JSON.stringify({ sent: 1, goneEndpoints: [] }) };
+    };
+    const res = t.call(
+      { action: 'sendTestPush', idToken: TOKENS.a },
+      {
+        pushWorkerUrl: 'https://worker.example',
+        pushDispatchSecret: 'test-dispatch-secret',
+        fetchPush,
+      },
+    );
+    expect(res).toEqual({ ok: true, sent: 1, gonePruned: 0 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.subscriptions).toEqual([
+      { endpoint: endpointA, p256dh: 'p256dh-a1', auth: 'auth-a1' },
+    ]);
+    expect(calls[0].body.payload.type).toBe('test');
+  });
 });
