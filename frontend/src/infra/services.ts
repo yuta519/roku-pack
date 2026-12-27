@@ -705,7 +705,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async loadMyProfile(): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+    async loadMyProfile(): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
       const cached = await loadEditableProfile();
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', profile: cached };
@@ -715,7 +715,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         ctx.check();
         if (res.isSelf) {
           const clean = await saveEditableProfile(sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>));
-          return { result: 'done', profile: clean };
+          return { result: 'done', profile: clean, ...(typeof res.displayName === 'string' ? { displayName: res.displayName } : {}) };
         }
         return { result: 'done', profile: cached };
       } catch (error) {
@@ -724,12 +724,12 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async saveMyProfile(profile: EditableMemberProfile): Promise<{ result: SyncResult; profile: EditableMemberProfile }> {
+    async saveMyProfile(profile: EditableMemberProfile, displayName?: string): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
       const localSaved = await saveEditableProfile(profile);
-      const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token));
+      const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token, displayName));
       if (res.result === 'done' && res.value) {
         const synced = await saveEditableProfile(res.value);
-        return { result: 'done', profile: synced };
+        return { result: 'done', profile: synced, ...(displayName !== undefined ? { displayName } : {}) };
       }
       return { result: res.result, profile: localSaved };
     },
