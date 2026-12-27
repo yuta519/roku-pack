@@ -226,6 +226,7 @@ describe('POST /push', () => {
     const headers = firstInit.headers as Record<string, string>;
     expect(headers['Content-Encoding']).toBe('aes128gcm');
     expect(headers['Content-Type']).toBe('application/octet-stream');
+    expect(headers.Urgency).toBe('high');
     expect(headers.Authorization).toMatch(/^vapid t=.+\..+\..+, k=/);
     expect(firstInit.body).toBeInstanceOf(Uint8Array);
     expect(JSON.stringify(data)).not.toContain(keys.privateKey);
