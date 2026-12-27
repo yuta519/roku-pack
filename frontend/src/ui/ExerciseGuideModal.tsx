@@ -1,10 +1,14 @@
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { getExerciseGuide, partnerCoachLine } from '@/content/exercise-guides';
-import { exerciseDisplayName } from '@/domain/exercises';
-import { PET_STARTERS, type PetSpecies } from '@/domain/pet/pet';
-import type { PartnerSkinId } from '@/domain/pet/skins';
-import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import {
+  exerciseDisplayName,
+  PET_STARTERS,
+  toDisplayWeight,
+  type PartnerSkinId,
+  type PetSpecies,
+  type WeightUnit,
+} from '@roku-pack/domain';
 import type { SpeechLanguage } from '@/infra/speech';
 import { exerciseIcon } from '@/ui/exercise-icons';
 import { useI18n } from '@/ui/i18n';

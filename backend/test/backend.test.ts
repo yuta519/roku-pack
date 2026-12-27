@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-import { CATEGORIES } from '../../frontend/src/domain/categories';
+import { CATEGORIES } from '../../packages/domain/src/categories';
 import { createFakeCache, createFakeDb, createFakeLock, createFakeTokenInfo, fakeSha256Hex } from './helpers/fake-backend';
 
 // The Apps Script code, run under Node.
@@ -800,7 +800,7 @@ test('the app and the backend have the same categories, in the same order', () =
 });
 
 test('the app checks the same limits as the backend', () => {
-  const { WORKOUT_LIMITS } = require('../../frontend/src/domain/limits');
+  const { WORKOUT_LIMITS } = require('../../packages/domain/src/limits');
   expect(WORKOUT_LIMITS).toEqual({
     hours: backend.LIMITS.workoutHours,
     sets: backend.LIMITS.sets,
@@ -2333,5 +2333,27 @@ describe('partner progress & skins (#138)', () => {
       name: 'Kuma',
       skin: 'suit',
     });
+  });
+
+  test('savePet and getPartnerProgress accept unlockable species fox, otter, and owl', () => {
+    const t = setup();
+    for (const [species, name] of [
+      ['fox', 'Kitsune'],
+      ['otter', 'Kawa'],
+      ['owl', 'Fuku'],
+    ] as const) {
+      expect(t.call({ action: 'savePet', idToken: TOKENS.a, species, name })).toEqual({
+        ok: true,
+        pet: { species, name },
+      });
+      expect(t.call({ action: 'getPet', idToken: TOKENS.a })).toEqual({
+        ok: true,
+        pet: { species, name, skin: 'classic' },
+      });
+    }
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(446)) }).ok).toBe(true);
+    const progressRes = t.call({ action: 'getPartnerProgress', idToken: TOKENS.a });
+    expect(progressRes.ok).toBe(true);
+    expect(progressRes.progress.owl).toEqual({ species: 'owl', xp: 65, active_skin: 'classic' });
   });
 });

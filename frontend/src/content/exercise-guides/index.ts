@@ -1,4 +1,4 @@
-import type { PetSpecies } from '@/domain/pet/pet';
+import type { PetSpecies } from '@roku-pack/domain';
 import type { SpeechLanguage } from '@/infra/speech';
 
 import {

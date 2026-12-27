@@ -24,10 +24,23 @@ describe('partnerAvatar', () => {
     expect(partnerAvatar('bear', 'unknown')).toBe(PARTNER_AVATARS.bear);
   });
 
+  test('returns image sources for fox, otter, and owl', () => {
+    expect(partnerAvatar('fox')).toBe(PARTNER_AVATARS.fox);
+    expect(partnerAvatar('otter')).toBe(PARTNER_AVATARS.otter);
+    expect(partnerAvatar('owl')).toBe(PARTNER_AVATARS.owl);
+    expect(PARTNER_AVATARS.fox).toBeDefined();
+    expect(PARTNER_AVATARS.otter).toBeDefined();
+    expect(PARTNER_AVATARS.owl).toBeDefined();
+  });
+
+  test('falls back to classic avatar when suit skin is unavailable for species', () => {
+    expect(partnerAvatar('fox', 'suit')).toBe(PARTNER_AVATARS.fox);
+    expect(partnerAvatar('otter', 'suit')).toBe(PARTNER_AVATARS.otter);
+    expect(partnerAvatar('owl', 'suit')).toBe(PARTNER_AVATARS.owl);
+  });
+
   test('returns null for unknown or unmapped species', () => {
-    expect(partnerAvatar('fox')).toBeNull();
-    expect(partnerAvatar('otter')).toBeNull();
-    expect(partnerAvatar('owl')).toBeNull();
+    expect(partnerAvatar('dragon')).toBeNull();
     expect(partnerAvatar('')).toBeNull();
     expect(partnerAvatar(undefined)).toBeNull();
   });
