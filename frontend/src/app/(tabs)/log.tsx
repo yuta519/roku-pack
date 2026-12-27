@@ -31,6 +31,7 @@ import { RestTimer } from '@/features/log/RestTimer';
 import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
+import { TrainingPlansModal } from '@/features/log/TrainingPlansModal';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
 import { BadgesModal } from '@/features/pet/BadgesModal';
@@ -137,6 +138,8 @@ export default function LogScreen() {
   const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [trainingPlans, setTrainingPlans] = useState<TrainingPlan[]>([]);
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [formPrefill, setFormPrefill] = useState<{
     exercise: Exercise;
     token: number;
@@ -441,6 +444,8 @@ export default function LogScreen() {
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
     setTrainingPlans([]);
+    setPlansModalOpen(false);
+    setActivePlanId(null);
     setFormPrefill(null);
     open();
   });
@@ -478,6 +483,11 @@ export default function LogScreen() {
       const started = await services.startWorkout();
       return started && { ok: true, workout: started };
     });
+  const handleStartWithPlan = (planId: string) => {
+    setPlansModalOpen(false);
+    setActivePlanId(planId);
+    void start();
+  };
   const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
   const remove = (itemId: string) =>
@@ -601,9 +611,9 @@ export default function LogScreen() {
     setFocusCategory(null);
     setSkippedExerciseIds([]);
     setSuggestionsDismissed(false);
-    setTrainingPlans([]);
     setFormPrefill(null);
     if (!workout) {
+      setActivePlanId(null);
       setPromptedAtMs(null);
       setLastEditMs(null);
       autoFinishing.current = false;
@@ -688,6 +698,23 @@ export default function LogScreen() {
                 setPetPickerOpen(true);
               }}
             />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                trainingPlans.length > 0 ? `${t('managePlans')} (${trainingPlans.length})` : t('managePlans')
+              }
+              style={[styles.planEntryCard, busyShown && styles.buttonDisabled]}
+              disabled={busyShown}
+              onPress={() => setPlansModalOpen(true)}
+            >
+              <View style={styles.planEntryTextWrap}>
+                <Text style={styles.planEntryTitle}>
+                  {trainingPlans.length > 0 ? `${t('managePlans')} (${trainingPlans.length})` : t('managePlans')}
+                </Text>
+                <Text style={styles.planEntryHint}>{t('managePlansHint')}</Text>
+              </View>
+              <Text style={styles.restTimerChevron}>›</Text>
+            </Pressable>
           </>
         )}
         {workout && (idleStatus.state === 'ask' || idleStatus.state === 'waiting') && !stale && (
@@ -769,15 +796,13 @@ export default function LogScreen() {
             )}
             <TrainingPlansCard
               plans={trainingPlans}
-              catalog={catalog.exercises}
               completedIds={completedIds}
               aliases={catalog.aliases}
               language={preferences.language}
               weightUnit={preferences.weightUnit}
+              initialPlanId={activePlanId}
               onPickPlannedExercise={handlePickPlannedExercise}
               onOpenGuide={setGuideExercise}
-              onCreatePlan={handleCreatePlan}
-              onDeletePlan={handleDeletePlan}
             />
             {/* Both stay mounted so switching modes keeps each unsaved draft. */}
             <View key={`voice-${draftKey}`} style={[styles.modeContent, preferences.mode !== 'voice' && styles.hidden]}>
@@ -885,6 +910,18 @@ export default function LogScreen() {
         )}
       </ScrollView>
       <BadgesModal visible={badgesOpen} summary={badgesSummary} pet={pet} onClose={() => setBadgesOpen(false)} />
+      <TrainingPlansModal
+        visible={plansModalOpen}
+        plans={trainingPlans}
+        catalog={catalog.exercises}
+        language={preferences?.language ?? 'en-US'}
+        weightUnit={preferences?.weightUnit ?? 'kg'}
+        busy={busyShown}
+        onClose={() => setPlansModalOpen(false)}
+        onStartWithPlan={handleStartWithPlan}
+        onCreatePlan={handleCreatePlan}
+        onDeletePlan={handleDeletePlan}
+      />
       <PetPickerModal
         visible={petPickerOpen}
         initialPet={pet ?? null}
