@@ -96,7 +96,7 @@ export function WorkoutCard(props: WorkoutCardProps) {
         <View style={styles.authorRow}>
           <Text style={styles.author}>{name}</Text>
           {authorPet && (() => {
-            const avatar = partnerAvatar(authorPet.species);
+            const avatar = partnerAvatar(authorPet.species, authorPet.skin);
             return (
               <View style={styles.petMiniBadge}>
                 {avatar && (

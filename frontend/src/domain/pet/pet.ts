@@ -1,8 +1,9 @@
+import type { PartnerSkinId } from '@/domain/pet/skins';
 import type { WorkoutCard } from '@/domain/workout/types';
 import { localDate } from '@/domain/time';
 
 export type PetSpecies = 'shiba' | 'bear' | 'cat';
-export type PetProfile = { species: PetSpecies; name: string };
+export type PetProfile = { species: PetSpecies; name: string; skin?: PartnerSkinId };
 export type PetStage = 'baby' | 'rookie' | 'lifter' | 'beast' | 'legend';
 export type PetMood = 'hyped' | 'happy' | 'ready' | 'sleepy';
 

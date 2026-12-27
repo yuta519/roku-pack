@@ -299,6 +299,15 @@ export const EN = {
   petMoodHappy: 'Feeling strong and ready to lift!',
   petMoodReady: 'Ready when you are — let’s train!',
   petMoodSleepy: 'A quick workout will wake me right up!',
+  personalXpLabel: 'Personal XP: {xp} XP',
+  partnerLvXp: 'Lv.{level} · {xp} XP',
+  partnerSkins: 'Skins',
+  skinClassic: 'Classic',
+  skinSuit: 'Suit',
+  skinEquipped: 'Equipped',
+  skinEquip: 'Equip',
+  skinLockedXp: '{xp} XP needed',
+  skinSaveError: 'Could not update skin.',
 
   // Strength & Analytics
   segmentAnalytics: 'Analytics',
@@ -646,6 +655,15 @@ export const JA: Record<I18nKey, string> = {
   petMoodHappy: 'いい調子！しっかり持ち上げよう！',
   petMoodReady: '準備万端！トレーニングを始めよう！',
   petMoodSleepy: '軽く体を動かして目を覚まそう！',
+  personalXpLabel: '個人XP: {xp} XP',
+  partnerLvXp: 'Lv.{level} · {xp} XP',
+  partnerSkins: 'スキン',
+  skinClassic: 'クラシック',
+  skinSuit: 'スーツ',
+  skinEquipped: '装備中',
+  skinEquip: '装備する',
+  skinLockedXp: '{xp} XPで解放',
+  skinSaveError: 'スキンを更新できませんでした。',
 
   // Strength & Analytics
   segmentAnalytics: '分析',

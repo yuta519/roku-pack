@@ -1,7 +1,8 @@
 import type { Category } from '@/domain/categories';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
-import type { PetProfile } from '@/domain/pet/pet';
+import type { PetProfile, PetSpecies } from '@/domain/pet/pet';
+import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domain/community';
 import type { CommunitiesState, Community, CommunityEvent, CommunityEventRsvp, CommunityVisibility } from '@/domain/communities';
@@ -111,6 +112,8 @@ export type ApiClient = {
   removePushSubscription(endpoint?: string, idToken?: string): Promise<{ removed: number; subscribed: boolean; count: number }>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
+  getPartnerProgress(idToken?: string): Promise<PartnerProgressMap>;
+  setPartnerSkin(species: PetSpecies, skin: PartnerSkinId, idToken?: string): Promise<{ species: PetSpecies; xp: number; activeSkin: PartnerSkinId }>;
   createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
   listMcpTokens(idToken?: string): Promise<McpTokenRecord[]>;
   revokeMcpToken(tokenId: string, idToken?: string): Promise<void>;
@@ -282,6 +285,30 @@ export function createApiClient(options: {
       const data = await call('savePet', pet, idToken);
       if (!data.pet || typeof data.pet !== 'object') throw new ApiError('bad_response');
       return data.pet as PetProfile;
+    },
+    async getPartnerProgress(idToken) {
+      const data = await call('getPartnerProgress', {}, idToken);
+      const raw = data.progress && typeof data.progress === 'object' ? (data.progress as Record<string, any>) : {};
+      const out: PartnerProgressMap = {};
+      for (const sp of ['shiba', 'bear', 'cat'] as const) {
+        const entry = raw[sp];
+        if (entry && typeof entry === 'object') {
+          out[sp] = {
+            species: sp,
+            xp: typeof entry.xp === 'number' && Number.isFinite(entry.xp) ? Math.max(0, Math.floor(entry.xp)) : 0,
+            activeSkin: entry.active_skin === 'suit' || entry.activeSkin === 'suit' ? 'suit' : 'classic',
+          };
+        }
+      }
+      return out;
+    },
+    async setPartnerSkin(species, skin, idToken) {
+      const data = await call('setPartnerSkin', { species, skin }, idToken);
+      return {
+        species,
+        xp: typeof data.xp === 'number' && Number.isFinite(data.xp) ? Math.max(0, Math.floor(data.xp)) : 0,
+        activeSkin: data.active_skin === 'suit' ? 'suit' : 'classic',
+      };
     },
     async createMcpToken(label, scopes, idToken) {
       const data = await call('createMcpToken', { label, scopes }, idToken);

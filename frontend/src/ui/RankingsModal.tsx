@@ -175,7 +175,7 @@ export function RankingsModal(props: {
                       <View style={styles.notifBody}>
                         <Text style={styles.notifMessage}>{displayName}</Text>
                         {entry.authorPet && (() => {
-                          const avatar = partnerAvatar(entry.authorPet.species);
+                          const avatar = partnerAvatar(entry.authorPet.species, entry.authorPet.skin);
                           return (
                             <View style={[styles.petMiniBadge, { alignSelf: 'flex-start', marginTop: 2 }]}>
                               {avatar && (

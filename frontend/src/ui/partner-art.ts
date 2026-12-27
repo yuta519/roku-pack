@@ -8,10 +8,20 @@ export const PARTNER_AVATARS: Record<PetSpecies, ImageSourcePropType> = {
   cat: require('../../assets/partners/cat.jpg'),
 };
 
-export function partnerAvatar(species: string | undefined): ImageSourcePropType | null {
+export const PARTNER_SUIT_AVATARS: Record<PetSpecies, ImageSourcePropType> = {
+  shiba: require('../../assets/partners/shiba-suit.jpg'),
+  bear: require('../../assets/partners/bear-suit.jpg'),
+  cat: require('../../assets/partners/cat-suit.jpg'),
+};
+
+export function partnerAvatar(species: string | undefined, skin?: string): ImageSourcePropType | null {
   if (!species) return null;
   if (Object.prototype.hasOwnProperty.call(PARTNER_AVATARS, species)) {
-    return PARTNER_AVATARS[species as PetSpecies];
+    const sp = species as PetSpecies;
+    if (skin === 'suit') {
+      return PARTNER_SUIT_AVATARS[sp];
+    }
+    return PARTNER_AVATARS[sp];
   }
   return null;
 }
