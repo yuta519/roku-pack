@@ -265,6 +265,12 @@ export const EN = {
   setPlural: 'sets',
 
   // Activity & Workout Card & Detail Modal
+  activityRankings: 'Rankings',
+  activityFriends: 'Friends',
+  activityClubs: 'Clubs',
+  friendsTabPeople: 'People',
+  friendsTabGroups: 'Groups',
+  friendsTabSessions: 'Sessions',
   refresh: '↻ Refresh',
   refreshing: 'Refreshing…',
   offlineSavedFeed: 'Offline · showing saved feed',
@@ -629,6 +635,12 @@ export const JA: Record<I18nKey, string> = {
   setPlural: 'セット',
 
   // Activity & Workout Card & Detail Modal
+  activityRankings: 'ランキング',
+  activityFriends: '友達',
+  activityClubs: 'コミュニティ',
+  friendsTabPeople: 'メンバー',
+  friendsTabGroups: 'グループ',
+  friendsTabSessions: 'セッション',
   refresh: '↻ 更新',
   refreshing: '更新中…',
   offlineSavedFeed: 'オフライン · 保存済みの履歴を表示中',
