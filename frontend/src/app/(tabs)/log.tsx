@@ -371,7 +371,7 @@ export default function LogScreen() {
       const count = Math.max(1, Math.round(ex.sets) || 1);
       return Array.from({ length: count }, () => ({
         exercise_id: ex.exercise_id,
-        name: ex.name,
+        exercise: ex.name,
         category: ex.category as Category,
         reps: ex.reps,
         weight_kg: ex.weight_kg,
@@ -569,7 +569,7 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
             />
             <AiWorkoutSuggestionsCard
               disabled={busyShown}
-              onStartSuggestion={startAiSuggestion}
+              onStartSuggestion={(suggestion) => { void startAiSuggestion(suggestion); }}
             />
         </>
         )}
