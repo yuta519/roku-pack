@@ -1,6 +1,10 @@
+import { CATEGORIES as DOMAIN_CATEGORIES } from '@roku-pack/domain/categories';
+import { computeStrengthDashboard, computeTrainingOverview } from '@roku-pack/domain/strength-analytics';
+import type { WorkoutCard } from '@roku-pack/domain/workout/types';
+
 import { GasApiError, type GasClient } from '../gas-client.js';
 
-export const CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio', 'other'] as const;
+export const CATEGORIES = DOMAIN_CATEGORIES.map((c) => c.id);
 
 export type McpToolAnnotations = {
   readOnlyHint?: boolean;
@@ -249,6 +253,23 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
+    },
+  },
+  {
+    name: 'get_strength_summary',
+    description: 'Compute BIG3 totals, DOTS score, strength tier, per-lift metrics, and training overview from workout history.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        range: { type: 'string', enum: ['30d', 'all'], default: '30d' },
+        body_weight_kg: { type: 'number', minimum: 1, maximum: 500 },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
     },
   },
 ];
@@ -511,6 +532,57 @@ export async function executeTool(
           planId: input.plan_id.trim(),
         });
         return okResult({ deleted: res.deleted ?? true });
+      }
+
+      case 'get_strength_summary': {
+        const range = input.range === undefined ? '30d' : input.range;
+        if (range !== '30d' && range !== 'all') {
+          return errorResult('range must be "30d" or "all".');
+        }
+        let bodyWeightKg: number | null = null;
+        if (input.body_weight_kg !== undefined) {
+          if (typeof input.body_weight_kg !== 'number' || !Number.isFinite(input.body_weight_kg) || input.body_weight_kg <= 0 || input.body_weight_kg > 500) {
+            return errorResult('body_weight_kg must be a number between 1 and 500.');
+          }
+          bodyWeightKg = input.body_weight_kg;
+        }
+        const historyRes = await ctx.gas.call<{ workouts?: WorkoutCard[] }>('history', ctx.idToken);
+        const workouts = historyRes.workouts ?? [];
+        if (bodyWeightKg === null) {
+          try {
+            const profileRes = await ctx.gas.call<{ profile?: { weightKg?: number | null } }>('getMemberProfile', ctx.idToken);
+            const profileBw = profileRes.profile?.weightKg;
+            if (typeof profileBw === 'number' && Number.isFinite(profileBw) && profileBw > 0) {
+              bodyWeightKg = profileBw;
+            }
+          } catch {
+            // Optional fallback when caller token lacks profile scope.
+          }
+        }
+        const dashboard = computeStrengthDashboard(workouts, { bodyWeightKg });
+        const overview = computeTrainingOverview(workouts, { range });
+        return okResult({
+          range,
+          body_weight_kg: bodyWeightKg,
+          big3: {
+            total_max_weight_kg: dashboard.totalMaxWeightKg,
+            total_est_1rm_kg: dashboard.totalEst1rmKg,
+            dots_score: dashboard.dotsScore,
+            overall_tier: dashboard.overallTier,
+            total_bw_ratio: dashboard.totalBwRatio,
+            lifts: dashboard.lifts.map((l) => ({
+              key: l.spec.key,
+              name: l.matchedName,
+              name_ja: l.matchedNameJa ?? l.spec.nameJa,
+              max_weight_kg: l.maxWeightKg,
+              best_est_1rm_kg: l.bestEst1rmKg,
+              session_count: l.sessionCount,
+              bw_ratio: l.bwRatio,
+              tier: l.tier,
+            })),
+          },
+          overview,
+        });
       }
 
       default:

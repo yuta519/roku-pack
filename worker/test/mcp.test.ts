@@ -101,7 +101,7 @@ describe('MCP /mcp endpoint', () => {
       expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 'p1', result: {} });
     });
 
-    it('lists all 10 tools with schemas and annotations', async () => {
+    it('lists all 11 tools with schemas and annotations', async () => {
       const res = await worker.fetch(mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), {
         ROKU_GAS_URL: gasUrl,
       });
@@ -120,6 +120,7 @@ describe('MCP /mcp endpoint', () => {
         'create_training_plan',
         'update_training_plan',
         'delete_training_plan',
+        'get_strength_summary',
       ]);
       const byName = Object.fromEntries(data.result.tools.map((t) => [t.name, t]));
       expect(byName.whoami.annotations.readOnlyHint).toBe(true);
@@ -129,6 +130,7 @@ describe('MCP /mcp endpoint', () => {
       expect(byName.create_training_plan.annotations.readOnlyHint).toBe(false);
       expect(byName.update_training_plan.annotations.idempotentHint).toBe(true);
       expect(byName.delete_training_plan.annotations.destructiveHint).toBe(true);
+      expect(byName.get_strength_summary.annotations.readOnlyHint).toBe(true);
     });
   });
 
@@ -499,6 +501,58 @@ describe('MCP /mcp endpoint', () => {
         idToken: 'rp1.user-session-token',
         planId: 'p2',
       });
+    });
+
+    it('get_strength_summary computes BIG3, DOTS, tier, and overview via @roku-pack/domain', async () => {
+      const workouts = [
+        {
+          id: 'w1',
+          date: '2026-12-20',
+          started_at: '2026-12-20T10:00:00Z',
+          finished_at: '2026-12-20T11:00:00Z',
+          sets: [
+            { exercise_id: 'ex-b', exercise: 'Bench Press', category: 'chest', position: 1, reps: 1, weight_kg: 100 },
+            { exercise_id: 'ex-s', exercise: 'Squat', category: 'legs', position: 2, reps: 1, weight_kg: 140 },
+            { exercise_id: 'ex-d', exercise: 'Deadlift', category: 'back', position: 3, reps: 1, weight_kg: 180 },
+          ],
+          voice_notes: [],
+        },
+      ];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ ok: true, workouts }), { status: 200 })),
+      );
+
+      const res = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 24,
+          method: 'tools/call',
+          params: {
+            name: 'get_strength_summary',
+            arguments: { range: 'all', body_weight_kg: 75 },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(res.status).toBe(200);
+      const parsed = JSON.parse(
+        ((await res.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
+      );
+      expect(parsed.range).toBe('all');
+      expect(parsed.body_weight_kg).toBe(75);
+      expect(parsed.big3.total_max_weight_kg).toBe(420);
+      expect(parsed.big3.total_est_1rm_kg).toBe(420);
+      expect(parsed.big3.dots_score).toBeGreaterThan(250);
+      expect(parsed.big3.overall_tier).toBe('intermediate');
+      expect(parsed.big3.lifts.map((l: { key: string; max_weight_kg: number }) => [l.key, l.max_weight_kg])).toEqual([
+        ['bench', 100],
+        ['squat', 140],
+        ['deadlift', 180],
+      ]);
+      expect(parsed.overview.workoutCount).toBe(1);
+      expect(parsed.overview.totalSets).toBe(3);
+      expect(parsed.overview.totalVolumeKg).toBe(420);
     });
   });
 });
