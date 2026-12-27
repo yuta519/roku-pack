@@ -121,7 +121,7 @@ export type ApiClient = {
   getBadgeUnlocks(idToken?: string): Promise<PersistedBadgeUnlocks>;
   syncBadgeUnlocks(input: { badges: string[]; companions: string[] }, idToken?: string): Promise<PersistedBadgeUnlocks>;
   getMemberProfile(userId?: string, idToken?: string): Promise<{ profile: EditableMemberProfile | VisibleProfileSnapshot; isSelf: boolean; displayName?: string }>;
-  updateMyProfile(profile: EditableMemberProfile, idToken?: string), displayName?: string: Promise<EditableMemberProfile>;
+  updateMyProfile(profile: EditableMemberProfile, idToken?: string, displayName?: string): Promise<EditableMemberProfile>;
 getCommunityState(idToken?: string): Promise<CommunityState>;
 toggleFollow(targetUserId: string, idToken?: string): Promise<{ following: boolean; followingIds: string[]; followerIds: string[] }>;
 createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
