@@ -49,8 +49,24 @@ export default function ActivityScreen() {
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
-  useEffect(() => { loadCommunityState().then(setCommunity);  services.loadCommunity().then((res) => { if (res.result === 'done') setCommunity(res.state); }).catch(() => {});}, []);
-  useEffect(() => { loadCommunitiesState().then(setCommunities); services.loadCommunities().then((res) => { if (res.result === 'done') setCommunities(res.state); }).catch(() => {}); }, []);
+  useEffect(() => {
+    loadCommunityState().then(setCommunity);
+    services
+      .loadCommunity()
+      .then((res) => {
+        if (res.result === 'done') setCommunity(res.state);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadCommunitiesState().then(setCommunities);
+    services
+      .loadCommunities()
+      .then((res) => {
+        if (res.result === 'done') setCommunities(res.state);
+      })
+      .catch(() => {});
+  }, []);
 
   const updateCommunity = useCallback((next: CommunityState) => {
     setCommunity(next);
@@ -150,7 +166,11 @@ export default function ActivityScreen() {
   useSessionChange(() => {
     setFeed({ items: [], nextCursor: null });
     setMemberProfiles({});
-    setResult('done'); setSelectedMember(null); setRankingsOpen(false); setCommunityOpen(false); setCommunitiesOpen(false);
+    setResult('done');
+    setSelectedMember(null);
+    setRankingsOpen(false);
+    setCommunityOpen(false);
+    setCommunitiesOpen(false);
     refresh();
   });
 
@@ -356,7 +376,8 @@ export default function ActivityScreen() {
             authorPet={item.authorPet}
             onToggleReaction={item.isYou ? undefined : (emoji) => handleToggleReaction(item, emoji)}
             onAddComment={(body) => handleAddComment(item, body)}
-            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)} onPressAuthor={() => setSelectedMember({ author: item.author, isYou: item.isYou })}
+            onDeleteComment={(commentId) => handleDeleteComment(item, commentId)}
+            onPressAuthor={() => setSelectedMember({ author: item.author, isYou: item.isYou })}
           />
         )}
         ListFooterComponent={
@@ -366,7 +387,21 @@ export default function ActivityScreen() {
             </Pressable>
           ) : undefined
         }
-      /> {selectedMember && (<UserProfileModal visible={!!selectedMember} author={selectedMember.author} displayName={selectedMember.isYou ? t('you') : selectedMember.author} isYou={selectedMember.isYou} picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined} items={feed.items} weightUnit={weightUnit} isFollowing={isFollowing(community, selectedMember.author)} onToggleFollow={selectedMember.isYou ? undefined : () => void handleToggleFollow(selectedMember.author)} onClose={() => setSelectedMember(null)} />)}
+      />
+      {selectedMember && (
+        <UserProfileModal
+          visible={!!selectedMember}
+          author={selectedMember.author}
+          displayName={selectedMember.isYou ? t('you') : selectedMember.author}
+          isYou={selectedMember.isYou}
+          picture={selectedMember.isYou ? getSignedInUser()?.picture : undefined}
+          items={feed.items}
+          weightUnit={weightUnit}
+          isFollowing={isFollowing(community, selectedMember.author)}
+          onToggleFollow={selectedMember.isYou ? undefined : () => void handleToggleFollow(selectedMember.author)}
+          onClose={() => setSelectedMember(null)}
+        />
+      )}
       <RankingsModal
         visible={rankingsOpen}
         items={feed.items}
