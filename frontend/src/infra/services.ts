@@ -756,8 +756,14 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const res = await api.getMemberProfile(undefined, ctx.token);
         ctx.check();
         if (res.isSelf) {
-          const clean = await saveEditableProfile(sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>));
-          return { result: 'done', profile: clean, ...(typeof res.displayName === 'string' ? { displayName: res.displayName } : {}) };
+          const clean = await saveEditableProfile(
+            sanitizeEditableProfile(res.profile as unknown as Record<string, unknown>),
+          );
+          return {
+            result: 'done',
+            profile: clean,
+            ...(typeof res.displayName === 'string' ? { displayName: res.displayName } : {}),
+          };
         }
         return { result: 'done', profile: cached };
       } catch (error) {
@@ -766,7 +772,10 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       }
     },
 
-    async saveMyProfile(profile: EditableMemberProfile, displayName?: string): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
+    async saveMyProfile(
+      profile: EditableMemberProfile,
+      displayName?: string,
+    ): Promise<{ result: SyncResult; profile: EditableMemberProfile; displayName?: string }> {
       const localSaved = await saveEditableProfile(profile);
       const res = await runOnlineMutation((ctx) => api.updateMyProfile(localSaved, ctx.token, displayName));
       if (res.result === 'done' && res.value) {

@@ -55,9 +55,7 @@ export function BadgesModal(props: {
                   )}
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.notifMessage}>
-                   User Level · Lv.{evolution.level}
-                  </Text>
+                  <Text style={styles.notifMessage}>User Level · Lv.{evolution.level}</Text>
                   <Text style={styles.notifMeta}>
                     {evolution.currentBadge}
                     {evolution.nextLabel && evolution.nextLevel

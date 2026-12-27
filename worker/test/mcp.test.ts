@@ -571,9 +571,7 @@ describe('MCP /mcp endpoint', () => {
       ];
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () =>
-          new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
-        ),
+        vi.fn(async () => new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 })),
       );
 
       const res = await worker.fetch(

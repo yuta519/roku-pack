@@ -608,7 +608,9 @@ export async function executeTool(
     if (err instanceof GasApiError) {
       const message = err.detail ? `GAS API error: ${err.code} — ${err.detail}` : `GAS API error: ${err.code}`;
       if (err.issues && err.issues.length > 0) {
-        return errorResult(`${message}\n${JSON.stringify({ error: err.code, detail: err.detail, issues: err.issues })}`);
+        return errorResult(
+          `${message}\n${JSON.stringify({ error: err.code, detail: err.detail, issues: err.issues })}`,
+        );
       }
       return errorResult(message);
     }

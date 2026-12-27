@@ -47,4 +47,10 @@ export type WorkoutCard = Omit<Workout, 'sets'> & {
   kudos?: Kudos[];
   comments?: WorkoutComment[];
 };
-export type FeedItem = WorkoutCard & { author: string; isYou: boolean; authorPet?: AuthorPet; userLevel?: number; userXp?: number };
+export type FeedItem = WorkoutCard & {
+  author: string;
+  isYou: boolean;
+  authorPet?: AuthorPet;
+  userLevel?: number;
+  userXp?: number;
+};

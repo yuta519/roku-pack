@@ -120,7 +120,9 @@ export function AccountMenu() {
               setProgressOpen(true);
             }}
           >
-            <Text style={styles.menuButtonText}>{language === 'ja-JP' ? 'レベル・パートナー' : 'Levels & Partners'}</Text>
+            <Text style={styles.menuButtonText}>
+              {language === 'ja-JP' ? 'レベル・パートナー' : 'Levels & Partners'}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"

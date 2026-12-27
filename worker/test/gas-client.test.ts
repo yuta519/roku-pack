@@ -66,8 +66,8 @@ describe('createGasClient', () => {
         detail: 'Unknown exercise_id: ex-missing',
       },
     ];
-    const fetchFn = vi.fn(async () =>
-      new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
     );
     const client = createGasClient({ url: GAS_URL, fetchFn });
     await expect(client.call('saveWorkout', 'tok-123')).rejects.toMatchObject({
