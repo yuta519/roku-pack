@@ -163,7 +163,7 @@ export type ApiClient = {
     idToken?: string,
   ): Promise<GroupSession>;
   setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
-  getCommunitiesState(idToken?: string): Promise<CommunitiesState>;
+  getCommunitiesState(idToken?: string): Promise<CommunitiesState & { viewerId?: string }>;
   createCommunity(
     input: { name: string; description?: string; visibility?: CommunityVisibility; invitedIds?: string[] },
     idToken?: string,
@@ -478,7 +478,9 @@ export function createApiClient(options: {
     async getCommunitiesState(idToken) {
       const data = await call('getCommunitiesState', {}, idToken);
       if (!data.state || typeof data.state !== 'object') throw new ApiError('bad_response');
-      return data.state as CommunitiesState;
+      const state = data.state as CommunitiesState;
+      const viewerId = typeof data.viewerId === 'string' && data.viewerId.trim() ? data.viewerId.trim() : undefined;
+      return viewerId ? { ...state, viewerId } : state;
     },
     async createCommunity(input, idToken) {
       const data = await call('createCommunity', input, idToken);

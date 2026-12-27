@@ -1298,7 +1298,7 @@ var ACTIONS = new Map([
       var raw = readCommunitiesStateRaw(deps.db);
       var communities = raw.communities.filter(function (c) { return canAccessClosedOrPublic(c, caller.me.userId); });
       var events = raw.events.filter(function (e) { return canAccessClosedOrPublic(e, caller.me.userId); });
-      return ok({ state: { communities: communities, events: events } });
+      return ok({ state: { communities: communities, events: events }, viewerId: caller.me.userId });
     },
   ],
   [

@@ -1489,7 +1489,11 @@ describe('open_communities', () => {
   test('getCommunitiesState auto-creates communities and community_events tabs and returns empty arrays', () => {
     const t = setup();
     const res = t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
-    expect(res).toEqual({ ok: true, state: { communities: [], events: [] } });
+    expect(res).toEqual({
+      ok: true,
+      state: { communities: [], events: [] },
+      viewerId: String(t.userIdOf('member-a@example.com')),
+    });
     expect(t.db.tabs.communities).toEqual([backend.TABS.communities]);
     expect(t.db.tabs.community_events).toEqual([backend.TABS.community_events]);
   });

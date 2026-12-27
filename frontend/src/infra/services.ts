@@ -2,7 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import type { PersistedBadgeUnlocks } from '@/domain/badges';
 import type { Category } from '@/domain/categories';
-import { type CommunitiesState, type CommunityEventRsvp, sanitizeCommunitiesState } from '@/domain/communities';
+import {
+  type CommunitiesState,
+  type Community,
+  type CommunityEvent,
+  type CommunityEventRsvp,
+  type CommunityVisibility,
+  sanitizeCommunitiesState,
+} from '@/domain/communities';
 import { type CommunityState, type RsvpStatus, sanitizeCommunityState } from '@/domain/community';
 import {
   type Added,
@@ -822,7 +829,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       return { result: res.result };
     },
 
-    async loadCommunities(): Promise<{ result: SyncResult; state: CommunitiesState }> {
+    async loadCommunities(): Promise<{ result: SyncResult; state: CommunitiesState; viewerId?: string }> {
       const cached = await loadCommunitiesState();
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', state: cached };
@@ -833,11 +840,53 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
         const clean = await saveCommunitiesState(
           sanitizeCommunitiesState(remote as unknown as Record<string, unknown>),
         );
-        return { result: 'done', state: clean };
+        return { result: 'done', state: clean, viewerId: remote.viewerId };
       } catch (error) {
         const result = await handleError(error, ctx);
         return { result, state: cached };
       }
+    },
+
+    async createCommunity(input: {
+      name: string;
+      description?: string;
+      visibility?: CommunityVisibility;
+      invitedIds?: string[];
+    }): Promise<{ result: SyncResult; community?: Community }> {
+      const res = await runOnlineMutation((ctx) => api.createCommunity(input, ctx.token));
+      return { result: res.result, community: res.value };
+    },
+
+    async joinCommunity(communityId: string): Promise<{ result: SyncResult; community?: Community }> {
+      const res = await runOnlineMutation((ctx) => api.joinCommunity(communityId, ctx.token));
+      return { result: res.result, community: res.value };
+    },
+
+    async leaveCommunity(communityId: string): Promise<{ result: SyncResult; community?: Community }> {
+      const res = await runOnlineMutation((ctx) => api.leaveCommunity(communityId, ctx.token));
+      return { result: res.result, community: res.value };
+    },
+
+    async createCommunityEvent(input: {
+      communityId: string;
+      title: string;
+      description?: string;
+      date: string;
+      time: string;
+      location?: string;
+      visibility: CommunityVisibility;
+      invitedIds?: string[];
+    }): Promise<{ result: SyncResult; event?: CommunityEvent }> {
+      const res = await runOnlineMutation((ctx) => api.createCommunityEvent(input, ctx.token));
+      return { result: res.result, event: res.value };
+    },
+
+    async rsvpCommunityEvent(
+      eventId: string,
+      status: CommunityEventRsvp,
+    ): Promise<{ result: SyncResult; event?: CommunityEvent }> {
+      const res = await runOnlineMutation((ctx) => api.rsvpCommunityEvent(eventId, status, ctx.token));
+      return { result: res.result, event: res.value };
     },
 
     async rsvpOpenCommunityEvent(eventId: string, status: CommunityEventRsvp): Promise<{ result: SyncResult }> {
