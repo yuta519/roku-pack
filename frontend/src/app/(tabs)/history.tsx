@@ -485,6 +485,7 @@ export default function HistoryScreen() {
       )}
       <EditSetsModal
         card={editingCard}
+        catalog={exercises}
         language={language}
         weightUnit={weightUnit}
         busy={!!editingCard && mutatingId === editingCard.id}
