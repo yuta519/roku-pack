@@ -363,14 +363,37 @@ export function createApiClient(options: {
     async getCommunityState(idToken) {
       const data = await call('getCommunityState', {}, idToken);
       if (!data.state || typeof data.state !== 'object') throw new ApiError('bad_response');
-      return data.state as CommunityState;
+      const raw = data.state as Record<string, unknown>;
+      const followingIds = Array.isArray(raw.following)
+        ? (raw.following as string[])
+        : Array.isArray(raw.followingIds)
+          ? (raw.followingIds as string[])
+          : [];
+      const followerIds = Array.isArray(raw.followers)
+        ? (raw.followers as string[])
+        : Array.isArray(raw.followerIds)
+          ? (raw.followerIds as string[])
+          : [];
+      return {
+        ...(raw as unknown as CommunityState),
+        followingIds,
+        followerIds,
+      };
     },
     async toggleFollow(targetUserId, idToken) {
       const data = await call('toggleFollow', { targetUserId }, idToken);
       return {
         following: Boolean(data.following),
-        followingIds: Array.isArray(data.followingIds) ? (data.followingIds as string[]) : [],
-        followerIds: Array.isArray(data.followerIds) ? (data.followerIds as string[]) : [],
+        followingIds: Array.isArray(data.followingNames)
+          ? (data.followingNames as string[])
+          : Array.isArray(data.followingIds)
+            ? (data.followingIds as string[])
+            : [],
+        followerIds: Array.isArray(data.followerNames)
+          ? (data.followerNames as string[])
+          : Array.isArray(data.followerIds)
+            ? (data.followerIds as string[])
+            : [],
       };
     },
     async createGymGroup(input, idToken) {
