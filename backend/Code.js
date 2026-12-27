@@ -33,12 +33,25 @@ var TABS = {
   communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
   community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
   push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
+  training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
   partner_progress: ['user_id', 'species', 'xp', 'active_skin', 'updated_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
 var PARTNER_PROGRESS = { userId: 0, species: 1, xp: 2, activeSkin: 3, updatedAt: 4 };
 var MCP_TOKEN = { id: 0, userId: 1, label: 2, tokenHash: 3, scopes: 4, createdAt: 5, expiresAt: 6, revokedAt: 7, lastUsedAt: 8 };
+var TRAINING_PLAN = { id: 0, userId: 1, title: 2, notes: 3, exercisesJson: 4, source: 5, createdAt: 6, updatedAt: 7 };
+var TRAINING_PLAN_LIMITS = {
+  maxPlans: 20,
+  maxExercises: 20,
+  titleChars: 80,
+  notesChars: 500,
+  exerciseNotesChars: 160,
+  targetSets: 20,
+  targetReps: 200,
+  targetWeightKg: 1000,
+};
+var TRAINING_PLAN_SOURCES = ['manual', 'ai'];
 var REACTION_EMOJIS = ['🔥', '💪', '👏', '🎉'];
 var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
 var PET_SPECIES = ['shiba', 'bear', 'cat'];
@@ -58,8 +71,8 @@ var MCP_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 var MCP_TOKEN_MAX_ACTIVE = 10;
 var MCP_TOKEN_LABEL_CHARS = 40;
 var MCP_SCOPES = ['read', 'read_write'];
-var MCP_READ_ACTIONS = ['whoami', 'exercises', 'history', 'feed', 'getPet', 'listNotifications', 'getNotificationPrefs'];
-var MCP_WRITE_ACTIONS = ['addExercise', 'saveWorkout', 'updateWorkoutSets', 'deleteWorkout', 'toggleReaction', 'addComment', 'deleteComment', 'savePet'];
+var MCP_READ_ACTIONS = ['whoami', 'exercises', 'history', 'feed', 'getPet', 'listNotifications', 'getNotificationPrefs', 'listTrainingPlans'];
+var MCP_WRITE_ACTIONS = ['addExercise', 'saveWorkout', 'updateWorkoutSets', 'deleteWorkout', 'toggleReaction', 'addComment', 'deleteComment', 'savePet', 'createTrainingPlan', 'updateTrainingPlan', 'deleteTrainingPlan'];
 var MCP_MANAGEMENT_ACTIONS = ['createMcpToken', 'listMcpTokens', 'revokeMcpToken'];
 
 // The same ids, in the same order, as src/categories.ts (checked by a test).
@@ -1456,7 +1469,241 @@ var ACTIONS = new Map([
       });
     },
   ],
+  [
+    'listTrainingPlans',
+    function (_body, caller, deps) {
+      deps.db.ensureTab('training_plans', TABS.training_plans);
+      var plans = readTrainingPlansForUser(deps.db, caller.me.userId);
+      return ok({ plans: plans });
+    },
+  ],
+  [
+    'createTrainingPlan',
+    function (body, caller, deps) {
+      if (typeof body.title !== 'string') return fail('bad_request');
+      var title = body.title.trim();
+      if (!title || title.length > TRAINING_PLAN_LIMITS.titleChars) return fail('bad_request');
+      var notes = '';
+      if (body.notes !== undefined && body.notes !== null) {
+        if (typeof body.notes !== 'string') return fail('bad_request');
+        notes = body.notes.trim();
+        if (notes.length > TRAINING_PLAN_LIMITS.notesChars) return fail('bad_request');
+      }
+      var source = caller.mcpScopes ? 'ai' : 'manual';
+      if (body.source !== undefined && body.source !== null && body.source !== '') {
+        if (typeof body.source !== 'string' || TRAINING_PLAN_SOURCES.indexOf(body.source) === -1) return fail('bad_request');
+        source = body.source;
+      }
+      return deps.lock.withLock(function () {
+        var catalog = readExercisesCached(deps);
+        var exercises = validatePlanExercises(body.exercises, catalog);
+        if (!exercises) return fail('bad_request');
+        deps.db.ensureTab('training_plans', TABS.training_plans);
+        var existingCount = deps.db.readRows('training_plans').filter(function (row) {
+          return cellText(row[TRAINING_PLAN.userId]) === caller.me.userId;
+        }).length;
+        if (existingCount >= TRAINING_PLAN_LIMITS.maxPlans) return fail('bad_request');
+        var nowIso = new Date(deps.nowMs()).toISOString();
+        var plan = {
+          id: deps.newId(),
+          title: title,
+          notes: notes,
+          exercises: exercises,
+          source: source,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        appendWithRoom(deps.db, 'training_plans', [[
+          asText(plan.id),
+          asText(caller.me.userId),
+          asText(plan.title),
+          asText(plan.notes),
+          asText(JSON.stringify(plan.exercises)),
+          asText(plan.source),
+          asText(plan.created_at),
+          asText(plan.updated_at),
+        ]]);
+        deps.flush();
+        return ok({ plan: plan });
+      });
+    },
+  ],
+  [
+    'updateTrainingPlan',
+    function (body, caller, deps) {
+      if (typeof body.planId !== 'string' || !UUID.test(body.planId)) return fail('bad_request');
+      var planId = body.planId;
+      var hasTitle = body.title !== undefined;
+      var hasNotes = body.notes !== undefined;
+      var hasExercises = body.exercises !== undefined;
+      var nextTitle = null;
+      if (hasTitle) {
+        if (typeof body.title !== 'string') return fail('bad_request');
+        nextTitle = body.title.trim();
+        if (!nextTitle || nextTitle.length > TRAINING_PLAN_LIMITS.titleChars) return fail('bad_request');
+      }
+      var nextNotes = null;
+      if (hasNotes) {
+        if (body.notes === null) nextNotes = '';
+        else if (typeof body.notes === 'string') {
+          nextNotes = body.notes.trim();
+          if (nextNotes.length > TRAINING_PLAN_LIMITS.notesChars) return fail('bad_request');
+        } else {
+          return fail('bad_request');
+        }
+      }
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('training_plans', TABS.training_plans);
+        var rows = deps.db.readRows('training_plans');
+        var found = rows.filter(function (row) {
+          return cellText(row[TRAINING_PLAN.id]) === planId && cellText(row[TRAINING_PLAN.userId]) === caller.me.userId;
+        })[0];
+        if (!found) return fail('not_found');
+        var current = trainingPlanFromRow(found);
+        var exercises = current.exercises;
+        if (hasExercises) {
+          var catalog = readExercisesCached(deps);
+          var validated = validatePlanExercises(body.exercises, catalog);
+          if (!validated) return fail('bad_request');
+          exercises = validated;
+        }
+        var updated = {
+          id: current.id,
+          title: hasTitle ? nextTitle : current.title,
+          notes: hasNotes ? nextNotes : current.notes,
+          exercises: exercises,
+          source: current.source,
+          created_at: current.created_at,
+          updated_at: new Date(deps.nowMs()).toISOString(),
+        };
+        deps.db.deleteRows('training_plans', function (row) {
+          return cellText(row[TRAINING_PLAN.id]) === planId && cellText(row[TRAINING_PLAN.userId]) === caller.me.userId;
+        });
+        appendWithRoom(deps.db, 'training_plans', [[
+          asText(updated.id),
+          asText(caller.me.userId),
+          asText(updated.title),
+          asText(updated.notes),
+          asText(JSON.stringify(updated.exercises)),
+          asText(updated.source),
+          asText(updated.created_at),
+          asText(updated.updated_at),
+        ]]);
+        deps.flush();
+        return ok({ plan: updated });
+      });
+    },
+  ],
+  [
+    'deleteTrainingPlan',
+    function (body, caller, deps) {
+      if (typeof body.planId !== 'string' || !UUID.test(body.planId)) return fail('bad_request');
+      var planId = body.planId;
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('training_plans', TABS.training_plans);
+        var found = deps.db.readRows('training_plans').filter(function (row) {
+          return cellText(row[TRAINING_PLAN.id]) === planId && cellText(row[TRAINING_PLAN.userId]) === caller.me.userId;
+        })[0];
+        if (!found) return fail('not_found');
+        deps.db.deleteRows('training_plans', function (row) {
+          return cellText(row[TRAINING_PLAN.id]) === planId && cellText(row[TRAINING_PLAN.userId]) === caller.me.userId;
+        });
+        deps.flush();
+        return ok({ deleted: true });
+      });
+    },
+  ],
 ]);
+function trainingPlanFromRow(row) {
+  var exercises = [];
+  try {
+    var parsed = JSON.parse(cellText(row[TRAINING_PLAN.exercisesJson]) || '[]');
+    if (Array.isArray(parsed)) exercises = parsed;
+  } catch (e) {
+    exercises = [];
+  }
+  var source = cellText(row[TRAINING_PLAN.source]) === 'ai' ? 'ai' : 'manual';
+  return {
+    id: cellText(row[TRAINING_PLAN.id]),
+    title: cellText(row[TRAINING_PLAN.title]),
+    notes: cellText(row[TRAINING_PLAN.notes]),
+    exercises: exercises,
+    source: source,
+    created_at: cellText(row[TRAINING_PLAN.createdAt]),
+    updated_at: cellText(row[TRAINING_PLAN.updatedAt]),
+  };
+}
+
+function readTrainingPlansForUser(db, userId) {
+  return db
+    .readRows('training_plans')
+    .filter(function (row) {
+      return cellText(row[TRAINING_PLAN.userId]) === userId;
+    })
+    .map(trainingPlanFromRow)
+    .sort(function (a, b) {
+      return a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0;
+    });
+}
+
+function validatePlanExercises(rawExercises, catalog) {
+  if (!Array.isArray(rawExercises) || rawExercises.length < 1 || rawExercises.length > TRAINING_PLAN_LIMITS.maxExercises) {
+    return null;
+  }
+  var byId = new Map();
+  var byKey = new Map();
+  (catalog || []).forEach(function (ex) {
+    byId.set(ex.id, ex);
+    exerciseNameKeys(ex).forEach(function (k) {
+      if (!byKey.has(k)) byKey.set(k, ex);
+    });
+  });
+  var out = [];
+  for (var i = 0; i < rawExercises.length; i++) {
+    var item = rawExercises[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    var ex = null;
+    if (typeof item.exercise_id === 'string' && item.exercise_id.trim()) {
+      ex = byId.get(item.exercise_id.trim()) || null;
+    }
+    if (!ex && typeof item.exercise === 'string' && item.exercise.trim()) {
+      var key = nameKey(normaliseName(item.exercise));
+      if (key) ex = byKey.get(key) || null;
+    }
+    if (!ex) return null;
+    if (!isWhole(item.target_sets, 1, TRAINING_PLAN_LIMITS.targetSets)) return null;
+    if (!isWhole(item.target_reps, 1, TRAINING_PLAN_LIMITS.targetReps)) return null;
+    var weightKg = 0;
+    if (item.target_weight_kg !== undefined && item.target_weight_kg !== null) {
+      if (
+        typeof item.target_weight_kg !== 'number' ||
+        !isFinite(item.target_weight_kg) ||
+        item.target_weight_kg < 0 ||
+        item.target_weight_kg > TRAINING_PLAN_LIMITS.targetWeightKg
+      ) {
+        return null;
+      }
+      weightKg = Math.round(item.target_weight_kg * 10) / 10;
+    }
+    var notes = '';
+    if (item.notes !== undefined && item.notes !== null) {
+      if (typeof item.notes !== 'string') return null;
+      notes = item.notes.trim();
+      if (notes.length > TRAINING_PLAN_LIMITS.exerciseNotesChars) return null;
+    }
+    out.push({
+      exercise_id: ex.id,
+      exercise: ex.name,
+      exercise_ja: ex.name_ja || '',
+      category: ex.category,
+      target_sets: item.target_sets,
+      target_reps: item.target_reps,
+      target_weight_kg: weightKg,
+      notes: notes,
+    });
+  }
+  return out;
+}
 function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
 function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
 function readFollowSets(db, userId) { db.ensureTab('follows', TABS.follows); var rows = db.readRows('follows'); var followingMap = {}; var followerMap = {}; for (var i = 0; i < rows.length; i++) { var followerId = cellText(rows[i][0]); var followingId = cellText(rows[i][1]); if (!followerId || !followingId) continue; if (followerId === userId) followingMap[followingId] = true; if (followingId === userId) followerMap[followerId] = true; } return { followingIds: Object.keys(followingMap).sort(), followerIds: Object.keys(followerMap).sort() }; }

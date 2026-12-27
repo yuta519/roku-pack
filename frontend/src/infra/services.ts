@@ -31,6 +31,7 @@ import { loadEditableProfile, saveEditableProfile } from '@/infra/editable-profi
 import { sanitizeCommunityState, type CommunityState, type RsvpStatus } from '@/domain/community';
 import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
 import { sanitizeCommunitiesState, type CommunitiesState, type CommunityEventRsvp } from '@/domain/communities';
+import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
 import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
 import { isOnline } from '@/infra/connectivity';
 import {
@@ -122,6 +123,7 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
   const notMemberKey = (sub: string) => `roku-pack.notMember.${sub}`;
   const exercisesKey = (sub: string) => `roku-pack.exercises.${sub}`;
   const workoutKey = (sub: string) => `roku-pack.workout.${sub}`;
+  const trainingPlansKey = (sub: string) => `roku-pack.trainingPlans.${sub}`;
 
   // Each account has its own queue, so a second account never sends or sees the first account's entries.
   function outboxFor(sub: string): Outbox {
@@ -809,6 +811,66 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
       const res = await runOnlineMutation((ctx) => api.removePushSubscription(endpoint, ctx.token));
       if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
       return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
+    },
+
+    async getCachedTrainingPlans(): Promise<TrainingPlan[]> {
+      const sub = getSession()?.sub;
+      if (!sub) return [];
+      return readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
+    },
+
+    async loadTrainingPlans(): Promise<{ result: SyncResult; plans: TrainingPlan[] }> {
+      const cached = await this.getCachedTrainingPlans();
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', plans: cached };
+      if (!isOnline()) return { result: 'offline', plans: cached };
+      try {
+        const plans = await api.listTrainingPlans(ctx.token);
+        ctx.check();
+        await storage.setItem(trainingPlansKey(ctx.sub), JSON.stringify(plans));
+        return { result: 'done', plans };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, plans: cached };
+      }
+    },
+
+    async createTrainingPlan(input: CreateTrainingPlanInput): Promise<{ result: SyncResult; plan?: TrainingPlan }> {
+      const res = await runOnlineMutation((ctx) => api.createTrainingPlan(input, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const sub = getSession()?.sub;
+        if (sub) {
+          const cached = await readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
+          await storage.setItem(trainingPlansKey(sub), JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]));
+        }
+        return { result: 'done', plan: res.value };
+      }
+      return { result: res.result };
+    },
+
+    async updateTrainingPlan(input: UpdateTrainingPlanInput): Promise<{ result: SyncResult; plan?: TrainingPlan }> {
+      const res = await runOnlineMutation((ctx) => api.updateTrainingPlan(input, ctx.token));
+      if (res.result === 'done' && res.value) {
+        const sub = getSession()?.sub;
+        if (sub) {
+          const cached = await readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
+          await storage.setItem(trainingPlansKey(sub), JSON.stringify([res.value, ...cached.filter((p) => p.id !== res.value!.id)]));
+        }
+        return { result: 'done', plan: res.value };
+      }
+      return { result: res.result };
+    },
+
+    async deleteTrainingPlan(planId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteTrainingPlan(planId, ctx.token));
+      if (res.result === 'done') {
+        const sub = getSession()?.sub;
+        if (sub) {
+          const cached = await readJson<TrainingPlan[]>(trainingPlansKey(sub), []);
+          await storage.setItem(trainingPlansKey(sub), JSON.stringify(cached.filter((p) => p.id !== planId)));
+        }
+      }
+      return res.result;
     },
   };
 }

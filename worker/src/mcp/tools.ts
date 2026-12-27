@@ -147,6 +147,110 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       idempotentHint: false,
     },
   },
+  {
+    name: 'list_training_plans',
+    description: "List the signed-in member's saved training plans (most recently updated first).",
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+  },
+  {
+    name: 'create_training_plan',
+    description: 'Create a new AI-generated or custom training plan with target exercises, sets, reps, and weights.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 80 },
+        notes: { type: 'string', maxLength: 500 },
+        exercises: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              exercise_id: { type: 'string' },
+              exercise: { type: 'string', description: 'Exercise name (EN or JA) matched against the catalog.' },
+              target_sets: { type: 'integer', minimum: 1, maximum: 20 },
+              target_reps: { type: 'integer', minimum: 1, maximum: 200 },
+              target_weight_kg: { type: 'number', minimum: 0, maximum: 1000 },
+              notes: { type: 'string', maxLength: 160 },
+            },
+            required: ['target_sets', 'target_reps'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['title', 'exercises'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    },
+  },
+  {
+    name: 'update_training_plan',
+    description: 'Update an existing training plan (title, notes, and/or exercises).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'UUID of the training plan to update.' },
+        title: { type: 'string', minLength: 1, maxLength: 80 },
+        notes: { type: 'string', maxLength: 500 },
+        exercises: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              exercise_id: { type: 'string' },
+              exercise: { type: 'string', description: 'Exercise name (EN or JA) matched against the catalog.' },
+              target_sets: { type: 'integer', minimum: 1, maximum: 20 },
+              target_reps: { type: 'integer', minimum: 1, maximum: 200 },
+              target_weight_kg: { type: 'number', minimum: 0, maximum: 1000 },
+              notes: { type: 'string', maxLength: 160 },
+            },
+            required: ['target_sets', 'target_reps'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['plan_id'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+  },
+  {
+    name: 'delete_training_plan',
+    description: 'Delete a saved training plan by ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'UUID of the training plan to delete.' },
+      },
+      required: ['plan_id'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+    },
+  },
 ];
 
 function okResult(payload: unknown): McpToolResult {
@@ -338,6 +442,75 @@ export async function executeTool(
         };
         const res = await ctx.gas.call<{ saved?: boolean }>('saveWorkout', ctx.idToken, { workout });
         return okResult({ id: workout.id, saved: res.saved ?? true });
+      }
+
+      case 'list_training_plans': {
+        const res = await ctx.gas.call<{ plans?: unknown[] }>('listTrainingPlans', ctx.idToken);
+        return okResult({ plans: res.plans ?? [] });
+      }
+
+      case 'create_training_plan': {
+        if (typeof input.title !== 'string') {
+          return errorResult('title is required.');
+        }
+        const title = input.title.trim();
+        if (title.length < 1 || title.length > 80) {
+          return errorResult('title must be 1..80 characters.');
+        }
+        let notes = '';
+        if (input.notes !== undefined) {
+          if (typeof input.notes !== 'string' || input.notes.trim().length > 500) {
+            return errorResult('notes must be a string up to 500 characters.');
+          }
+          notes = input.notes.trim();
+        }
+        if (!Array.isArray(input.exercises) || input.exercises.length < 1 || input.exercises.length > 20) {
+          return errorResult('exercises must be an array of 1..20 items.');
+        }
+        const res = await ctx.gas.call<{ plan?: unknown }>('createTrainingPlan', ctx.idToken, {
+          title,
+          notes,
+          exercises: input.exercises,
+          source: 'ai',
+        });
+        return okResult({ plan: res.plan });
+      }
+
+      case 'update_training_plan': {
+        if (typeof input.plan_id !== 'string' || !input.plan_id.trim()) {
+          return errorResult('plan_id is required.');
+        }
+        const payload: Record<string, unknown> = { planId: input.plan_id.trim() };
+        if (input.title !== undefined) {
+          if (typeof input.title !== 'string' || input.title.trim().length < 1 || input.title.trim().length > 80) {
+            return errorResult('title must be 1..80 characters.');
+          }
+          payload.title = input.title.trim();
+        }
+        if (input.notes !== undefined) {
+          if (typeof input.notes !== 'string' || input.notes.trim().length > 500) {
+            return errorResult('notes must be a string up to 500 characters.');
+          }
+          payload.notes = input.notes.trim();
+        }
+        if (input.exercises !== undefined) {
+          if (!Array.isArray(input.exercises) || input.exercises.length < 1 || input.exercises.length > 20) {
+            return errorResult('exercises must be an array of 1..20 items.');
+          }
+          payload.exercises = input.exercises;
+        }
+        const res = await ctx.gas.call<{ plan?: unknown }>('updateTrainingPlan', ctx.idToken, payload);
+        return okResult({ plan: res.plan });
+      }
+
+      case 'delete_training_plan': {
+        if (typeof input.plan_id !== 'string' || !input.plan_id.trim()) {
+          return errorResult('plan_id is required.');
+        }
+        const res = await ctx.gas.call<{ deleted?: boolean }>('deleteTrainingPlan', ctx.idToken, {
+          planId: input.plan_id.trim(),
+        });
+        return okResult({ deleted: res.deleted ?? true });
       }
 
       default:

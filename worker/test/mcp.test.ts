@@ -101,7 +101,7 @@ describe('MCP /mcp endpoint', () => {
       expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 'p1', result: {} });
     });
 
-    it('lists all 6 tools with schemas and annotations', async () => {
+    it('lists all 10 tools with schemas and annotations', async () => {
       const res = await worker.fetch(mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), {
         ROKU_GAS_URL: gasUrl,
       });
@@ -116,11 +116,19 @@ describe('MCP /mcp endpoint', () => {
         'get_feed',
         'add_exercise',
         'save_workout',
+        'list_training_plans',
+        'create_training_plan',
+        'update_training_plan',
+        'delete_training_plan',
       ]);
       const byName = Object.fromEntries(data.result.tools.map((t) => [t.name, t]));
       expect(byName.whoami.annotations.readOnlyHint).toBe(true);
       expect(byName.add_exercise.annotations.idempotentHint).toBe(true);
       expect(byName.save_workout.annotations.readOnlyHint).toBe(false);
+      expect(byName.list_training_plans.annotations.readOnlyHint).toBe(true);
+      expect(byName.create_training_plan.annotations.readOnlyHint).toBe(false);
+      expect(byName.update_training_plan.annotations.idempotentHint).toBe(true);
+      expect(byName.delete_training_plan.annotations.destructiveHint).toBe(true);
     });
   });
 
@@ -392,6 +400,105 @@ describe('MCP /mcp endpoint', () => {
         {},
       );
       expect(r503.status).toBe(503);
+    });
+
+    it('forwards training plan tools to GAS actions cleanly', async () => {
+      const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(init.body as string);
+        if (body.action === 'listTrainingPlans') {
+          return new Response(JSON.stringify({ ok: true, plans: [{ id: 'p1', title: 'Push' }] }), { status: 200 });
+        }
+        if (body.action === 'createTrainingPlan') {
+          return new Response(
+            JSON.stringify({ ok: true, plan: { id: 'p2', title: body.title, source: body.source } }),
+            { status: 200 },
+          );
+        }
+        if (body.action === 'updateTrainingPlan') {
+          return new Response(
+            JSON.stringify({ ok: true, plan: { id: body.planId, title: body.title } }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true, deleted: true }), { status: 200 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const listRes = await worker.fetch(
+        mcpRequest({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'list_training_plans', arguments: {} } }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(listRes.status).toBe(200);
+      expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+        action: 'listTrainingPlans',
+        idToken: 'rp1.user-session-token',
+      });
+
+      const createRes = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 21,
+          method: 'tools/call',
+          params: {
+            name: 'create_training_plan',
+            arguments: {
+              title: 'AI Push',
+              notes: 'Rest 2 min',
+              exercises: [{ exercise: 'Bench Press', target_sets: 4, target_reps: 8, target_weight_kg: 70 }],
+            },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(createRes.status).toBe(200);
+      const createSent = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+      expect(createSent).toEqual({
+        action: 'createTrainingPlan',
+        idToken: 'rp1.user-session-token',
+        title: 'AI Push',
+        notes: 'Rest 2 min',
+        exercises: [{ exercise: 'Bench Press', target_sets: 4, target_reps: 8, target_weight_kg: 70 }],
+        source: 'ai',
+      });
+
+      const updateRes = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 22,
+          method: 'tools/call',
+          params: {
+            name: 'update_training_plan',
+            arguments: { plan_id: 'p2', title: 'AI Push v2' },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(updateRes.status).toBe(200);
+      expect(JSON.parse((fetchMock.mock.calls[2] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+        action: 'updateTrainingPlan',
+        idToken: 'rp1.user-session-token',
+        planId: 'p2',
+        title: 'AI Push v2',
+      });
+
+      const deleteRes = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 23,
+          method: 'tools/call',
+          params: {
+            name: 'delete_training_plan',
+            arguments: { plan_id: 'p2' },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(deleteRes.status).toBe(200);
+      expect(JSON.parse((fetchMock.mock.calls[3] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+        action: 'deleteTrainingPlan',
+        idToken: 'rp1.user-session-token',
+        planId: 'p2',
+      });
     });
   });
 });
