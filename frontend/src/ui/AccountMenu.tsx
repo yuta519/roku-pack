@@ -13,6 +13,7 @@ import { Avatar } from '@/ui/Avatar';
 import { ConnectAiModal } from '@/ui/ConnectAiModal';
 import { NotificationsModal } from '@/ui/NotificationsModal';
 import { ProfileModal } from '@/ui/ProfileModal';
+import { ProgressModal } from '@/ui/ProgressModal';
 import { SettingsModal } from '@/ui/SettingsModal';
 import { useSessionChange } from '@/ui/use-session';
 
@@ -20,11 +21,12 @@ import { useSessionChange } from '@/ui/use-session';
 // Settings, Switch account and Sign out.
 export function AccountMenu() {
   const styles = useStyles();
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const [user, setUser] = useState(getSignedInUser);
   const [open, setOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectAiOpen, setConnectAiOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
@@ -49,6 +51,7 @@ export function AccountMenu() {
     setOpen(false);
     setNotifOpen(false);
     setProfileOpen(false);
+    setProgressOpen(false);
     setSettingsOpen(false);
     setConnectAiOpen(false);
   });
@@ -109,6 +112,16 @@ export function AccountMenu() {
             style={styles.menuButton}
             onPress={() => {
               setOpen(false);
+              setProgressOpen(true);
+            }}
+          >
+            <Text style={styles.menuButtonText}>{language === 'ja-JP' ? 'レベル・パートナー' : 'Levels & Partners'}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.menuButton}
+            onPress={() => {
+              setOpen(false);
               setSettingsOpen(true);
             }}
           >
@@ -160,6 +173,7 @@ export function AccountMenu() {
         onUnreadChange={setUnreadCount}
       />
       <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)} />
+      <ProgressModal visible={progressOpen} onClose={() => setProgressOpen(false)} />
       <SettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ConnectAiModal visible={connectAiOpen} onClose={() => setConnectAiOpen(false)} />
     </View>
