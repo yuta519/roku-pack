@@ -58,7 +58,7 @@ export function UserProfileModal(props: {
                   </Pressable>
                 )}
                 {profile.authorPet && (() => {
-                  const avatar = partnerAvatar(profile.authorPet.species);
+                  const avatar = partnerAvatar(profile.authorPet.species, profile.authorPet.skin);
                   return (
                     <View style={[styles.petMiniBadge, { alignSelf: 'flex-start' }]}>
                       {avatar && (
