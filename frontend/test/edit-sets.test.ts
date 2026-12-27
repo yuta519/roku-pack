@@ -1,4 +1,10 @@
-import { buildUpdatedSets, toEditableSets } from '@/domain/edit-sets';
+import {
+  appendExerciseSet,
+  buildUpdatedSets,
+  duplicateSetAt,
+  removeSetAt,
+  toEditableSets,
+} from '@/domain/edit-sets';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 
 test('toEditableSets sorts by position and formats reps/kg as strings', () => {
@@ -59,5 +65,95 @@ test('toEditableSets and buildUpdatedSets convert to and from lb when weightUnit
   expect(updated).toEqual({
     ok: true,
     sets: [{ exercise_id: 'ex1', position: 1, reps: 5, weight_kg: 61.2 }],
+  });
+});
+
+test('duplicateSetAt inserts a copy immediately after index without mutating input', () => {
+  const original = [
+    { exercise_id: 'ex1', exercise: 'Leg press', exercise_ja: 'レッグプレス', reps: '10', kg: '270' },
+    { exercise_id: 'ex2', exercise: 'Squat', reps: '5', kg: '100' },
+  ];
+
+  const next = duplicateSetAt(original, 0);
+
+  expect(next).toHaveLength(3);
+  expect(next[1]).toEqual(original[0]);
+  expect(next[1]).not.toBe(original[0]);
+  expect(next[2]).toEqual(original[1]);
+  expect(original).toHaveLength(2);
+  expect(duplicateSetAt(original, -1)).toBe(original);
+  expect(duplicateSetAt(original, 2)).toBe(original);
+});
+
+test('duplicateSetAt respects maxSets cap', () => {
+  const full = Array.from({ length: WORKOUT_LIMITS.sets }, (_, i) => ({
+    exercise_id: `ex${i}`,
+    exercise: `Exercise ${i}`,
+    reps: '10',
+    kg: '50',
+  }));
+
+  expect(duplicateSetAt(full, 0)).toBe(full);
+  expect(duplicateSetAt(full.slice(0, 2), 0, 2)).toHaveLength(2);
+});
+
+test('removeSetAt removes the set at index without mutating input', () => {
+  const original = [
+    { exercise_id: 'ex1', exercise: 'Bench press', reps: '10', kg: '60' },
+    { exercise_id: 'ex2', exercise: 'Squat', reps: '5', kg: '100' },
+    { exercise_id: 'ex3', exercise: 'Deadlift', reps: '3', kg: '140' },
+  ];
+
+  const next = removeSetAt(original, 1);
+
+  expect(next).toEqual([original[0], original[2]]);
+  expect(original).toHaveLength(3);
+  expect(removeSetAt(original, -1)).toBe(original);
+  expect(removeSetAt(original, 3)).toBe(original);
+});
+
+test('appendExerciseSet appends an empty set and respects maxSets cap', () => {
+  const original = [{ exercise_id: 'ex1', exercise: 'Bench press', reps: '10', kg: '60' }];
+  const ex = { id: 'ex2', name: 'Incline press', name_ja: 'インクラインプレス', category: 'chest' as const };
+
+  const next = appendExerciseSet(original, ex);
+
+  expect(next).toEqual([
+    original[0],
+    { exercise_id: 'ex2', exercise: 'Incline press', exercise_ja: 'インクラインプレス', reps: '', kg: '' },
+  ]);
+  expect(original).toHaveLength(1);
+  expect(appendExerciseSet(original, ex, 1)).toBe(original);
+
+  const full = Array.from({ length: WORKOUT_LIMITS.sets }, (_, i) => ({
+    exercise_id: `ex${i}`,
+    exercise: `Exercise ${i}`,
+    reps: '10',
+    kg: '50',
+  }));
+  expect(appendExerciseSet(full, ex)).toBe(full);
+});
+
+test('buildUpdatedSets re-indexes positions cleanly after add and delete', () => {
+  const start = [
+    { exercise_id: 'ex1', exercise: 'Leg press', reps: '10', kg: '270' },
+    { exercise_id: 'ex2', exercise: 'Squat', reps: '5', kg: '100' },
+  ];
+  const afterDup = duplicateSetAt(start, 0);
+  const afterRemove = removeSetAt(afterDup, 2);
+  const afterAppend = appendExerciseSet(afterRemove, {
+    id: 'ex3',
+    name: 'Calf raise',
+    category: 'legs',
+  });
+  afterAppend[2] = { ...afterAppend[2], reps: '15', kg: '40' };
+
+  expect(buildUpdatedSets(afterAppend, 'en-US', 'kg')).toEqual({
+    ok: true,
+    sets: [
+      { exercise_id: 'ex1', position: 1, reps: 10, weight_kg: 270 },
+      { exercise_id: 'ex1', position: 2, reps: 10, weight_kg: 270 },
+      { exercise_id: 'ex3', position: 3, reps: 15, weight_kg: 40 },
+    ],
   });
 });
