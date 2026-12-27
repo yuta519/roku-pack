@@ -35,8 +35,14 @@
     "setupFiles": [
       "<rootDir>/test/setup.ts"
     ],
+    "moduleDirectories": [
+      "node_modules",
+      "<rootDir>/node_modules"
+    ],
     "moduleNameMapper": {
-      "^@/(.*)$": "<rootDir>/src/$1"
+      "^@/(.*)$": "<rootDir>/src/$1",
+      "^@roku-pack/domain$": "<rootDir>/../packages/domain/src/index.ts",
+      "^@roku-pack/domain/(.*)$": "<rootDir>/../packages/domain/src/$1"
     }
   },
   "packageManager": "npm@11.11.0",
