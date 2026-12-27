@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { Env } from '../src/env.js';
 import worker from '../src/index.js';
-import { dispatchPushRequest, isValidHttpsEndpoint } from '../src/push.js';
+import { dispatchPushRequest, encryptWebPushPayload, isValidHttpsEndpoint } from '../src/push.js';
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -22,6 +22,93 @@ async function generateTestVapidKeys() {
     privateKey: jwkPriv.d!,
     subject: 'mailto:test@example.com',
   };
+}
+
+function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let total = 0;
+  for (const arr of arrays) total += arr.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const arr of arrays) {
+    out.set(arr, offset);
+    offset += arr.byteLength;
+  }
+  return out;
+}
+
+async function hmacSha256(
+  keyBytes: Uint8Array<ArrayBuffer>,
+  data: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
+}
+
+async function generateTestSubscription() {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits'],
+  );
+  const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const authBytes = crypto.getRandomValues(new Uint8Array(16));
+  return {
+    keyPair: pair,
+    uaPublic: rawPub,
+    authBytes,
+    p256dh: bytesToBase64Url(rawPub),
+    auth: bytesToBase64Url(authBytes),
+  };
+}
+
+async function decryptWebPushPayload(
+  body: Uint8Array<ArrayBuffer>,
+  subscriberPrivateKey: CryptoKey,
+  uaPublic: Uint8Array<ArrayBuffer>,
+  authSecret: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const enc = new TextEncoder();
+  const salt = body.slice(0, 16);
+  const rs = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(16, false);
+  const idlen = body[20];
+  expect(rs).toBe(4096);
+  expect(idlen).toBe(65);
+  const asPublic = body.slice(21, 21 + idlen);
+  const ciphertext = body.slice(21 + idlen);
+
+  const asPublicKey = await crypto.subtle.importKey(
+    'raw',
+    asPublic,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  );
+  const ecdhSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: asPublicKey }, subscriberPrivateKey, 256),
+  );
+  const prkKey = await hmacSha256(authSecret, ecdhSecret);
+  const keyInfo = concatBytes(enc.encode('WebPush: info\0'), uaPublic, asPublic);
+  const ikm = (await hmacSha256(prkKey, concatBytes(keyInfo, new Uint8Array([0x01])))).slice(0, 32);
+  const prk = await hmacSha256(salt, ikm);
+  const cek = (
+    await hmacSha256(prk, concatBytes(enc.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([0x01])))
+  ).slice(0, 16);
+  const nonce = (
+    await hmacSha256(prk, concatBytes(enc.encode('Content-Encoding: nonce\0'), new Uint8Array([0x01])))
+  ).slice(0, 12);
+
+  const cekKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+  const padded = new Uint8Array(
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, cekKey, ciphertext),
+  );
+  expect(padded[padded.byteLength - 1]).toBe(0x02);
+  return padded.slice(0, padded.byteLength - 1);
 }
 
 describe('POST /push', () => {
@@ -74,8 +161,32 @@ describe('POST /push', () => {
     expect(isValidHttpsEndpoint('')).toBe(false);
   });
 
+  test('encrypts Web Push payload with RFC 8291 aes128gcm (round-trip)', async () => {
+    const sub = await generateTestSubscription();
+    const original = JSON.stringify({
+      title: 'Roku Pack',
+      body: 'Alice reacted 🔥',
+      type: 'kudos',
+      url: '/timeline',
+    });
+    const plaintext = new TextEncoder().encode(original);
+    const encrypted = await encryptWebPushPayload(plaintext, sub.p256dh, sub.auth);
+
+    expect(encrypted.byteLength).toBeGreaterThan(86 + plaintext.byteLength);
+    expect(new DataView(encrypted.buffer, encrypted.byteOffset, encrypted.byteLength).getUint32(16, false)).toBe(4096);
+    expect(encrypted[20]).toBe(65);
+    expect(encrypted[21]).toBe(0x04);
+
+    const decrypted = await decryptWebPushPayload(encrypted, sub.keyPair.privateKey, sub.uaPublic, sub.authBytes);
+    expect(decrypted).toEqual(plaintext);
+    expect(new TextDecoder().decode(decrypted)).toBe(original);
+  });
+
   test('dispatches with VAPID header and reports 410/404 as goneEndpoints', async () => {
     const keys = await generateTestVapidKeys();
+    const sub1 = await generateTestSubscription();
+    const sub2 = await generateTestSubscription();
+    const sub3 = await generateTestSubscription();
     const env: Env = {
       PUSH_DISPATCH_SECRET: 'dispatch-secret',
       VAPID_PUBLIC_KEY: keys.publicKey,
@@ -83,7 +194,7 @@ describe('POST /push', () => {
       VAPID_SUBJECT: keys.subject,
     };
 
-    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/ok')) return new Response('', { status: 201 });
       if (url.includes('/gone')) return new Response('', { status: 410 });
@@ -95,9 +206,9 @@ describe('POST /push', () => {
       headers: { Authorization: 'Bearer dispatch-secret', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subscriptions: [
-          { endpoint: 'https://push.example/ok', p256dh: 'p1', auth: 'a1' },
-          { endpoint: 'https://push.example/gone', p256dh: 'p2', auth: 'a2' },
-          { endpoint: 'https://push.example/missing', p256dh: 'p3', auth: 'a3' },
+          { endpoint: 'https://push.example/ok', p256dh: sub1.p256dh, auth: sub1.auth },
+          { endpoint: 'https://push.example/gone', p256dh: sub2.p256dh, auth: sub2.auth },
+          { endpoint: 'https://push.example/missing', p256dh: sub3.p256dh, auth: sub3.auth },
         ],
         payload: { title: 'Roku Pack', body: 'Alice reacted 🔥', type: 'kudos', url: '/' },
       }),
@@ -113,7 +224,48 @@ describe('POST /push', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
     const firstInit = mockFetch.mock.calls[0][1] as RequestInit;
     const headers = firstInit.headers as Record<string, string>;
+    expect(headers['Content-Encoding']).toBe('aes128gcm');
+    expect(headers['Content-Type']).toBe('application/octet-stream');
     expect(headers.Authorization).toMatch(/^vapid t=.+\..+\..+, k=/);
+    expect(firstInit.body).toBeInstanceOf(Uint8Array);
     expect(JSON.stringify(data)).not.toContain(keys.privateKey);
+  });
+
+  test('marks invalid p256dh/auth keys as invalid_subscription without aborting others', async () => {
+    const keys = await generateTestVapidKeys();
+    const validSub = await generateTestSubscription();
+    const env: Env = {
+      PUSH_DISPATCH_SECRET: 'dispatch-secret',
+      VAPID_PUBLIC_KEY: keys.publicKey,
+      VAPID_PRIVATE_KEY: keys.privateKey,
+      VAPID_SUBJECT: keys.subject,
+    };
+
+    const mockFetch = vi.fn(async () => new Response('', { status: 201 }));
+    const req = new Request('https://relay.example/push', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer dispatch-secret', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscriptions: [
+          { endpoint: 'https://push.example/bad-key', p256dh: 'not-a-valid-key', auth: 'short' },
+          { endpoint: 'https://push.example/ok', p256dh: validSub.p256dh, auth: validSub.auth },
+        ],
+        payload: { title: 'Roku Pack', body: 'Hello' },
+      }),
+    });
+
+    const res = await dispatchPushRequest(req, env, mockFetch as unknown as typeof fetch);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as any;
+    expect(data.sent).toBe(1);
+    expect(data.failed).toBe(1);
+    expect(data.results[0]).toEqual({
+      endpoint: 'https://push.example/bad-key',
+      ok: false,
+      status: 400,
+      gone: false,
+      error: 'invalid_subscription',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
