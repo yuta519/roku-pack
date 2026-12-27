@@ -1203,6 +1203,42 @@ var ACTIONS = new Map([
       });
     },
   ],
+  [
+    'suggestWorkoutsAi',
+    function (body, caller, deps) {
+      if (!deps.geminiApiKey || !deps.fetchGemini) {
+        return ok({ source: 'fallback', reason: 'gemini_unconfigured', suggestions: [] });
+      }
+      var dateKey = typeof body.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dateKey.trim())
+        ? body.dateKey.trim()
+        : new Date(deps.nowMs()).toISOString().slice(0, 10);
+      var catalog = readExercisesCached(deps);
+      var catalogById = new Map();
+      for (var i = 0; i < catalog.length; i++) catalogById.set(catalog[i].id, catalog[i]);
+      var recent = readRecentWorkoutSummary(deps.db, caller.me.userId, catalogById);
+      var prompt = buildAiWorkoutSuggestionsPrompt(catalog, recent, dateKey);
+      var response;
+      try {
+        response = deps.fetchGemini(prompt, deps.geminiApiKey);
+      } catch (e) {
+        return ok({ source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+      }
+      if (!response || response.status !== 200 || typeof response.body !== 'string') {
+        return ok({ source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+      }
+      try {
+        var outer = JSON.parse(response.body);
+        var text = outer && outer.candidates && outer.candidates[0] && outer.candidates[0].content && outer.candidates[0].content.parts && outer.candidates[0].content.parts[0] && outer.candidates[0].content.parts[0].text;
+        if (typeof text !== 'string') return ok({ source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+        var rawItems = JSON.parse(text);
+        var suggestions = sanitizeAiWorkoutSuggestions(rawItems, catalogById);
+        if (suggestions.length === 0) return ok({ source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+        return ok({ source: 'ai', reason: null, suggestions: suggestions });
+      } catch (e) {
+        return ok({ source: 'fallback', reason: 'ai_unavailable', suggestions: [] });
+      }
+    },
+  ],
 ]);
 function readUserBadgeUnlocks(db, userId) { db.ensureTab('badge_unlocks', TABS.badge_unlocks); var rows = db.readRows('badge_unlocks'); var badges = {}; var companions = {}; for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var kind = cellText(rows[i][1]); var itemId = cellText(rows[i][2]); var unlockedAt = cellText(rows[i][3]); if (kind === 'badge' && BADGE_IDS.indexOf(itemId) !== -1 && !badges[itemId]) { badges[itemId] = unlockedAt; } else if (kind === 'companion' && COMPANION_IDS.indexOf(itemId) !== -1 && !companions[itemId]) { companions[itemId] = unlockedAt; } } return { badges: badges, companions: companions }; }
 function defaultProfileVisibility() { return { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' }; } function normalizeProfileVisibility(raw) { var src = raw && typeof raw === 'object' ? raw : {}; return { weightKg: src.weightKg === 'friends' ? 'friends' : 'private', heightCm: src.heightCm === 'friends' ? 'friends' : 'private', ageBracket: src.ageBracket === 'friends' ? 'friends' : 'private', region: src.region === 'friends' ? 'friends' : 'private', bio: src.bio === 'friends' ? 'friends' : 'private', hobbies: src.hobbies === 'friends' ? 'friends' : 'private' }; } function parseProfileNumber(raw, max) { if (raw === null || raw === undefined) return null; if (typeof raw === 'string' && raw.trim() === '') return null; var num = typeof raw === 'number' ? raw : Number(raw); if (!Number.isFinite(num) || num <= 0 || num > max) return null; return Math.round(num * 10) / 10; } function sanitizeMemberProfileInput(raw) { var src = raw && typeof raw === 'object' ? raw : {}; var ageBracket = typeof src.ageBracket === 'string' && PROFILE_AGE_BRACKETS.indexOf(src.ageBracket) !== -1 ? src.ageBracket : ''; return { weightKg: parseProfileNumber(src.weightKg, PROFILE_LIMITS.weightKg), heightCm: parseProfileNumber(src.heightCm, PROFILE_LIMITS.heightCm), ageBracket: ageBracket, region: typeof src.region === 'string' ? src.region.trim().slice(0, PROFILE_LIMITS.regionChars) : '', bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, PROFILE_LIMITS.bioChars) : '', hobbies: typeof src.hobbies === 'string' ? src.hobbies.trim().slice(0, PROFILE_LIMITS.hobbiesChars) : '', visibility: normalizeProfileVisibility(src.visibility) }; } function readMemberProfileRow(db, userId) { db.ensureTab('member_profiles', TABS.member_profiles); var rows = db.readRows('member_profiles'); for (var i = 0; i < rows.length; i++) { if (cellText(rows[i][0]) !== userId) continue; var vis = {}; try { vis = JSON.parse(cellText(rows[i][7]) || '{}'); } catch (e) { vis = {}; } return sanitizeMemberProfileInput({ weightKg: cellText(rows[i][1]), heightCm: cellText(rows[i][2]), ageBracket: cellText(rows[i][3]), region: cellText(rows[i][4]), bio: cellText(rows[i][5]), hobbies: cellText(rows[i][6]), visibility: vis }); } return { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: defaultProfileVisibility() }; } function projectVisibleMemberProfile(profile, isSelf) { if (isSelf) return profile; var out = {}; if (profile.visibility.weightKg === 'friends') out.weightKg = profile.weightKg; if (profile.visibility.heightCm === 'friends') out.heightCm = profile.heightCm; if (profile.visibility.ageBracket === 'friends') out.ageBracket = profile.ageBracket; if (profile.visibility.region === 'friends') out.region = profile.region; if (profile.visibility.bio === 'friends') out.bio = profile.bio; if (profile.visibility.hobbies === 'friends') out.hobbies = profile.hobbies; return out; }
@@ -1307,6 +1343,90 @@ function writeCommunityEventRow(db, e) {
     asText(e.hostId), asText(JSON.stringify(e.invitedIds)), asText(JSON.stringify(e.rsvps)), asText(e.createdAt),
   ]]);
 }
+
+function buildAiWorkoutSuggestionsPrompt(catalog, recentWorkouts, dateKey) {
+  var compactCatalog = catalog.map(function (e) {
+    return { id: e.id, category: e.category, name: e.name };
+  });
+  return [
+    'You are a strength training coach. Today is ' + dateKey + '.',
+    'Return ONLY a JSON array of up to 3 diverse, ready-to-start workout suggestions.',
+    'Prioritize muscle groups that were trained less recently in recentWorkouts.',
+    'ONLY use exercise_id values from the provided catalog. Never invent new exercises.',
+    'Each item must match: {"title": string, "reason": string, "exercises": [{"exercise_id": string, "sets": integer 1..10, "reps": integer 1..1000, "weight_kg": number 0..1000}]}.',
+    'catalog: ' + JSON.stringify(compactCatalog),
+    'recentWorkouts: ' + JSON.stringify(recentWorkouts),
+  ].join('\n');
+}
+
+function sanitizeAiWorkoutSuggestions(rawItems, catalogById) {
+  if (!Array.isArray(rawItems)) return [];
+  var out = [];
+  for (var i = 0; i < rawItems.length && out.length < 3; i++) {
+    var item = rawItems[i];
+    if (!item || typeof item !== 'object') continue;
+    var title = typeof item.title === 'string' ? item.title.trim().slice(0, 48) : '';
+    var reason = typeof item.reason === 'string' ? item.reason.trim().slice(0, 120) : '';
+    var rawEx = Array.isArray(item.exercises) ? item.exercises : [];
+    if (!title || rawEx.length === 0) continue;
+    var exercises = [];
+    for (var j = 0; j < rawEx.length && exercises.length < 5; j++) {
+      var ex = rawEx[j];
+      if (!ex || typeof ex !== 'object' || typeof ex.exercise_id !== 'string') continue;
+      var found = catalogById.get(ex.exercise_id);
+      if (!found) continue;
+      var sets = isWhole(ex.sets, 1, 10) ? ex.sets : 3;
+      var reps = isWhole(ex.reps, 1, LIMITS.reps) ? ex.reps : 10;
+      var weightKg = typeof ex.weight_kg === 'number' && isFinite(ex.weight_kg) && ex.weight_kg >= 0 && ex.weight_kg <= LIMITS.kg
+        ? Math.round(ex.weight_kg * 10) / 10
+        : 0;
+      exercises.push({
+        exercise_id: found.id,
+        name: found.name,
+        category: found.category,
+        sets: sets,
+        reps: reps,
+        weight_kg: weightKg,
+      });
+    }
+    if (exercises.length > 0) {
+      out.push({ title: title, reason: reason || 'Balanced workout suggestion', exercises: exercises });
+    }
+  }
+  return out;
+}
+
+function readRecentWorkoutSummary(db, userId, catalogById) {
+  db.ensureTab('workouts', TABS.workouts);
+  db.ensureTab('sets', TABS.sets);
+  var workoutRows = db.readRows('workouts')
+    .filter(function (r) { return cellText(r[1]) === userId; })
+    .sort(function (a, b) { return cellText(b[2]).localeCompare(cellText(a[2])); })
+    .slice(0, 5);
+  var setRows = db.readRows('sets');
+  var setsByWorkout = {};
+  for (var i = 0; i < setRows.length; i++) {
+    var wid = cellText(setRows[i][1]);
+    if (!setsByWorkout[wid]) setsByWorkout[wid] = [];
+    setsByWorkout[wid].push(setRows[i]);
+  }
+  return workoutRows.map(function (w) {
+    var wid = cellText(w[0]);
+    var grouped = {};
+    var rows = setsByWorkout[wid] || [];
+    for (var s = 0; s < rows.length; s++) {
+      var exId = cellText(rows[s][2]);
+      var ex = catalogById.get(exId);
+      if (!ex) continue;
+      if (!grouped[exId]) {
+        grouped[exId] = { name: ex.name, category: ex.category, sets: 0, reps: Number(rows[s][4]) || 0, weight_kg: Number(rows[s][5]) || 0 };
+      }
+      grouped[exId].sets += 1;
+    }
+    return { date: cellText(w[4]), exercises: Object.keys(grouped).map(function (k) { return grouped[k]; }) };
+  });
+}
+
 function petWorkoutXp(setCount) {
   return setCount > 0 ? 50 + Math.min(150, setCount * 5) : 15;
 }
