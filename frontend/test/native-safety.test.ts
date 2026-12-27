@@ -1,7 +1,9 @@
-import { attachHoldPress } from '@/features/log/hold-press';
-import { copyText } from '@/infra/clipboard';
-import { isOnline, onOnline } from '@/infra/connectivity';
-import { isSpeechAvailable, phoneSpeechLanguage } from '@/infra/speech';
+import * as androidPlatform from '@/infra/android';
+import * as iosPlatform from '@/infra/ios';
+import { copyText } from '@/infra/web/clipboard';
+import { isOnline, onOnline } from '@/infra/web/connectivity';
+import { attachHoldPress } from '@/infra/web/hold-press';
+import { isSpeechAvailable, phoneSpeechLanguage } from '@/infra/web/speech';
 
 function savedDescriptor(name: string) {
   return Object.getOwnPropertyDescriptor(globalThis, name);
@@ -38,29 +40,29 @@ describe('native runtime safety (no browser globals)', () => {
     jest.resetModules();
   });
 
-  test('connectivity isOnline returns true and onOnline is a safe no-op', () => {
+  test('web connectivity isOnline returns true and onOnline is a safe no-op', () => {
     expect(isOnline()).toBe(true);
     const unsubscribe = onOnline(() => {});
     expect(typeof unsubscribe).toBe('function');
     expect(() => unsubscribe()).not.toThrow();
   });
 
-  test('speech phoneSpeechLanguage and isSpeechAvailable do not throw', () => {
+  test('web speech phoneSpeechLanguage and isSpeechAvailable do not throw', () => {
     expect(phoneSpeechLanguage()).toBe('en-US');
     expect(isSpeechAvailable()).toBe(false);
   });
 
-  test('clipboard copyText returns false without throwing', async () => {
+  test('web clipboard copyText returns false without throwing', async () => {
     await expect(copyText('hello')).resolves.toBe(false);
   });
 
-  test('auth loadGoogleIdentity rejects cleanly, and clearIdToken/forgetSignedInUser do not throw', async () => {
+  test('web auth loadGoogleIdentity rejects cleanly, and clearIdToken/forgetSignedInUser do not throw', async () => {
     const prevClientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
     process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
     try {
-      let auth!: typeof import('@/infra/auth');
+      let auth!: typeof import('@/infra/web/auth');
       jest.isolateModules(() => {
-        auth = require('@/infra/auth');
+        auth = require('@/infra/web/auth');
       });
       await expect(auth.loadGoogleIdentity()).rejects.toBeInstanceOf(auth.GoogleNotReadyError);
       expect(() => auth.clearIdToken()).not.toThrow();
@@ -72,7 +74,7 @@ describe('native runtime safety (no browser globals)', () => {
     }
   });
 
-  test('attachHoldPress returns a safe no-op when window and document are undefined', () => {
+  test('web attachHoldPress returns a safe no-op when window and document are undefined', () => {
     const el = {
       style: {} as Record<string, string>,
       addEventListener: jest.fn(),
@@ -83,5 +85,29 @@ describe('native runtime safety (no browser globals)', () => {
     expect(typeof detach).toBe('function');
     expect(() => detach()).not.toThrow();
     expect(el.addEventListener).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['ios', iosPlatform],
+    ['android', androidPlatform],
+  ] as const)('%s platform barrel provides safe native implementations', async (_name, platform) => {
+    expect(platform.isOnline()).toBe(true);
+    expect(() => platform.onOnline(() => {})()).not.toThrow();
+    expect(await platform.copyText('hello')).toBe(false);
+    expect(platform.isSpeechAvailable()).toBe(false);
+    expect(platform.phoneSpeechLanguage()).toBe('en-US');
+    expect(platform.isWebPushSupported()).toBe(false);
+    expect(await platform.subscribeToWebPush()).toBeNull();
+    expect(await platform.unsubscribeFromWebPush()).toBeNull();
+    await expect(platform.loadGoogleIdentity()).rejects.toBeInstanceOf(platform.GoogleNotReadyError);
+    expect(() => platform.clearIdToken()).not.toThrow();
+    expect(() => platform.forgetSignedInUser()).not.toThrow();
+    const el = {
+      style: {} as Record<string, string>,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      releasePointerCapture: jest.fn(),
+    };
+    expect(() => platform.attachHoldPress(el, { onStart: () => {}, onEnd: () => {} })()).not.toThrow();
   });
 });

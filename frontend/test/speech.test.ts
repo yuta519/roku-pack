@@ -1,5 +1,5 @@
 import { speechErrorMessage } from '@/features/log/speech-messages';
-import { isSpeechAvailable, speechLanguageFor, startHoldToTalk } from '@/infra/speech';
+import { isSpeechAvailable, speechLanguageFor, startHoldToTalk } from '@/infra/web/speech';
 
 // A fake browser recognizer. Each start() makes a new session; tests drive its events.
 class FakeRecognition {

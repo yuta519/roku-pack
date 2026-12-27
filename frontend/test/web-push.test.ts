@@ -5,7 +5,7 @@ import {
   isWebPushSupported,
   subscribeToWebPush,
   unsubscribeFromWebPush,
-} from '@/infra/web-push';
+} from '@/infra/web/push';
 
 describe('decodeBase64UrlToUint8Array', () => {
   test('decodes standard base64url strings with "-" and "_"', () => {
