@@ -36,6 +36,8 @@ jobs:
           EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           # The Apps Script web app URL (repository variable, public).
           EXPO_PUBLIC_ROKU_API_URL: ${{ vars.ROKU_API_URL }}
+          # Web Push VAPID public key (repository variable, public).
+          EXPO_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
       # v5 failed to deploy on 2026-12-13 ("Deployment failed, try again later"); back on the last working
       # versions. Retry v5 later.
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
