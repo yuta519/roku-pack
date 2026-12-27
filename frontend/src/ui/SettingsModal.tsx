@@ -87,13 +87,13 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
         const sub = await subscribeToWebPush();
         if (!sub) {
           setPushSubscribed(false);
-          setPushNote('Push notifications could not be enabled in this browser.');
+          setPushNote(t('pushEnableError'));
           return;
         }
         const saved = await services.savePushSubscription(sub);
         if (saved.result !== 'done') {
           setPushSubscribed(false);
-          setPushNote('Could not save push subscription.');
+          setPushNote(t('pushSaveError'));
           return;
         }
         setPushSubscribed(saved.subscribed);
@@ -233,7 +233,7 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                   />
                 </View>
                   <View style={styles.prefRow}>
-                    <Text style={styles.prefLabel}>Push notifications</Text>
+                    <Text style={styles.prefLabel}>{t('pushNotifications')}</Text>
                     <Switch
                       value={pushSubscribed}
                       disabled={!prefs.enabled || !isWebPushSupported() || !getVapidPublicKey() || pushBusy}
@@ -241,9 +241,9 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                     />
                   </View>
                   {!isWebPushSupported() ? (
-                    <Text style={styles.note}>Web Push is not supported in this browser.</Text>
+                    <Text style={styles.note}>{t('pushNotSupported')}</Text>
                   ) : !getVapidPublicKey() ? (
-                    <Text style={styles.note}>Push delivery is not configured yet (VAPID key missing).</Text>
+                    <Text style={styles.note}>{t('pushNotConfigured')}</Text>
                   ) : pushNote ? (
                     <Text style={styles.note}>{pushNote}</Text>
                   ) : null}
