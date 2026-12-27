@@ -2437,3 +2437,48 @@ describe('structured validation errors (Issue #152)', () => {
     expect(serialized).not.toMatch(/\\n\s+at\s+/);
   });
 });
+
+describe('userLevel vs partner level separation', () => {
+  test('feed returns distinct userLevel (total XP) and authorPet.level (per-partner XP) with zero PII leakage', () => {
+    const t = setup();
+    // Member A trains with shiba (high XP: 4 workouts * 65 XP = 260 XP)
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'Roku' }).ok).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(600 + i)) }).ok).toBe(true);
+    }
+    // Switch to a newer partner (bear) and log 1 workout (65 XP)
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(610)) }).ok).toBe(true);
+
+    // Total workout XP = 5 * 65 = 325 XP; bear partner XP = 65 XP
+    const feedRes = t.call({ action: 'feed', idToken: TOKENS.b });
+    expect(feedRes.ok).toBe(true);
+    expect(feedRes.items.length).toBeGreaterThan(0);
+    const item = feedRes.items[0];
+    expect(item.userXp).toBe(325);
+    expect(item.userLevel).toBeGreaterThan(item.authorPet.level);
+    expect(item.authorPet.species).toBe('bear');
+
+    const serialized = JSON.stringify(feedRes);
+    expect(serialized).not.toContain('member-a@example.com');
+    expect(serialized).not.toContain('google_sub');
+    expect(serialized).not.toContain('sub-member-a@example.com');
+  });
+
+  test('getPartnerProgress returns progress, userXp, and userLevel matching total workout XP', () => {
+    const t = setup();
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'shiba', name: 'Roku' }).ok).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(620 + i)) }).ok).toBe(true);
+    }
+    expect(t.call({ action: 'savePet', idToken: TOKENS.a, species: 'bear', name: 'Kuma' }).ok).toBe(true);
+    expect(t.call({ action: 'saveWorkout', idToken: TOKENS.a, workout: workout(uuid(630)) }).ok).toBe(true);
+
+    const res = t.call({ action: 'getPartnerProgress', idToken: TOKENS.a });
+    expect(res.ok).toBe(true);
+    expect(res.progress.shiba.xp).toBe(260);
+    expect(res.progress.bear.xp).toBe(65);
+    expect(res.userXp).toBe(325);
+    expect(res.userLevel).toBeGreaterThan(1);
+  });
+});
