@@ -1,6 +1,7 @@
 import { resolveMcpToken, verifyRelaySecret } from './auth.js';
 import type { Env } from './env.js';
 import { handleMcpRequest } from './mcp/handler.js';
+import { dispatchPushRequest, isVapidConfigured } from './push.js';
 
 const MCP_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -44,6 +45,8 @@ export default {
         configured: {
           gasUrl: Boolean(env.ROKU_GAS_URL),
           relaySecret: Boolean(env.RELAY_SHARED_SECRET),
+          pushSecret: Boolean(env.PUSH_DISPATCH_SECRET),
+          vapid: isVapidConfigured(env),
         },
       });
     }
@@ -90,6 +93,13 @@ export default {
         );
       }
       return withCors(await handleMcpRequest(request, env, auth.idToken));
+    }
+
+    if (pathname === '/push') {
+      if (request.method !== 'POST') {
+        return json({ ok: false, error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      return dispatchPushRequest(request, env);
     }
 
     return json({ ok: false, error: 'not_found' }, 404);
