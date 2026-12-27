@@ -348,6 +348,60 @@ function readPushSubscriptionsForUser(db, userId) {
   return out;
 }
 
+function dispatchWebPushNotifications(deps, userIds, payload) {
+  try {
+    var workerUrl = typeof deps.pushWorkerUrl === 'string' ? deps.pushWorkerUrl.trim() : '';
+    var secret = typeof deps.pushDispatchSecret === 'string' ? deps.pushDispatchSecret.trim() : '';
+    if (!workerUrl || !secret || typeof deps.fetchPush !== 'function') return { dispatched: 0, gonePruned: 0 };
+    if (!Array.isArray(userIds) || userIds.length === 0) return { dispatched: 0, gonePruned: 0 };
+
+    var seen = {};
+    var subscriptions = [];
+    for (var i = 0; i < userIds.length; i++) {
+      var uid = cellText(userIds[i]);
+      if (!uid || seen[uid]) continue;
+      seen[uid] = true;
+      var userSubs = readPushSubscriptionsForUser(deps.db, uid);
+      for (var j = 0; j < userSubs.length; j++) {
+        var s = userSubs[j];
+        if (isValidPushEndpoint(s.endpoint) && s.p256dh && s.auth) {
+          subscriptions.push({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth });
+        }
+      }
+    }
+    if (subscriptions.length === 0) return { dispatched: 0, gonePruned: 0 };
+
+    var dispatchUrl = workerUrl.replace(/\/+$/, '');
+    if (!/\/push$/i.test(dispatchUrl)) dispatchUrl += '/push';
+
+    var res = deps.fetchPush(dispatchUrl, secret, {
+      subscriptions: subscriptions,
+      payload: payload,
+    });
+    var gonePruned = 0;
+    if (res && res.status >= 200 && res.status < 300 && typeof res.body === 'string') {
+      var data = JSON.parse(res.body);
+      if (data && Array.isArray(data.goneEndpoints) && data.goneEndpoints.length > 0) {
+        var goneSet = {};
+        for (var k = 0; k < data.goneEndpoints.length; k++) {
+          if (typeof data.goneEndpoints[k] === 'string' && data.goneEndpoints[k]) {
+            goneSet[data.goneEndpoints[k]] = true;
+          }
+        }
+        deps.db.deleteRows('push_subscriptions', function (row) {
+          return Boolean(goneSet[cellText(row[1])]);
+        });
+        deps.flush();
+        gonePruned = Object.keys(goneSet).length;
+      }
+    }
+    return { dispatched: subscriptions.length, gonePruned: gonePruned };
+  } catch (e) {
+    // Web Push errors must never break core workout, kudos, or comment writes.
+    return { dispatched: 0, gonePruned: 0 };
+  }
+}
+
 // The member for this Google account: the row with its google_sub, or else the one row with its email and
 // no google_sub yet (trust on first use). Null when none, or when it is not clear which (fail closed).
 function findMember(members, caller) {
@@ -587,12 +641,26 @@ var ACTIONS = new Map([
         deps.flush();
         appendWithRoom(deps.db, 'workouts', [[asText(workout.id), asText(caller.me.userId), asText(workout.started_at), asText(workout.finished_at), asText(workout.date)]]);
         deps.flush();
-        var notified = false; caller.members.forEach(function (m) {
+        var notified = false;
+        var notifiedUserIds = [];
+        caller.members.forEach(function (m) {
           if (m.email && m.userId && m.idOk && m.userId !== caller.me.userId) {
-            notified = recordNotification(deps, m.userId, caller.me.userId, 'friend_activity', workout.id, caller.me.name + ' logged a workout') || notified;
+            var added = recordNotification(deps, m.userId, caller.me.userId, 'friend_activity', workout.id, caller.me.name + ' logged a workout');
+            if (added) {
+              notified = true;
+              notifiedUserIds.push(m.userId);
+            }
           }
         });
         if (notified) deps.flush();
+        if (notifiedUserIds.length > 0) {
+          dispatchWebPushNotifications(deps, notifiedUserIds, {
+            title: 'Roku Pack',
+            body: caller.me.name + ' logged a workout',
+            type: 'friend_activity',
+            url: '/',
+          });
+        }
         return ok({ saved: true });
       });
     },
@@ -748,8 +816,16 @@ var ACTIONS = new Map([
         }
         appendWithRoom(deps.db, 'kudos', [[asText(workoutId), asText(caller.me.userId), asText(emoji), asText(new Date(deps.nowMs()).toISOString())]]);
         deps.flush();
-        recordNotification(deps, target.userId, caller.me.userId, 'kudos', workoutId, caller.me.name + ' reacted ' + emoji + ' to your workout');
+        var notifiedKudos = recordNotification(deps, target.userId, caller.me.userId, 'kudos', workoutId, caller.me.name + ' reacted ' + emoji + ' to your workout');
         deps.flush();
+        if (notifiedKudos) {
+          dispatchWebPushNotifications(deps, [target.userId], {
+            title: 'Roku Pack',
+            body: caller.me.name + ' reacted ' + emoji + ' to your workout',
+            type: 'kudos',
+            url: '/',
+          });
+        }
         return ok({ active: true, emoji: emoji });
       });
     },
@@ -774,8 +850,16 @@ var ACTIONS = new Map([
         var createdAt = new Date(deps.nowMs()).toISOString();
         appendWithRoom(deps.db, 'comments', [[asText(commentId), asText(workoutId), asText(caller.me.userId), asText(text), asText(createdAt)]]);
         deps.flush();
-        recordNotification(deps, target.userId, caller.me.userId, 'comments', workoutId, caller.me.name + ' commented on your workout');
+        var notifiedComment = recordNotification(deps, target.userId, caller.me.userId, 'comments', workoutId, caller.me.name + ' commented on your workout');
         deps.flush();
+        if (notifiedComment) {
+          dispatchWebPushNotifications(deps, [target.userId], {
+            title: 'Roku Pack',
+            body: caller.me.name + ' commented on your workout',
+            type: 'comments',
+            url: '/',
+          });
+        }
         return ok({
           comment: {
             id: commentId,
@@ -2050,6 +2134,18 @@ function realDeps() {
     clientId: properties.getProperty('GOOGLE_CLIENT_ID') || '',
     sessionSecret: sessionSecret,
     geminiApiKey: properties.getProperty('GEMINI_API_KEY') || '',
+    pushWorkerUrl: (properties.getProperty('PUSH_WORKER_URL') || '').trim(),
+    pushDispatchSecret: (properties.getProperty('PUSH_DISPATCH_SECRET') || '').trim(),
+    fetchPush: function (url, secret, body) {
+      var response = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + secret },
+        muteHttpExceptions: true,
+        payload: JSON.stringify(body),
+      });
+      return { status: response.getResponseCode(), body: response.getContentText() };
+    },
     nowMs: function () {
       return Date.now();
     },
