@@ -38,11 +38,30 @@ const CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
 const notSetUp = () => new SignInNotSetUpError('Sign-in is not set up: missing client ID.');
 
 function read<T>(key: string): T | null {
+  if (typeof localStorage === 'undefined') return null;
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors (e.g. private mode or native runtime without localStorage).
+  }
+}
+
+function removeStorage(key: string) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
   }
 }
 
@@ -96,8 +115,8 @@ function acceptCredential(idToken: string | undefined) {
     name: claims.name,
     ...(claims.picture && { picture: claims.picture }),
   };
-  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  writeStorage(TOKEN_KEY, JSON.stringify(token));
+  writeStorage(USER_KEY, JSON.stringify(user));
   renewal?.resolve(idToken);
   // Refresh quietly a few minutes before this token expires, so an open app never
   // falls into "Sign in again" mid-session. Failure just leaves the button as fallback.
@@ -111,6 +130,9 @@ function acceptCredential(idToken: string | undefined) {
 // Safe to call again (e.g. when back online); a failed load is retried.
 export function loadGoogleIdentity(): Promise<void> {
   if (!CLIENT_ID) return Promise.reject(notSetUp());
+  if (typeof document === 'undefined') {
+    return Promise.reject(new GoogleNotReadyError('Google Identity Services requires a browser.'));
+  }
   loading ??= new Promise<void>((resolve, reject) => {
     const script = document.createElement('script') as HTMLScriptElement;
     script.src = GIS_SCRIPT_URL;
@@ -160,7 +182,7 @@ export function acceptSessionToken(sessionToken: string, expiresAt: number, expe
   )
     return;
   token = { idToken: sessionToken, expiresAt };
-  localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+  writeStorage(TOKEN_KEY, JSON.stringify(token));
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
@@ -207,7 +229,7 @@ export function clearIdTokenIf(refused: string) {
 // Forgets the token, not who the user is.
 export function clearIdToken() {
   token = null;
-  localStorage.removeItem(TOKEN_KEY);
+  removeStorage(TOKEN_KEY);
 }
 
 // "Use another Google account": forgets who signed in and their token, and stops Google signing the
@@ -215,8 +237,8 @@ export function clearIdToken() {
 export function forgetSignedInUser() {
   token = null;
   user = null;
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  removeStorage(TOKEN_KEY);
+  removeStorage(USER_KEY);
   if (googleReady) globalThis.google!.accounts.id.disableAutoSelect();
   sessionChanged();
 }
