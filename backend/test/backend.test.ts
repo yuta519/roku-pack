@@ -742,7 +742,7 @@ describe('the Apps Script entry points', () => {
 
     backend.prepareDb(db, () => uuid(900 + ++n));
 
-    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'pets', 'sets', 'voice_notes', 'workouts']);
+    expect(Object.keys(db.tabs).sort()).toEqual(['badge_unlocks', 'comments', 'communities', 'community_events', 'exercises', 'follows', 'group_members', 'group_sessions', 'groups', 'kudos', 'mcp_tokens', 'member_profiles', 'members', 'notification_prefs', 'notifications', 'pets','push_subscriptions',  'sets', 'voice_notes', 'workouts']);
     expect(db.tabs.workouts).toEqual([['id', 'user_id', 'started_at', 'finished_at', 'date']]);
     expect(db.tabs.members.slice(1).map((row) => row[0])).toEqual([uuid(901), uuid(800)]);
   });
@@ -781,6 +781,7 @@ describe('the Apps Script entry points', () => {
       group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
       communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
       community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
+      push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
     });
   });
 
@@ -1805,5 +1806,97 @@ describe('MCP personal access tokens (rpmcp_)', () => {
     });
     expect(t.call({ action: 'whoami', idToken: token })).toEqual({ ok: false, error: 'unauthenticated' });
     expect(t.call({ action: 'listMcpTokens', idToken: TOKENS.a })).toEqual({ ok: true, tokens: [] });
+  });
+});
+describe('web push subscriptions', () => {
+  test('getPushSubscriptionStatus defaults to unsubscribed without creating the tab', () => {
+    const t = setup();
+    expect(t.call({ action: 'getPushSubscriptionStatus', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      subscribed: false,
+      count: 0,
+      endpoints: [],
+    });
+    expect(t.db.tabs['push_subscriptions']).toBeUndefined();
+  });
+
+  test('savePushSubscription validates endpoint and keys', () => {
+    const t = setup();
+    expect(t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: 'http://insecure.example/push',
+      p256dh: 'key-1',
+      auth: 'auth-1',
+    })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: 'https://push.example/sub/1',
+      p256dh: '',
+      auth: 'auth-1',
+    })).toEqual({ ok: false, error: 'bad_request' });
+    expect(t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: 'https://push.example/sub/1',
+      p256dh: 'key-1',
+      auth: '   ',
+    })).toEqual({ ok: false, error: 'bad_request' });
+  });
+
+  test('savePushSubscription upserts idempotently, keeps PII out, and isolates per user', () => {
+    const t = setup();
+    const endpointA = 'https://push.example/sub/a1';
+    expect(t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: endpointA,
+      p256dh: 'p256dh-v1',
+      auth: 'auth-v1',
+      user_agent: 'TestBrowser/1.0',
+    })).toEqual({ ok: true, subscribed: true, count: 1 });
+
+    // Upsert same endpoint updates keys without duplicating
+    expect(t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: endpointA,
+      p256dh: 'p256dh-v2',
+      auth: 'auth-v2',
+      user_agent: 'TestBrowser/2.0',
+    })).toEqual({ ok: true, subscribed: true, count: 1 });
+
+    const rows = t.db.readRows('push_subscriptions');
+    expect(rows.length).toBe(1);
+    expect(rows[0][2]).toBe('p256dh-v2');
+    expect(JSON.stringify(rows)).not.toContain('member-a@example.com');
+    expect(JSON.stringify(rows)).not.toContain('sub-a');
+
+    // User B isolation
+    expect(t.call({ action: 'getPushSubscriptionStatus', idToken: TOKENS.b })).toEqual({
+      ok: true,
+      subscribed: false,
+      count: 0,
+      endpoints: [],
+    });
+    expect(t.call({
+      action: 'removePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: endpointA,
+    })).toEqual({ ok: true, removed: 0, subscribed: false, count: 0 });
+
+    // User A still subscribed, then removes own subscription
+    expect(t.call({ action: 'getPushSubscriptionStatus', idToken: TOKENS.a })).toEqual({
+      ok: true,
+      subscribed: true,
+      count: 1,
+      endpoints: [endpointA],
+    });
+    expect(t.call({
+      action: 'removePushSubscription',
+      idToken: TOKENS.a,
+      endpoint: endpointA,
+    })).toEqual({ ok: true, removed: 1, subscribed: false, count: 0 });
   });
 });

@@ -17,6 +17,8 @@ import {
   type WorkoutSet,
   type NotificationPrefs,
   type NotificationsPage,
+  type PushSubscriptionInput,
+  type PushSubscriptionStatus,
 } from '@/infra/api-client';
 import { acceptSessionToken, clearIdTokenIf, getIdToken, getSession, invalidateSession, renewSignIn } from '@/infra/auth';
 import type { Category } from '@/domain/categories';
@@ -733,6 +735,33 @@ export function createServices(api: ApiClient, storage: RemovableStorage = Async
     async rsvpOpenCommunityEvent(eventId: string, status: CommunityEventRsvp): Promise<{ result: SyncResult }> {
       const res = await runOnlineMutation((ctx) => api.rsvpCommunityEvent(eventId, status, ctx.token));
       return { result: res.result };
+    },
+
+    async getPushSubscriptionStatus(): Promise<{ result: SyncResult; status: PushSubscriptionStatus }> {
+      const empty: PushSubscriptionStatus = { subscribed: false, count: 0, endpoints: [] };
+      const ctx = await captureFresh();
+      if (!ctx?.token) return { result: 'needsSignIn', status: empty };
+      if (!isOnline()) return { result: 'offline', status: empty };
+      try {
+        const status = await api.getPushSubscriptionStatus(ctx.token);
+        ctx.check();
+        return { result: 'done', status };
+      } catch (error) {
+        const result = await handleError(error, ctx);
+        return { result, status: empty };
+      }
+    },
+
+    async savePushSubscription(input: PushSubscriptionInput): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
+      const res = await runOnlineMutation((ctx) => api.savePushSubscription(input, ctx.token));
+      if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
+      return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
+    },
+
+    async removePushSubscription(endpoint?: string): Promise<{ result: SyncResult; subscribed: boolean; count: number }> {
+      const res = await runOnlineMutation((ctx) => api.removePushSubscription(endpoint, ctx.token));
+      if (res.result !== 'done' || !res.value) return { result: res.result, subscribed: false, count: 0 };
+      return { result: 'done', subscribed: res.value.subscribed, count: res.value.count };
     },
   };
 }

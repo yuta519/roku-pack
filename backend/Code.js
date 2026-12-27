@@ -32,6 +32,7 @@ var TABS = {
   group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
   communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
   community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
+  push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
 };
 var MEMBER = { userId: 0, email: 1, name: 2, sub: 3 };
 var WORKOUT = { id: 0, userId: 1, startedAt: 2, finishedAt: 3, date: 4 };
@@ -312,6 +313,39 @@ function recordNotification(deps, recipientId, actorId, type, workoutId, message
   } catch (e) {
     // Notification errors must never break core writes.
     return false; }
+}
+function isValidPushEndpoint(value) {
+  if (typeof value !== 'string') return false;
+  var trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (trimmed.indexOf('https://') !== 0) return false;
+  if (/\s/.test(trimmed)) return false;
+  return true;
+}
+
+function readPushSubscriptionsForUser(db, userId) {
+  var rows = [];
+  try {
+    rows = db.readRows('push_subscriptions');
+  } catch (e) {
+    return [];
+  }
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (cellText(r[0]) === userId) {
+      out.push({
+        user_id: cellText(r[0]),
+        endpoint: cellText(r[1]),
+        p256dh: cellText(r[2]),
+        auth: cellText(r[3]),
+        user_agent: cellText(r[4]),
+        created_at: cellText(r[5]),
+        updated_at: cellText(r[6]),
+      });
+    }
+  }
+  return out;
 }
 
 // The member for this Google account: the row with its google_sub, or else the one row with its email and
@@ -910,6 +944,91 @@ var ACTIONS = new Map([
       });
     },
   ],
+  ['getPushSubscriptionStatus', function (body, caller, deps) {
+    var mine = readPushSubscriptionsForUser(deps.db, caller.me.userId);
+    return ok({
+      subscribed: mine.length > 0,
+      count: mine.length,
+      endpoints: mine.map(function (s) { return s.endpoint; }),
+    });
+  }],
+  ['savePushSubscription', function (body, caller, deps) {
+    if (!isValidPushEndpoint(body.endpoint)) return fail('bad_request');
+    if (typeof body.p256dh !== 'string' || !body.p256dh.trim() || body.p256dh.trim().length > 256) return fail('bad_request');
+    if (typeof body.auth !== 'string' || !body.auth.trim() || body.auth.trim().length > 128) return fail('bad_request');
+    var endpoint = body.endpoint.trim();
+    var p256dh = body.p256dh.trim();
+    var auth = body.auth.trim();
+    var userAgent = typeof body.user_agent === 'string' ? body.user_agent.trim().slice(0, 256) : '';
+    var now = new Date(deps.nowMs()).toISOString();
+
+    var count = deps.lock.withLock(function () {
+      deps.db.ensureTab('push_subscriptions', TABS.push_subscriptions);
+      var rows = deps.db.readRows('push_subscriptions');
+      var toDelete = [];
+      var createdAt = now;
+      var userCount = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var rowUserId = cellText(rows[i][0]);
+        var rowEndpoint = cellText(rows[i][1]);
+        if (rowUserId === caller.me.userId) {
+          if (rowEndpoint === endpoint) {
+            toDelete.push(i + 2);
+            if (cellText(rows[i][5])) createdAt = cellText(rows[i][5]);
+          } else {
+            userCount++;
+          }
+        }
+      }
+      if (toDelete.length > 0) deps.db.deleteRows('push_subscriptions', function (row) { return cellText(row[0]) === caller.me.userId && cellText(row[1]) === endpoint; });
+      appendWithRoom(deps.db, 'push_subscriptions', [[
+        caller.me.userId,
+        endpoint,
+        p256dh,
+        auth,
+        userAgent,
+        createdAt,
+        now,
+      ]]);
+      deps.flush();
+      return userCount + 1;
+    });
+
+    return ok({ subscribed: true, count: count });
+  }],
+  ['removePushSubscription', function (body, caller, deps) {
+    var hasEndpoint = body.endpoint !== undefined && body.endpoint !== null && body.endpoint !== '';
+    if (hasEndpoint && typeof body.endpoint !== 'string') return fail('bad_request');
+    var targetEndpoint = hasEndpoint ? body.endpoint.trim() : '';
+
+    var outcome = deps.lock.withLock(function () {
+      var rows;
+      try {
+        rows = deps.db.readRows('push_subscriptions');
+      } catch (e) {
+        return { removed: 0, count: 0 };
+      }
+      var toDelete = [];
+      var remaining = 0;
+      for (var i = 0; i < rows.length; i++) {
+        if (cellText(rows[i][0]) === caller.me.userId) {
+          if (!hasEndpoint || cellText(rows[i][1]) === targetEndpoint) {
+            toDelete.push(i + 2);
+          } else {
+            remaining++;
+          }
+        }
+      }
+      if (toDelete.length > 0) {
+        deps.db.deleteRows('push_subscriptions', function (row) { return cellText(row[0]) === caller.me.userId && (!hasEndpoint || cellText(row[1]) === targetEndpoint); });
+        deps.flush();
+      }
+      return { removed: toDelete.length, count: remaining };
+    });
+
+    return ok({ removed: outcome.removed, subscribed: outcome.count > 0, count: outcome.count });
+  }],
+  
   [
     'getPet',
     function (_body, caller, deps) {

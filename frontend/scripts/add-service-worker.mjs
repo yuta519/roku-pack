@@ -88,6 +88,46 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(matchOurs(request).then((response) => response || fetch(request)));
 });
+
+self.addEventListener('push', (event) => {
+  let payload = { title: 'Roku Pack', body: '', url: '${base}/' };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        title: typeof parsed.title === 'string' && parsed.title ? parsed.title : 'Roku Pack',
+        body: typeof parsed.body === 'string' ? parsed.body : '',
+        url: typeof parsed.url === 'string' && parsed.url ? parsed.url : '${base}/',
+      };
+    } catch {
+      payload.body = event.data.text();
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      data: { url: payload.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '${base}/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url === targetUrl && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
+  );
+});
 `;
 await writeFile(path.join(DIST, 'sw.js'), serviceWorker);
 

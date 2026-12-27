@@ -74,6 +74,19 @@ export class ApiError extends Error {
 
 export type WhoAmI = { displayName: string; sessionToken?: string; sessionExpiresAt?: number };
 
+export type PushSubscriptionInput = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent?: string;
+};
+
+export type PushSubscriptionStatus = {
+  subscribed: boolean;
+  count: number;
+  endpoints: string[];
+};
+
 // Each call can take a token snapshot, so a request started for one account is sent with that account's token.
 export type ApiClient = {
   whoami(idToken?: string): Promise<WhoAmI>;
@@ -93,6 +106,9 @@ export type ApiClient = {
   markNotificationsRead(opts: { ids?: string[]; all?: boolean }, idToken?: string): Promise<{ updated: number }>;
   getNotificationPrefs(idToken?: string): Promise<NotificationPrefs>;
   updateNotificationPrefs(prefs: NotificationPrefs, idToken?: string): Promise<NotificationPrefs>;
+  getPushSubscriptionStatus(idToken?: string): Promise<PushSubscriptionStatus>;
+  savePushSubscription(input: PushSubscriptionInput, idToken?: string): Promise<{ subscribed: boolean; count: number }>;
+  removePushSubscription(endpoint?: string, idToken?: string): Promise<{ removed: number; subscribed: boolean; count: number }>;
   getPet(idToken?: string): Promise<PetProfile | null>;
   savePet(pet: PetProfile, idToken?: string): Promise<PetProfile>;
   createMcpToken(label: string, scopes: McpScope, idToken?: string): Promise<CreatedMcpToken>;
@@ -228,6 +244,29 @@ export function createApiClient(options: {
       const data = await call('updateNotificationPrefs', prefs, idToken);
       if (!data.prefs || typeof data.prefs !== 'object') throw new ApiError('bad_response');
       return data.prefs as NotificationPrefs;
+    },
+    async getPushSubscriptionStatus(idToken) {
+      const data = await call('getPushSubscriptionStatus', {}, idToken);
+      return {
+        subscribed: Boolean(data.subscribed),
+        count: typeof data.count === 'number' ? data.count : 0,
+        endpoints: Array.isArray(data.endpoints) ? (data.endpoints as string[]) : [],
+      };
+    },
+    async savePushSubscription(input, idToken) {
+      const data = await call('savePushSubscription', input, idToken);
+      return {
+        subscribed: Boolean(data.subscribed),
+        count: typeof data.count === 'number' ? data.count : 0,
+      };
+    },
+    async removePushSubscription(endpoint, idToken) {
+      const data = await call('removePushSubscription', endpoint ? { endpoint } : {}, idToken);
+      return {
+        removed: typeof data.removed === 'number' ? data.removed : 0,
+        subscribed: Boolean(data.subscribed),
+        count: typeof data.count === 'number' ? data.count : 0,
+      };
     },
     async getPet(idToken) {
       const data = await call('getPet', {}, idToken);

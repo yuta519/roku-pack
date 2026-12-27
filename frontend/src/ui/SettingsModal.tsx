@@ -7,6 +7,7 @@ import type { NotificationPrefs } from '@/infra/api-client';
 import { loadLogPreferences, saveSpeechLanguage, saveUserPreferences } from '@/infra/log-preferences';
 import { services } from '@/infra/services';
 import type { SpeechLanguage } from '@/infra/speech';
+import { getVapidPublicKey, isWebPushSupported, subscribeToWebPush, unsubscribeFromWebPush } from '@/infra/web-push';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
@@ -26,6 +27,9 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
   const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNote, setPushNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -47,6 +51,9 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
       .finally(() => {
         if (active) setLoading(false);
       });
+    void services.getPushSubscriptionStatus().then((res) => {
+      if (active && res.result === 'done') setPushSubscribed(res.status.subscribed);
+    });
     return () => {
       active = false;
     };
@@ -70,6 +77,34 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
     saveUserPreferences({ idleMinutes: mins }).catch(() => {
       setError(t('idleSaveError'));
     });
+  }
+  async function togglePush(next: boolean) {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNote(null);
+    try {
+      if (next) {
+        const sub = await subscribeToWebPush();
+        if (!sub) {
+          setPushSubscribed(false);
+          setPushNote('Push notifications could not be enabled in this browser.');
+          return;
+        }
+        const saved = await services.savePushSubscription(sub);
+        if (saved.result !== 'done') {
+          setPushSubscribed(false);
+          setPushNote('Could not save push subscription.');
+          return;
+        }
+        setPushSubscribed(saved.subscribed);
+      } else {
+        const endpoint = await unsubscribeFromWebPush();
+        const removed = await services.removePushSubscription(endpoint ?? undefined);
+        setPushSubscribed(removed.result === 'done' ? removed.subscribed : false);
+      }
+    } finally {
+      setPushBusy(false);
+    }
   }
 
   async function togglePref(key: keyof NotificationPrefs, value: boolean) {
@@ -197,6 +232,21 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                     onValueChange={(v) => togglePref('comments', v)}
                   />
                 </View>
+                  <View style={styles.prefRow}>
+                    <Text style={styles.prefLabel}>Push notifications</Text>
+                    <Switch
+                      value={pushSubscribed}
+                      disabled={!prefs.enabled || !isWebPushSupported() || !getVapidPublicKey() || pushBusy}
+                      onValueChange={(v) => void togglePush(v)}
+                    />
+                  </View>
+                  {!isWebPushSupported() ? (
+                    <Text style={styles.note}>Web Push is not supported in this browser.</Text>
+                  ) : !getVapidPublicKey() ? (
+                    <Text style={styles.note}>Push delivery is not configured yet (VAPID key missing).</Text>
+                  ) : pushNote ? (
+                    <Text style={styles.note}>{pushNote}</Text>
+                  ) : null}
               </View>
             </ScrollView>
           )}
