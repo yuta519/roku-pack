@@ -380,6 +380,9 @@ export const EN = {
   rankingsEmpty: 'No loaded workouts in this filter yet.',
   rankingsEmptyRatio: 'No members with visible body weight in this filter yet.',
   rankingsOptInTip: 'Opt in by setting Region, Age bracket, or Weight to Friends in your Profile.',
+  follow: 'Follow',
+  following: 'Following',
+  mutualFriend: 'Mutual friend',
 
   // Exercise Guides
   guideButton: 'Guide',
@@ -762,6 +765,9 @@ export const JA: Record<I18nKey, string> = {
   rankingsEmpty: '該当するワークアウトがまだありません。',
   rankingsEmptyRatio: 'この条件で体重を公開しているメンバーがいません。',
   rankingsOptInTip: 'プロフィールで地域・年代・体重を「仲間」に公開するとランキングに参加できます。',
+  follow: 'フォロー',
+  following: 'フォロー中',
+  mutualFriend: '相互フォロー',
 
   // Exercise Guides
   guideButton: 'ガイド',

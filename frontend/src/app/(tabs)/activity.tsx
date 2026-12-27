@@ -72,6 +72,37 @@ export default function ActivityScreen() {
     saveCommunityState(next).catch(() => {});
   }, []);
 
+  const handleToggleFollow = useCallback(
+    async (handle: string) => {
+      const previous = community;
+      const optimistic = toggleFollow(previous, handle);
+      setCommunity(optimistic);
+      saveCommunityState(optimistic).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.toggleFollowMember(handle);
+        if (getSession()?.generation !== generation) return;
+        if (res.result === 'done' && res.followingIds && res.followerIds) {
+          const synced: CommunityState = {
+            ...optimistic,
+            followingIds: res.followingIds,
+            followerIds: res.followerIds,
+          };
+          setCommunity(synced);
+          saveCommunityState(synced).catch(() => {});
+        } else if (res.result !== 'offline') {
+          setCommunity(previous);
+          saveCommunityState(previous).catch(() => {});
+        }
+      } catch (error) {
+        if (error instanceof AccountChangedError) return;
+        setCommunity(previous);
+        saveCommunityState(previous).catch(() => {});
+      }
+    },
+    [community],
+  );
+
   const updateCommunities = useCallback((next: CommunitiesState) => {
     setCommunities(next);
     saveCommunitiesState(next).catch(() => {});
@@ -380,9 +411,7 @@ export default function ActivityScreen() {
           items={feed.items}
           weightUnit={weightUnit}
           isFollowing={isFollowing(community, selectedMember.author)}
-          onToggleFollow={
-            selectedMember.isYou ? undefined : () => updateCommunity(toggleFollow(community, selectedMember.author))
-          }
+          onToggleFollow={selectedMember.isYou ? undefined : () => void handleToggleFollow(selectedMember.author)}
           onClose={() => setSelectedMember(null)}
         />
       )}
@@ -402,6 +431,7 @@ export default function ActivityScreen() {
         viewerHandle={getSignedInUser()?.name ?? 'You'}
         state={community}
         onChange={updateCommunity}
+        onToggleFollow={handleToggleFollow}
         onClose={() => setCommunityOpen(false)}
       />
       <CommunitiesModal

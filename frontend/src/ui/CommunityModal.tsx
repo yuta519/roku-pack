@@ -25,9 +25,10 @@ export function CommunityModal(props: {
   viewerHandle: string;
   state: CommunityState;
   onChange: (next: CommunityState) => void;
+  onToggleFollow?: (handle: string) => void;
   onClose: () => void;
 }) {
-  const { visible, memberHandles, viewerHandle, state, onChange, onClose } = props;
+  const { visible, memberHandles, viewerHandle, state, onChange, onToggleFollow, onClose } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t } = useI18n();
@@ -125,15 +126,20 @@ export function CommunityModal(props: {
                         <Avatar name={handle} size={36} />
                         <View style={styles.notifBody}>
                           <Text style={styles.notifMessage}>{handle}</Text>
-                          {isMutual && <Text style={[styles.notifMeta, { color: theme.accent }]}>Mutual friend</Text>}
+                          {isMutual && (
+                            <Text style={[styles.notifMeta, { color: theme.accent }]}>{t('mutualFriend')}</Text>
+                          )}
                         </View>
                         <Pressable
                           accessibilityRole="button"
                           style={[styles.chip, following && styles.chipSelected]}
-                          onPress={() => onChange(toggleFollow(state, handle))}
+                          onPress={() => {
+                            if (onToggleFollow) onToggleFollow(handle);
+                            else onChange(toggleFollow(state, handle));
+                          }}
                         >
                           <Text style={[styles.chipText, following && styles.chipTextSelected]}>
-                            {following ? 'Following' : 'Follow'}
+                            {following ? t('following') : t('follow')}
                           </Text>
                         </Pressable>
                       </View>
