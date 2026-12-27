@@ -45,12 +45,14 @@ yarn-error.*
 frontend/.env
 
 # Google Apps Script CLI project config (contains scriptId)
+.clasp.json
 backend/.clasp.json
 
 # direnv cache for the Nix dev shell
 .direnv/
 
 # Cloudflare Worker relay
+.wrangler/
 worker/node_modules/
 worker/.wrangler/
 worker/.dev.vars
