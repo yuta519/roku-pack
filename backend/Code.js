@@ -980,7 +980,7 @@ var ACTIONS = new Map([
           }
         }
       }
-      if (toDelete.length > 0) deps.db.deleteRows('push_subscriptions', toDelete);
+      if (toDelete.length > 0) deps.db.deleteRows('push_subscriptions', function (row) { return cellText(row[0]) === caller.me.userId && cellText(row[1]) === endpoint; });
       appendWithRoom(deps.db, 'push_subscriptions', [[
         caller.me.userId,
         endpoint,
@@ -1020,7 +1020,7 @@ var ACTIONS = new Map([
         }
       }
       if (toDelete.length > 0) {
-        deps.db.deleteRows('push_subscriptions', toDelete);
+        deps.db.deleteRows('push_subscriptions', function (row) { return cellText(row[0]) === caller.me.userId && (!hasEndpoint || cellText(row[1]) === targetEndpoint); });
         deps.flush();
       }
       return { removed: toDelete.length, count: remaining };
