@@ -1,6 +1,6 @@
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { getExerciseGuide, partnerCoachLine } from '@/domain/exercise-guides';
+import { getExerciseGuide, partnerCoachLine } from '@/content/exercise-guides';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { PET_STARTERS, type PetSpecies } from '@/domain/pet/pet';
 import type { PartnerSkinId } from '@/domain/pet/skins';
