@@ -65,6 +65,11 @@ export const EN = {
   friendActivity: 'Friend activity',
   kudos: 'Kudos',
   comments: 'Comments',
+  pushNotifications: 'Push notifications',
+  pushEnableError: 'Push notifications could not be enabled in this browser.',
+  pushSaveError: 'Could not save push subscription.',
+  pushNotSupported: 'Web Push is not supported in this browser.',
+  pushNotConfigured: 'Push delivery is not configured yet (VAPID key missing).',
 
   // Notifications Modal
   notificationsLoadError: 'Could not load notifications.',
@@ -388,6 +393,11 @@ export const JA: Record<I18nKey, string> = {
   friendActivity: '仲間のアクティビティ',
   kudos: 'リアクション',
   comments: 'コメント',
+  pushNotifications: 'プッシュ通知',
+  pushEnableError: 'このブラウザではプッシュ通知を有効にできませんでした。',
+  pushSaveError: 'プッシュ通知の登録を保存できませんでした。',
+  pushNotSupported: 'このブラウザはWebプッシュ通知に対応していません。',
+  pushNotConfigured: 'プッシュ通知はまだ設定されていません（VAPIDキー未設定）。',
 
   // Notifications Modal
   notificationsLoadError: '通知を読み込めませんでした。',
