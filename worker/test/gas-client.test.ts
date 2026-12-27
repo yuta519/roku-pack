@@ -62,6 +62,27 @@ describe('createGasClient', () => {
     });
   });
 
+  it('preserves detail and issues on GasApiError for bad_request responses', async () => {
+    const detail = 'sets[1].exercise_id references unknown exercise "ex-missing"';
+    const issues = [
+      {
+        field: 'sets[1].exercise_id',
+        reason: 'unknown_exercise_id',
+        detail: 'Unknown exercise_id: ex-missing',
+      },
+    ];
+    const fetchFn = vi.fn(async () =>
+      new Response(JSON.stringify({ error: 'bad_request', detail, issues }), { status: 200 }),
+    );
+    const client = createGasClient({ url: GAS_URL, fetchFn });
+    await expect(client.call('saveWorkout', 'tok-123')).rejects.toMatchObject({
+      name: 'GasApiError',
+      code: 'bad_request',
+      detail,
+      issues,
+    });
+  });
+
   it('throws GasApiError on non-2xx HTTP status or invalid JSON', async () => {
     const httpErr = createGasClient({
       url: GAS_URL,
