@@ -3,43 +3,39 @@ import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import {
   AGE_BRACKETS,
-  filterVisibleProfileFields,
   type AgeBracket,
-  type EditableMemberProfile,
 } from '@/domain/editable-profile';
 import { isPetSpecies, PET_STARTERS } from '@/domain/pet/pet';
-import { computeRankings, type RankEntry, type RankMetric, type RankWindow } from '@/domain/rankings';
+import {
+  computeRankings,
+  resolveVisibleRankingProfile,
+  type RankEntry,
+  type RankMetric,
+  type RankProfileEntry,
+  type RankWindow,
+} from '@/domain/rankings';
 import type { WeightUnit } from '@/domain/weight-unit';
 import type { FeedItem } from '@/domain/workout/types';
 import { Avatar } from '@/ui/Avatar';
-import { useI18n } from '@/ui/i18n';
+import { useI18n, type I18nKey } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { Segmented } from '@/ui/Segmented';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 
-const WINDOW_OPTIONS: { value: RankWindow; label: string }[] = [
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
-  { value: 'all', label: 'All' },
-];
-
-const METRIC_OPTIONS: { value: RankMetric; label: string }[] = [
-  { value: 'workouts', label: 'Workouts' },
-  { value: 'sets', label: 'Sets' },
-  { value: 'volume', label: 'Volume' },
-  { value: 'ratio', label: 'BW Ratio' },
-];
-
-function formatRankValue(entry: RankEntry, metric: RankMetric): string {
+function formatRankValue(
+  entry: RankEntry,
+  metric: RankMetric,
+  t: (key: I18nKey, params?: Record<string, string | number>) => string,
+): string {
   if (metric === 'workouts') {
-    return `${entry.value} ${entry.value === 1 ? 'workout' : 'workouts'}`;
+    return t('rankingsWorkoutCount', { count: entry.value });
   }
   if (metric === 'sets') {
-    return `${entry.value} ${entry.value === 1 ? 'set' : 'sets'}`;
+    return t('rankingsSetCount', { count: entry.value });
   }
   if (metric === 'ratio') {
-    return `${entry.value.toFixed(2)}× BW`;
+    return t('bwRatioLabel', { ratio: entry.value.toFixed(2) });
   }
   return `${entry.value.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${entry.weightUnit}`;
 }
@@ -49,7 +45,7 @@ export function RankingsModal(props: {
   items: FeedItem[];
   weightUnit: WeightUnit;
   currentUserPicture?: string;
-  profilesByMember?: Record<string, EditableMemberProfile>;
+  profilesByMember?: Record<string, RankProfileEntry>;
   onClose: () => void;
 }) {
   const { visible, items, weightUnit, currentUserPicture, profilesByMember, onClose } = props;
@@ -61,10 +57,23 @@ export function RankingsModal(props: {
   const [regionFilter, setRegionFilter] = useState('');
   const [ageBracketFilter, setAgeBracketFilter] = useState<AgeBracket | ''>('');
 
+  const windowOptions: { value: RankWindow; label: string }[] = [
+    { value: 'week', label: t('rankingsWindowWeek') },
+    { value: 'month', label: t('rankingsWindowMonth') },
+    { value: 'all', label: t('rankingsWindowAll') },
+  ];
+
+  const metricOptions: { value: RankMetric; label: string }[] = [
+    { value: 'workouts', label: t('rankingsMetricWorkouts') },
+    { value: 'sets', label: t('rankingsMetricSets') },
+    { value: 'volume', label: t('rankingsMetricVolume') },
+    { value: 'ratio', label: t('rankingsMetricRatio') },
+  ];
+
   const availableRegions = Array.from(
     new Set(
       Object.values(profilesByMember ?? {})
-        .map((p) => filterVisibleProfileFields(p, 'friends', weightUnit).region?.trim() ?? '')
+        .map((p) => resolveVisibleRankingProfile(p, weightUnit)?.region?.trim() ?? '')
         .filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b));
@@ -78,22 +87,22 @@ export function RankingsModal(props: {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <Pressable accessibilityLabel="Close rankings" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel={t('close')} style={styles.backdrop} onPress={onClose} />
         <View style={[styles.card, { width: '100%', maxWidth: 440, maxHeight: '85%' }]}>
           <View style={styles.calendarHeader}>
-            <Text style={styles.menuName}>Rankings</Text>
+            <Text style={styles.menuName}>{t('rankingsTitle')}</Text>
             <Pressable accessibilityRole="button" style={styles.softButton} onPress={onClose}>
-              <Text style={styles.softButtonText}>Close</Text>
+              <Text style={styles.softButtonText}>{t('close')}</Text>
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            <Segmented<RankWindow> options={WINDOW_OPTIONS} value={window} onChange={setWindow} />
-            <Segmented<RankMetric> options={METRIC_OPTIONS} value={metric} onChange={setMetric} />
+            <Segmented<RankWindow> options={windowOptions} value={window} onChange={setWindow} />
+            <Segmented<RankMetric> options={metricOptions} value={metric} onChange={setMetric} />
 
             {availableRegions.length > 0 && (
               <View style={{ gap: 6 }}>
-                <Text style={styles.notifSectionTitle}>Region (opt-in)</Text>
+                <Text style={styles.notifSectionTitle}>{t('rankingsRegion')}</Text>
                 <View style={styles.chips} accessibilityRole="radiogroup">
                   {['', ...availableRegions].map((region) => (
                     <Pressable
@@ -104,7 +113,7 @@ export function RankingsModal(props: {
                       onPress={() => setRegionFilter(region)}
                     >
                       <Text style={[styles.chipText, regionFilter === region && styles.chipTextSelected]}>
-                        {region || 'All'}
+                        {region || t('allCategories')}
                       </Text>
                     </Pressable>
                   ))}
@@ -113,7 +122,7 @@ export function RankingsModal(props: {
             )}
 
             <View style={{ gap: 6 }}>
-              <Text style={styles.notifSectionTitle}>Age bracket (opt-in)</Text>
+              <Text style={styles.notifSectionTitle}>{t('rankingsAgeBracket')}</Text>
               <View style={styles.chips} accessibilityRole="radiogroup">
                 {AGE_BRACKETS.map((bracket) => (
                   <Pressable
@@ -124,7 +133,7 @@ export function RankingsModal(props: {
                     onPress={() => setAgeBracketFilter(bracket)}
                   >
                     <Text style={[styles.chipText, ageBracketFilter === bracket && styles.chipTextSelected]}>
-                      {bracket || 'All'}
+                      {bracket || t('allCategories')}
                     </Text>
                   </Pressable>
                 ))}
@@ -134,9 +143,7 @@ export function RankingsModal(props: {
             <View style={styles.notifSection}>
               {entries.length === 0 ? (
                 <Text style={styles.notifMeta}>
-                  {metric === 'ratio'
-                    ? 'No opted-in members with visible bodyweight in this filter yet.'
-                    : 'No loaded workouts in this filter yet.'}
+                  {metric === 'ratio' ? t('rankingsEmptyRatio') : t('rankingsEmpty')}
                 </Text>
               ) : (
                 entries.map((entry) => {
@@ -188,16 +195,14 @@ export function RankingsModal(props: {
                           );
                         })()}
                       </View>
-                      <Text style={styles.notifMeta}>{formatRankValue(entry, metric)}</Text>
+                      <Text style={styles.notifMeta}>{formatRankValue(entry, metric, t)}</Text>
                     </View>
                   );
                 })
               )}
             </View>
 
-            <Text style={styles.notifMeta}>
-              Phase 2 supports opt-in region, age bracket, and bodyweight-ratio rankings using friend-visible profile fields only.
-            </Text>
+            <Text style={styles.notifMeta}>{t('rankingsOptInTip')}</Text>
           </ScrollView>
         </View>
       </View>

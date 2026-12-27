@@ -37,7 +37,7 @@ export type {
 
 export type Exercise = { id: string; category: Category; name: string; name_ja?: string };
 export type History = { workouts: WorkoutCard[] };
-export type FeedPage = { items: FeedItem[]; nextCursor: string | null };
+export type FeedPage = { items: FeedItem[]; nextCursor: string | null; memberProfiles?: Record<string, VisibleProfileSnapshot> };
 
 export type NotificationType = 'friend_activity' | 'kudos' | 'comments';
 
@@ -218,7 +218,11 @@ export function createApiClient(options: {
     },
     async feed(cursor, idToken) {
       const data = await call('feed', cursor ? { cursor } : {}, idToken);
-      return { items: data.items ?? [], nextCursor: data.nextCursor ?? null };
+      const memberProfiles =
+        data.memberProfiles && typeof data.memberProfiles === 'object'
+          ? (data.memberProfiles as Record<string, VisibleProfileSnapshot>)
+          : undefined;
+      return { items: data.items ?? [], nextCursor: data.nextCursor ?? null, memberProfiles };
     },
     async toggleReaction(workoutId, emoji, idToken) {
       const data = await call('toggleReaction', { workoutId, emoji }, idToken);

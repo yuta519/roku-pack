@@ -353,6 +353,23 @@ export const EN = {
   allCardsBack: '← All cards',
   customCardTotal: '{title} TOTAL',
   noExercisesMatch: 'No exercises match your search.',
+
+  // Rankings
+  rankingsTitle: 'Rankings',
+  rankingsWindowWeek: 'Week',
+  rankingsWindowMonth: 'Month',
+  rankingsWindowAll: 'All',
+  rankingsMetricWorkouts: 'Workouts',
+  rankingsMetricSets: 'Sets',
+  rankingsMetricVolume: 'Volume',
+  rankingsMetricRatio: 'BW Ratio',
+  rankingsRegion: 'Region',
+  rankingsAgeBracket: 'Age bracket',
+  rankingsWorkoutCount: '{count} workouts',
+  rankingsSetCount: '{count} sets',
+  rankingsEmpty: 'No loaded workouts in this filter yet.',
+  rankingsEmptyRatio: 'No members with visible body weight in this filter yet.',
+  rankingsOptInTip: 'Opt in by setting Region, Age bracket, or Weight to Friends in your Profile.',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -700,6 +717,23 @@ export const JA: Record<I18nKey, string> = {
   allCardsBack: '← カード一覧',
   customCardTotal: '{title} 合計',
   noExercisesMatch: '一致する種目がありません。',
+
+  // Rankings
+  rankingsTitle: 'ランキング',
+  rankingsWindowWeek: '週間',
+  rankingsWindowMonth: '月間',
+  rankingsWindowAll: '全期間',
+  rankingsMetricWorkouts: '回数',
+  rankingsMetricSets: 'セット数',
+  rankingsMetricVolume: 'ボリューム',
+  rankingsMetricRatio: '体重比',
+  rankingsRegion: '地域',
+  rankingsAgeBracket: '年代',
+  rankingsWorkoutCount: '{count}回',
+  rankingsSetCount: '{count}セット',
+  rankingsEmpty: '該当するワークアウトがまだありません。',
+  rankingsEmptyRatio: 'この条件で体重を公開しているメンバーがいません。',
+  rankingsOptInTip: 'プロフィールで地域・年代・体重を「仲間」に公開するとランキングに参加できます。',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {

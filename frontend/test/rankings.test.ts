@@ -1,4 +1,4 @@
-import { sanitizeEditableProfile, type EditableMemberProfile } from '@/domain/editable-profile';
+import { sanitizeEditableProfile, type EditableMemberProfile, type VisibleProfileSnapshot } from '@/domain/editable-profile';
 import { isPetSpecies } from '@/domain/pet/pet';
 import { computeRankings } from '@/domain/rankings';
 import type { FeedItem } from '@/domain/workout/types';
@@ -192,6 +192,34 @@ describe('computeRankings', () => {
       expect(entry).not.toHaveProperty('email');
       expect(entry).not.toHaveProperty('google_sub');
     }
+  });
+
+  test('supports server-filtered VisibleProfileSnapshot entries for region, ageBracket, and ratio', () => {
+    const snapshots: Record<string, VisibleProfileSnapshot> = {
+      Alex: { weightKg: 60, region: 'Tokyo', ageBracket: '20-29' },
+      Sam: { weightKg: 100, ageBracket: '30-39' },
+      Maya: { region: 'Tokyo' },
+    };
+
+    const byRegion = computeRankings(items, 'month', 'workouts', 'kg', now, {
+      region: 'Tokyo',
+      profilesByMember: snapshots,
+    });
+    expect(byRegion.map((e) => e.author)).toEqual(['Alex', 'Maya']);
+
+    const byAge = computeRankings(items, 'month', 'workouts', 'kg', now, {
+      ageBracket: '30-39',
+      profilesByMember: snapshots,
+    });
+    expect(byAge.map((e) => e.author)).toEqual(['Sam']);
+
+    const byRatio = computeRankings(items, 'month', 'ratio', 'kg', now, {
+      profilesByMember: snapshots,
+    });
+    expect(byRatio.map((e) => [e.author, e.value, e.rank])).toEqual([
+      ['Alex', 20, 1],
+      ['Sam', 20, 1],
+    ]);
   });
 
   test('guards unknown pet species cleanly via isPetSpecies', () => {

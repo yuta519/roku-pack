@@ -2,6 +2,7 @@ import {
   filterVisibleProfileFields,
   type AgeBracket,
   type EditableMemberProfile,
+  type VisibleProfileSnapshot,
 } from '@/domain/editable-profile';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import type { AuthorPet, FeedItem } from '@/domain/workout/types';
@@ -9,11 +10,24 @@ import type { AuthorPet, FeedItem } from '@/domain/workout/types';
 export type RankWindow = 'week' | 'month' | 'all';
 export type RankMetric = 'workouts' | 'sets' | 'volume' | 'ratio';
 
+export type RankProfileEntry = EditableMemberProfile | VisibleProfileSnapshot;
+
 export type RankFilterOptions = {
   region?: string;
   ageBracket?: AgeBracket | '';
-  profilesByMember?: Record<string, EditableMemberProfile>;
+  profilesByMember?: Record<string, RankProfileEntry>;
 };
+
+export function resolveVisibleRankingProfile(
+  raw: RankProfileEntry | undefined,
+  weightUnit: WeightUnit,
+): VisibleProfileSnapshot | undefined {
+  if (!raw) return undefined;
+  if ('visibility' in raw && raw.visibility && typeof raw.visibility === 'object') {
+    return filterVisibleProfileFields(raw, 'friends', weightUnit);
+  }
+  return raw as VisibleProfileSnapshot;
+}
 
 export type RankEntry = {
   rank: number;
@@ -99,10 +113,7 @@ export function computeRankings(
   const entries: RankEntry[] = [];
 
   for (const bucket of buckets.values()) {
-    const rawProfile = profilesByMember?.[bucket.author];
-    const visible = rawProfile
-      ? filterVisibleProfileFields(rawProfile, 'friends', weightUnit)
-      : undefined;
+    const visible = resolveVisibleRankingProfile(profilesByMember?.[bucket.author], weightUnit);
 
     const visibleRegion = visible?.region ? visible.region.trim() : undefined;
     const visibleBracket = visible?.ageBracket ? visible.ageBracket : undefined;
