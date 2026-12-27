@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
+import type { AiWorkoutSuggestion } from '@/infra/api-client';
+import { AiWorkoutSuggestionsCard } from '@/features/log/AiWorkoutSuggestionsCard';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
 import { cardFromQueued, formatMinutes, waitingText, workoutText } from '@/ui/cards';
 import { categoryName, type Category } from '@/domain/categories';
@@ -362,6 +364,23 @@ export default function LogScreen() {
     const started = await services.startWorkout();
     return started && { ok: true, workout: started };
   });
+  const startAiSuggestion = (suggestion: AiWorkoutSuggestion) => change(async () => {
+    const started = await services.startWorkout();
+    if (!started) return null;
+    const sets: NewSet[] = suggestion.exercises.flatMap((ex) => {
+      const count = Math.max(1, Math.round(ex.sets) || 1);
+      return Array.from({ length: count }, () => ({
+        exercise_id: ex.exercise_id,
+        name: ex.name,
+        category: ex.category as Category,
+        reps: ex.reps,
+        weight_kg: ex.weight_kg,
+      }));
+    });
+    if (sets.length === 0) return { ok: true, workout: started };
+    const added = await services.addSets(sets);
+    return added.ok ? added : { ok: true, workout: started };
+  }, t('addedToWorkout'));
 const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
   const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
   const remove = (itemId: string) => change(async () => {
@@ -547,6 +566,10 @@ const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.
                 setPetError(null);
                 setPetPickerOpen(true);
               }}
+            />
+            <AiWorkoutSuggestionsCard
+              disabled={busyShown}
+              onStartSuggestion={startAiSuggestion}
             />
         </>
         )}
