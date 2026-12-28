@@ -1,26 +1,23 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import type { PetProfile } from '@/domain/pet/pet';
 import { detectWeightPrs } from '@/domain/progress';
-import type { WeightUnit } from '@/domain/weight-unit';
 import { AnalyticsView } from '@/features/history/AnalyticsView';
 import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
 import { ProgressView } from '@/features/history/ProgressView';
 import { setPendingRepeatWorkout } from '@/features/log/repeat-workout';
+import { useTabLifecycle, useTabSession } from '@/hooks/useTabSession';
 import type { WorkoutCard as Card, Exercise, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
-import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import { AccountChangedError, type SyncResult, services } from '@/infra/services';
-import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SyncProblem } from '@/ui/SyncProblem';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
-import { useSessionChange } from '@/ui/use-session';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
@@ -47,6 +44,7 @@ export default function HistoryScreen() {
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
   const loadingRef = useRef(false);
   const [tab, setTab] = useState<'workouts' | 'progress' | 'analytics'>('workouts');
   const [selectedProgressExerciseId, setSelectedProgressExerciseId] = useState<string | null>(null);
@@ -58,11 +56,8 @@ export default function HistoryScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
   // Exercise names follow the EN/日本語 switch on Log.
-  const [language, setLanguage] = useState<SpeechLanguage>('en-US');
-  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+  const { language, weightUnit, refreshPreferences, ensureSignedIn, forThisSession } = useTabSession();
 
-  useEffect(() => subscribeWeightUnit(setWeightUnit), []);
-  useEffect(() => subscribeLanguage(setLanguage), []);
   useEffect(() => subscribeEditableProfile((p) => setBodyWeightKg(p.weightKg)), []);
   const [convertingIds, setConvertingIds] = useState<Record<string, boolean>>({});
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
@@ -72,58 +67,50 @@ export default function HistoryScreen() {
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    loadLogPreferences().then((p) => {
-      setLanguage(p.language);
-      setWeightUnit(p.weightUnit);
-    });
-    if (!getSignedInUser()) {
-      router.replace('/');
-      return;
-    }
+    refreshPreferences();
+    if (!ensureSignedIn()) return;
     if (loadingRef.current) return;
     loadingRef.current = true;
     setRefreshing(true);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
-    services.getCachedPet().then((cached) => {
-      if (getSession()?.generation === generation) setPet(cached);
-    });
-    loadEditableProfile().then((p) => {
-      if (getSession()?.generation === generation) setBodyWeightKg(p.weightKg);
-    });
-    services
-      .loadMyProfile()
-      .then((res) => {
-        if (getSession()?.generation !== generation) return;
-        if (res.result === 'done') setBodyWeightKg(res.profile.weightKg);
-      })
-      .catch(() => {});
+    void forThisSession(services.getCachedPet, setPet);
+    void forThisSession(loadEditableProfile, (p) => setBodyWeightKg(p.weightKg));
+    void forThisSession(
+      () => services.loadMyProfile().catch(() => null),
+      (res) => {
+        if (res?.result === 'done') setBodyWeightKg(res.profile.weightKg);
+      },
+    );
     try {
-      const [loaded, exLoaded] = await Promise.all([services.loadHistory(), services.loadExercises()]);
-      if (getSession()?.generation !== generation) return;
-      setResult(loaded.result);
-      setExercises(exLoaded.exercises);
-      setAliases(exLoaded.aliases);
-      // Not on the friends list: show only the message.
-      setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
-    } catch (error) {
-      if (!(error instanceof AccountChangedError)) throw error;
+      await forThisSession(
+        () => Promise.all([services.loadHistory(), services.loadExercises()]),
+        ([loaded, exLoaded]) => {
+          setResult(loaded.result);
+          setExercises(exLoaded.exercises);
+          setAliases(exLoaded.aliases);
+          // Not on the friends list: show only the message.
+          setRows(loaded.result === 'notMember' ? [] : historyRows(loaded.waiting, loaded.rows?.workouts ?? []));
+        },
+      );
     } finally {
       loadingRef.current = false;
       setRefreshing(false);
+      if (getSession()?.generation === generation) setInitialLoadDone(true);
     }
-  }, []);
+  }, [refreshPreferences, ensureSignedIn, forThisSession]);
 
   const handleRefresh = useCallback(() => {
     load();
   }, [load]);
 
   // Another account, a sign-out or a denial: clear at once, then load for the new session.
-  useSessionChange(() => {
+  const resetForSession = useCallback(() => {
     setRows([]);
     setExercises([]);
     setAliases({});
     setResult('done');
+    setInitialLoadDone(false);
     setBodyWeightKg(null);
     setSelectedProgressExerciseId(null);
     setConvertingIds({});
@@ -132,8 +119,7 @@ export default function HistoryScreen() {
     setMutatingId(null);
     setMutationError(null);
     setVisibleCount(HISTORY_PAGE_SIZE);
-    load();
-  });
+  }, []);
 
   const convertVoiceNotes = useCallback(
     async (workoutId: string) => {
@@ -300,11 +286,7 @@ export default function HistoryScreen() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load]),
-  );
+  useTabLifecycle(load, resetForSession);
 
   const user = getSignedInUser();
   const cards = useMemo(() => rows.map((row) => row.card), [rows]);
@@ -478,10 +460,13 @@ export default function HistoryScreen() {
             </>
           }
           ListEmptyComponent={
-            result === 'notMember' ? undefined : (
-              <Text style={styles.note}>
-                {refreshing ? t('loading') : selected ? t('noWorkoutOnDay') : t('noWorkoutsYet')}
-              </Text>
+            result === 'notMember' ? undefined : !initialLoadDone || refreshing ? (
+              <View style={{ alignItems: 'center', gap: 8, paddingVertical: 16 }}>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={styles.note}>{t('loading')}</Text>
+              </View>
+            ) : (
+              <Text style={styles.note}>{selected ? t('noWorkoutOnDay') : t('noWorkoutsYet')}</Text>
             )
           }
           renderItem={({ item }) => (

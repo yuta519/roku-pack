@@ -1,4 +1,3 @@
-import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import {
@@ -26,15 +25,13 @@ import {
   toggleFollow,
 } from '@/domain/community';
 import type { VisibleProfileSnapshot } from '@/domain/editable-profile';
-import type { WeightUnit } from '@/domain/weight-unit';
 import { applyReactionToggle, canReactToWorkout } from '@/domain/workout/kudos';
+import { useTabLifecycle, useTabSession } from '@/hooks/useTabSession';
 import type { FeedItem, ReactionEmoji, WorkoutComment } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadCommunitiesState, saveCommunitiesState } from '@/infra/communities-storage';
 import { loadCommunityState, saveCommunityState } from '@/infra/community-storage';
-import { loadLogPreferences, subscribeLanguage, subscribeWeightUnit } from '@/infra/log-preferences';
 import { AccountChangedError, type SyncResult, services } from '@/infra/services';
-import type { SpeechLanguage } from '@/infra/speech';
 import { CommunitiesModal } from '@/ui/CommunitiesModal';
 import { CommunityModal } from '@/ui/CommunityModal';
 import { useI18n } from '@/ui/i18n';
@@ -44,7 +41,6 @@ import { SyncProblem } from '@/ui/SyncProblem';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
 import { UserProfileModal } from '@/ui/UserProfileModal';
-import { useSessionChange } from '@/ui/use-session';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
 const ACTIVITY_PAGE_SIZE = 10;
@@ -62,8 +58,7 @@ export default function ActivityScreen() {
   const [visibleCount, setVisibleCount] = useState(ACTIVITY_PAGE_SIZE);
   const refreshingRef = useRef(false);
   // Exercise names follow the EN/日本語 switch on Log.
-  const [language, setLanguage] = useState<SpeechLanguage>('en-US');
-  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+  const { language, weightUnit, refreshPreferences, ensureSignedIn, forThisSession } = useTabSession();
   const [selectedMember, setSelectedMember] = useState<{ author: string; isYou: boolean } | null>(null);
   const [rankingsOpen, setRankingsOpen] = useState(false);
   const [communityOpen, setCommunityOpen] = useState(false);
@@ -73,8 +68,6 @@ export default function ActivityScreen() {
   const [communitiesViewerId, setCommunitiesViewerId] = useState<string | null>(null);
   const [communityMemberNames, setCommunityMemberNames] = useState<Record<string, string>>({});
 
-  useEffect(() => subscribeWeightUnit(setWeightUnit), []);
-  useEffect(() => subscribeLanguage(setLanguage), []);
   useEffect(() => {
     loadCommunityState().then(setCommunity);
     services
@@ -496,34 +489,30 @@ export default function ActivityScreen() {
   );
 
   // recheck: only when the user taps ↻ Refresh (not after a session change), so a denial asks whoami at most once.
-  const refresh = useCallback(async (options: { recheck: boolean } = { recheck: false }) => {
-    loadLogPreferences().then((p) => {
-      setLanguage(p.language);
-      setWeightUnit(p.weightUnit);
-    });
-    if (!getSignedInUser()) {
-      router.replace('/');
-      return;
-    }
-    if (refreshingRef.current) return;
-    if (options.recheck) setVisibleCount(ACTIVITY_PAGE_SIZE);
-    // Answers are shown only if the session is the same when they arrive.
-    const generation = getSession()?.generation;
-    refreshingRef.current = true;
-    setRefreshing(true);
-    try {
-      const loaded = await services.refreshFeed(options);
-      if (getSession()?.generation !== generation) return;
-      setFeed({ items: loaded.items, nextCursor: loaded.nextCursor });
-      if (loaded.memberProfiles) setMemberProfiles(loaded.memberProfiles);
-      setResult(loaded.result);
-    } catch (error) {
-      if (!(error instanceof AccountChangedError)) throw error;
-    } finally {
-      refreshingRef.current = false;
-      setRefreshing(false);
-    }
-  }, []);
+  const refresh = useCallback(
+    async (options: { recheck: boolean } = { recheck: false }) => {
+      refreshPreferences();
+      if (!ensureSignedIn()) return;
+      if (refreshingRef.current) return;
+      if (options.recheck) setVisibleCount(ACTIVITY_PAGE_SIZE);
+      refreshingRef.current = true;
+      setRefreshing(true);
+      try {
+        await forThisSession(
+          () => services.refreshFeed(options),
+          (loaded) => {
+            setFeed({ items: loaded.items, nextCursor: loaded.nextCursor });
+            if (loaded.memberProfiles) setMemberProfiles(loaded.memberProfiles);
+            setResult(loaded.result);
+          },
+        );
+      } finally {
+        refreshingRef.current = false;
+        setRefreshing(false);
+      }
+    },
+    [refreshPreferences, ensureSignedIn, forThisSession],
+  );
 
   async function loadMore() {
     if (!feed.nextCursor || loadingMore || refreshing) return;
@@ -553,7 +542,7 @@ export default function ActivityScreen() {
   }
 
   // Another account, a sign-out or a denial: clear the feed at once, then load for the new session.
-  useSessionChange(() => {
+  const resetForSession = useCallback(() => {
     setFeed({ items: [], nextCursor: null });
     setMemberProfiles({});
     setResult('done');
@@ -563,8 +552,7 @@ export default function ActivityScreen() {
     setCommunitiesOpen(false);
     setCommunitiesViewerId(null);
     setVisibleCount(ACTIVITY_PAGE_SIZE);
-    refresh();
-  });
+  }, []);
 
   const handleToggleReaction = useCallback(async (item: FeedItem, emoji: ReactionEmoji) => {
     if (!canReactToWorkout(item.isYou)) return;
@@ -680,11 +668,7 @@ export default function ActivityScreen() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      refresh();
-    }, [refresh]),
-  );
+  useTabLifecycle(refresh, resetForSession);
 
   const visibleItems = useMemo(() => feed.items.slice(0, visibleCount), [feed.items, visibleCount]);
 
