@@ -1,4 +1,5 @@
 import {
+  canCreateCommunityEvent,
   canJoinCommunityEvent,
   createCommunity,
   createCommunityEvent,
@@ -8,6 +9,7 @@ import {
   leaveCommunity,
   rsvpCommunityEvent,
   sanitizeCommunitiesState,
+  setCommunityOperator,
 } from '@/domain/communities';
 
 describe('communities and public/closed events', () => {
@@ -138,5 +140,82 @@ describe('communities and public/closed events', () => {
     const deleted = deleteCommunity(e2.state, c1.community.id, 'Host');
     expect(deleted.communities.map((c) => c.id)).toEqual([c2.community.id]);
     expect(deleted.events.map((e) => e.id)).toEqual([e2.event.id]);
+  });
+
+  test('enforces owner/operator permissions for creating events (#177)', () => {
+    const created = createCommunity(DEFAULT_COMMUNITIES_STATE, { name: 'Lift Club', hostId: 'Owner' }, now);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const joined = joinCommunity(created.state, created.community.id, 'Member');
+    expect(canCreateCommunityEvent(joined.communities[0], 'Owner')).toBe(true);
+    expect(canCreateCommunityEvent(joined.communities[0], 'Member')).toBe(false);
+
+    // Regular member cannot create event
+    const blocked = createCommunityEvent(
+      joined,
+      {
+        communityId: created.community.id,
+        title: 'Unauthorized Event',
+        date: '2026-12-28',
+        time: '10:00',
+        visibility: 'public',
+        hostId: 'Member',
+      },
+      now,
+    );
+    expect(blocked).toEqual({ ok: false, error: 'Only the club owner or operators can create events.' });
+
+    // Non-owner cannot promote operator
+    const unauthorizedPromo = setCommunityOperator(joined, created.community.id, 'Member', true, 'Member');
+    expect(unauthorizedPromo.communities[0].adminIds).toEqual([]);
+
+    // Non-member cannot be promoted
+    const nonMemberPromo = setCommunityOperator(joined, created.community.id, 'Stranger', true, 'Owner');
+    expect(nonMemberPromo.communities[0].adminIds).toEqual([]);
+
+    // Owner promotes Member to operator
+    const promoted = setCommunityOperator(joined, created.community.id, 'Member', true, 'Owner');
+    expect(promoted.communities[0].adminIds).toEqual(['Member']);
+    expect(canCreateCommunityEvent(promoted.communities[0], 'Member')).toBe(true);
+
+    // Promoted operator can create events
+    const opEvent = createCommunityEvent(
+      promoted,
+      {
+        communityId: created.community.id,
+        title: 'Operator Event',
+        date: '2026-12-29',
+        time: '11:00',
+        visibility: 'public',
+        hostId: 'Member',
+      },
+      now,
+    );
+    expect(opEvent.ok).toBe(true);
+
+    // Owner demotes Member
+    const demoted = setCommunityOperator(promoted, created.community.id, 'Member', false, 'Owner');
+    expect(demoted.communities[0].adminIds).toEqual([]);
+    expect(canCreateCommunityEvent(demoted.communities[0], 'Member')).toBe(false);
+
+    // Leaving clears operator status
+    const left = leaveCommunity(promoted, created.community.id, 'Member');
+    expect(left.communities[0].adminIds).toEqual([]);
+
+    // sanitizeCommunitiesState defaults missing adminIds to [] and filters non-members
+    const sanitized = sanitizeCommunitiesState({
+      communities: [
+        {
+          id: 'c1',
+          name: 'Club',
+          hostId: 'Owner',
+          memberIds: ['Owner', 'Member'],
+          adminIds: ['Owner', 'Member', 'Ghost'],
+        },
+      ],
+      events: [],
+    });
+    expect(sanitized.communities[0].adminIds).toEqual(['Member']);
   });
 });

@@ -164,7 +164,9 @@ export type ApiClient = {
     idToken?: string,
   ): Promise<GroupSession>;
   setSessionRsvp(sessionId: string, status: RsvpStatus, idToken?: string): Promise<GroupSession>;
-  getCommunitiesState(idToken?: string): Promise<CommunitiesState & { viewerId?: string }>;
+  getCommunitiesState(
+    idToken?: string,
+  ): Promise<CommunitiesState & { viewerId?: string; memberDisplayMap?: Record<string, string> }>;
   createCommunity(
     input: { name: string; description?: string; visibility?: CommunityVisibility; invitedIds?: string[] },
     idToken?: string,
@@ -172,6 +174,12 @@ export type ApiClient = {
   joinCommunity(communityId: string, idToken?: string): Promise<Community>;
   leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
   deleteCommunity(communityId: string, idToken?: string): Promise<void>;
+  setCommunityOperator(
+    communityId: string,
+    memberId: string,
+    isOperator: boolean,
+    idToken?: string,
+  ): Promise<Community>;
   inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
   createCommunityEvent(
     input: {
@@ -531,7 +539,15 @@ export function createApiClient(options: {
       if (!data.state || typeof data.state !== 'object') throw new ApiError('bad_response');
       const state = data.state as CommunitiesState;
       const viewerId = typeof data.viewerId === 'string' && data.viewerId.trim() ? data.viewerId.trim() : undefined;
-      return viewerId ? { ...state, viewerId } : state;
+      const memberDisplayMap =
+        data.memberDisplayMap && typeof data.memberDisplayMap === 'object'
+          ? (data.memberDisplayMap as Record<string, string>)
+          : undefined;
+      return {
+        ...state,
+        ...(viewerId ? { viewerId } : {}),
+        ...(memberDisplayMap ? { memberDisplayMap } : {}),
+      };
     },
     async createCommunity(input, idToken) {
       const data = await call('createCommunity', input, idToken);
@@ -550,6 +566,11 @@ export function createApiClient(options: {
     },
     async deleteCommunity(communityId, idToken) {
       await call('deleteCommunity', { communityId }, idToken);
+    },
+    async setCommunityOperator(communityId, memberId, isOperator, idToken) {
+      const data = await call('setCommunityOperator', { communityId, memberId, isOperator }, idToken);
+      if (!data.community || typeof data.community !== 'object') throw new ApiError('bad_response');
+      return data.community as Community;
     },
     async inviteToCommunityEvent(eventId, inviteeId, idToken) {
       const data = await call('inviteToCommunityEvent', { eventId, inviteeId }, idToken);

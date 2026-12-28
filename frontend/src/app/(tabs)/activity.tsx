@@ -12,6 +12,7 @@ import {
   joinCommunity as joinLocalCommunity,
   leaveCommunity as leaveLocalCommunity,
   rsvpCommunityEvent as rsvpLocalCommunityEvent,
+  setCommunityOperator as setLocalCommunityOperator,
 } from '@/domain/communities';
 import {
   type CommunityState,
@@ -70,6 +71,7 @@ export default function ActivityScreen() {
   const [communitiesOpen, setCommunitiesOpen] = useState(false);
   const [communities, setCommunities] = useState<CommunitiesState>(DEFAULT_COMMUNITIES_STATE);
   const [communitiesViewerId, setCommunitiesViewerId] = useState<string | null>(null);
+  const [communityMemberNames, setCommunityMemberNames] = useState<Record<string, string>>({});
 
   useEffect(() => subscribeWeightUnit(setWeightUnit), []);
   useEffect(() => subscribeLanguage(setLanguage), []);
@@ -90,6 +92,7 @@ export default function ActivityScreen() {
         if (res.result === 'done') {
           setCommunities(res.state);
           if (res.viewerId) setCommunitiesViewerId(res.viewerId);
+          if (res.memberDisplayMap) setCommunityMemberNames(res.memberDisplayMap);
         }
       })
       .catch(() => {});
@@ -369,6 +372,46 @@ export default function ActivityScreen() {
         if (error instanceof AccountChangedError) return;
         setCommunities(previous);
         saveCommunitiesState(previous).catch(() => {});
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
+
+  const handleSetCommunityOperator = useCallback(
+    async (communityId: string, memberId: string, isOperator: boolean): Promise<boolean> => {
+      const previous = communities;
+      const optimistic = setLocalCommunityOperator(
+        previous,
+        communityId,
+        memberId,
+        isOperator,
+        communitiesViewerHandle,
+      );
+      setCommunities(optimistic);
+      saveCommunitiesState(optimistic).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.setCommunityOperator(communityId, memberId, isOperator);
+        if (getSession()?.generation !== generation) return true;
+        if (res.result === 'done' && res.community) {
+          const saved = res.community;
+          const synced: CommunitiesState = {
+            ...optimistic,
+            communities: optimistic.communities.map((c) => (c.id === saved.id ? saved : c)),
+          };
+          setCommunities(synced);
+          saveCommunitiesState(synced).catch(() => {});
+          return true;
+        }
+        if (res.result === 'offline') return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
+      } catch (error) {
+        if (error instanceof AccountChangedError) return true;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
+        return false;
       }
     },
     [communities, communitiesViewerHandle],
@@ -811,11 +854,13 @@ export default function ActivityScreen() {
       <CommunitiesModal
         visible={communitiesOpen}
         viewerHandle={communitiesViewerHandle}
+        memberDisplayMap={communityMemberNames}
         state={communities}
         onChange={updateCommunities}
         onCreateCommunity={handleCreateCommunity}
         onToggleCommunityMembership={handleToggleCommunityMembership}
         onDeleteCommunity={handleDeleteCommunity}
+        onSetCommunityOperator={handleSetCommunityOperator}
         onCreateCommunityEvent={handleCreateCommunityEvent}
         onRsvpCommunityEvent={handleRsvpCommunityEvent}
         onClose={() => setCommunitiesOpen(false)}

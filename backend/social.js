@@ -60,6 +60,9 @@ function readCommunitiesStateRaw(db) {
     var memberIds = parseStringListJson(cellText(comRows[i][5]));
     if (memberIds.indexOf(hostId) === -1) memberIds.push(hostId);
     memberIds.sort();
+    var adminIds = parseStringListJson(cellText(comRows[i][8])).filter(function (uid) {
+      return uid !== hostId && memberIds.indexOf(uid) !== -1;
+    });
     communities.push({
       id: id,
       name: name,
@@ -67,6 +70,7 @@ function readCommunitiesStateRaw(db) {
       visibility: vis,
       hostId: hostId,
       memberIds: memberIds,
+      adminIds: adminIds,
       invitedIds: parseStringListJson(cellText(comRows[i][6])),
       createdAt: cellText(comRows[i][7]),
     });
@@ -119,6 +123,7 @@ function writeCommunityRow(db, c) {
   appendWithRoom(db, 'communities', [[
     asText(c.id), asText(c.name), asText(c.description), asText(c.visibility),
     asText(c.hostId), asText(JSON.stringify(c.memberIds)), asText(JSON.stringify(c.invitedIds)), asText(c.createdAt),
+    asText(JSON.stringify(Array.isArray(c.adminIds) ? c.adminIds : [])),
   ]]);
 }
 
