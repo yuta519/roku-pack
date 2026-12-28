@@ -2,7 +2,7 @@ import { categoryIcon } from '@/ui/category-icons';
 import { DEFAULT_EXERCISE_ICON, exerciseIcon } from '@/ui/exercise-icons';
 
 describe('exerciseIcon', () => {
-  test('returns dedicated icons for all 35 new per-exercise pictograms', () => {
+  test('returns dedicated icons for all 40 new per-exercise pictograms', () => {
     const newExercises = [
       'ab wheel rollout',
       'barbell row',
@@ -10,6 +10,8 @@ describe('exerciseIcon', () => {
       'cable fly',
       'calf raise',
       'chest press machine',
+      'chest-supported row',
+      'chin-up',
       'crunch',
       'cycling',
       'deadlift',
@@ -23,6 +25,7 @@ describe('exerciseIcon', () => {
       'hammer curl',
       'hanging leg raise',
       'incline bench press',
+      'incline dumbbell curl',
       'incline dumbbell fly',
       'incline dumbbell press',
       'lat pulldown',
@@ -30,6 +33,7 @@ describe('exerciseIcon', () => {
       'leg curl',
       'leg extension',
       'leg press',
+      'mid row',
       'pec fly',
       'push-up',
       'rear delt fly',
@@ -37,6 +41,7 @@ describe('exerciseIcon', () => {
       'rowing',
       'seated cable row',
       'skull crusher',
+      'smith machine squat',
       'stair climber',
       'triceps pushdown',
     ];
@@ -53,11 +58,15 @@ describe('exerciseIcon', () => {
     expect(exerciseIcon('BENCH   PRESS', 'other')).toBe(categoryIcon('chest'));
   });
 
-  test('maps space-separated aliases for push-up and pull-up', () => {
+  test('maps space-separated aliases for push-up, pull-up, chin-up, and chest-supported row', () => {
     expect(exerciseIcon('push up', 'chest')).toBe(exerciseIcon('push-up', 'chest'));
     expect(exerciseIcon('Push Up', 'other')).toBe(exerciseIcon('push-up', 'other'));
     expect(exerciseIcon('pull up', 'other')).toBe(categoryIcon('back'));
     expect(exerciseIcon('pull-up', 'other')).toBe(categoryIcon('back'));
+    expect(exerciseIcon('chin up', 'back')).toBe(exerciseIcon('chin-up', 'back'));
+    expect(exerciseIcon('Chin Up', 'other')).toBe(exerciseIcon('chin-up', 'other'));
+    expect(exerciseIcon('chest supported row', 'back')).toBe(exerciseIcon('chest-supported row', 'back'));
+    expect(exerciseIcon('Chest Supported Row', 'other')).toBe(exerciseIcon('chest-supported row', 'other'));
   });
 
   test('maps the 7 existing category-matched exercises to their category pictograms', () => {
