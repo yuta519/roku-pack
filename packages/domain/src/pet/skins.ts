@@ -41,7 +41,15 @@ export function partnerXpForSpecies(progress: PartnerProgressMap, species: PetSp
 
 export function hasSkinArt(species: PetSpecies, skinId: PartnerSkinId): boolean {
   if (skinId === 'classic') return true;
-  if (skinId === 'suit') return species === 'shiba' || species === 'bear' || species === 'cat' || species === 'fox' || species === 'otter' || species === 'owl';
+  if (skinId === 'suit')
+    return (
+      species === 'shiba' ||
+      species === 'bear' ||
+      species === 'cat' ||
+      species === 'fox' ||
+      species === 'otter' ||
+      species === 'owl'
+    );
   return false;
 }
 
