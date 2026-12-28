@@ -8,8 +8,9 @@ import {
   formatPlanSummary,
   type PlanExerciseInput,
   type TrainingPlan,
+  type UpdateTrainingPlanInput,
 } from '@/domain/training-plans';
-import { toKg, type WeightUnit } from '@/domain/weight-unit';
+import { toDisplayWeight, toKg, type WeightUnit } from '@/domain/weight-unit';
 import type { Exercise } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
@@ -26,6 +27,7 @@ export function TrainingPlansModal(props: {
   onClose: () => void;
   onStartWithPlan: (planId: string) => void;
   onCreatePlan: (input: CreateTrainingPlanInput) => Promise<boolean>;
+  onUpdatePlan: (input: UpdateTrainingPlanInput) => Promise<boolean>;
   onDeletePlan: (planId: string) => Promise<boolean>;
 }) {
   const {
@@ -38,12 +40,14 @@ export function TrainingPlansModal(props: {
     onClose,
     onStartWithPlan,
     onCreatePlan,
+    onUpdatePlan,
     onDeletePlan,
   } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t, categoryLabel } = useI18n();
   const [creating, setCreating] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -51,7 +55,7 @@ export function TrainingPlansModal(props: {
   const [newNotes, setNewNotes] = useState('');
   const [newSearch, setNewSearch] = useState('');
   const [draftItems, setDraftItems] = useState<
-    Array<{ exercise: Exercise; sets: string; reps: string; weight: string }>
+    Array<{ exercise: Exercise; sets: string; reps: string; weight: string; notes?: string }>
   >([]);
 
   const busy = externalBusy || localBusy;
@@ -59,6 +63,7 @@ export function TrainingPlansModal(props: {
   useEffect(() => {
     if (!visible) {
       setCreating(false);
+      setEditingPlanId(null);
       setFormError(null);
     }
   }, [visible]);
@@ -69,7 +74,54 @@ export function TrainingPlansModal(props: {
     return [...catalog].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
   }, [catalog, newSearch]);
 
-  async function handleCreate() {
+  function resetForm() {
+    setCreating(false);
+    setEditingPlanId(null);
+    setFormError(null);
+    setNewTitle('');
+    setNewNotes('');
+    setNewSearch('');
+    setDraftItems([]);
+  }
+
+  function openCreateForm() {
+    setEditingPlanId(null);
+    setFormError(null);
+    setNewTitle('');
+    setNewNotes('');
+    setNewSearch('');
+    setDraftItems([]);
+    setCreating(true);
+  }
+
+  function openEditForm(plan: TrainingPlan) {
+    setEditingPlanId(plan.id);
+    setFormError(null);
+    setNewTitle(plan.title);
+    setNewNotes(plan.notes);
+    setNewSearch('');
+    setDraftItems(
+      plan.exercises.map((ex) => {
+        const matched = catalog.find((c) => c.id === ex.exercise_id);
+        const exercise: Exercise = matched ?? {
+          id: ex.exercise_id,
+          name: ex.exercise,
+          name_ja: ex.exercise_ja || undefined,
+          category: ex.category,
+        };
+        return {
+          exercise,
+          sets: String(ex.target_sets),
+          reps: String(ex.target_reps),
+          weight: ex.target_weight_kg > 0 ? String(toDisplayWeight(ex.target_weight_kg, weightUnit)) : '',
+          ...(ex.notes ? { notes: ex.notes } : {}),
+        };
+      }),
+    );
+    setCreating(true);
+  }
+
+  async function handleSave() {
     const title = newTitle.trim();
     if (!title) {
       setFormError(t('planTitleRequired'));
@@ -101,24 +153,28 @@ export function TrainingPlansModal(props: {
         target_sets: targetSets,
         target_reps: targetReps,
         target_weight_kg: displayWeight > 0 ? toKg(displayWeight, weightUnit) : 0,
+        ...(item.notes ? { notes: item.notes } : {}),
       });
     }
     setFormError(null);
     setLocalBusy(true);
     try {
       const notes = newNotes.trim();
-      const ok = await onCreatePlan({
-        title,
-        ...(notes ? { notes } : {}),
-        exercises,
-        source: 'manual',
-      });
+      const ok = editingPlanId
+        ? await onUpdatePlan({
+            planId: editingPlanId,
+            title,
+            notes,
+            exercises,
+          })
+        : await onCreatePlan({
+            title,
+            ...(notes ? { notes } : {}),
+            exercises,
+            source: 'manual',
+          });
       if (ok) {
-        setCreating(false);
-        setNewTitle('');
-        setNewNotes('');
-        setNewSearch('');
-        setDraftItems([]);
+        resetForm();
       } else {
         setFormError(t('planSaveError'));
       }
@@ -200,6 +256,14 @@ export function TrainingPlansModal(props: {
                           accessibilityRole="button"
                           disabled={busy}
                           style={[styles.softButton, busy && styles.buttonDisabled]}
+                          onPress={() => openEditForm(plan)}
+                        >
+                          <Text style={styles.softButtonText}>{t('edit')}</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
+                          style={[styles.softButton, busy && styles.buttonDisabled]}
                           onPress={() => handleDelete(plan.id)}
                         >
                           <Text style={styles.planDeleteLink}>{t('delete')}</Text>
@@ -214,10 +278,7 @@ export function TrainingPlansModal(props: {
                 accessibilityRole="button"
                 disabled={busy}
                 style={[styles.softButton, busy && styles.buttonDisabled]}
-                onPress={() => {
-                  setFormError(null);
-                  setCreating(true);
-                }}
+                onPress={openCreateForm}
               >
                 <Text style={styles.softButtonText}>{t('newPlanButton')}</Text>
               </Pressable>
@@ -228,6 +289,7 @@ export function TrainingPlansModal(props: {
               contentContainerStyle={styles.modeContent}
               keyboardShouldPersistTaps="handled"
             >
+              <Text style={styles.notifSectionTitle}>{editingPlanId ? t('editPlan') : t('newPlan')}</Text>
               <TextInput
                 style={styles.searchInput}
                 value={newTitle}
@@ -337,10 +399,7 @@ export function TrainingPlansModal(props: {
                   accessibilityRole="button"
                   disabled={busy}
                   style={[styles.softButton, styles.buttonInRow, busy && styles.buttonDisabled]}
-                  onPress={() => {
-                    setCreating(false);
-                    setFormError(null);
-                  }}
+                  onPress={resetForm}
                 >
                   <Text style={styles.softButtonText}>{t('cancel')}</Text>
                 </Pressable>
@@ -348,7 +407,7 @@ export function TrainingPlansModal(props: {
                   accessibilityRole="button"
                   disabled={busy}
                   style={[styles.primarySmallButton, styles.buttonInRow, busy && styles.buttonDisabled]}
-                  onPress={handleCreate}
+                  onPress={handleSave}
                 >
                   <Text style={styles.primarySmallButtonText}>{busy ? t('saving') : t('save')}</Text>
                 </Pressable>

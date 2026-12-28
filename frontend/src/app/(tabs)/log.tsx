@@ -704,6 +704,7 @@ export default function LogScreen() {
         onClose={plans.closePlansModal}
         onStartWithPlan={handleStartWithPlan}
         onCreatePlan={plans.handleCreatePlan}
+        onUpdatePlan={plans.handleUpdatePlan}
         onDeletePlan={plans.handleDeletePlan}
       />
       <PetPickerModal
