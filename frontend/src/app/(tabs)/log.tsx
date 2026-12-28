@@ -203,10 +203,10 @@ export default function LogScreen() {
       setCatalog({ exercises: [], aliases: {} });
       draftsDenied();
     }
-    // Fresh Workouts and catalog (with any canonical ids) after each successful sync.
-    if (synced === 'done') await Promise.all([refreshHistory(), refreshCatalog()]);
+    // Fresh Workouts, catalog (with any canonical ids), and training plans after each successful sync.
+    if (synced === 'done') await Promise.all([refreshHistory(), refreshCatalog(), plans.refreshTrainingPlans()]);
     return synced;
-  }, [refreshHistory, refreshCatalog, draftsDenied]);
+  }, [refreshHistory, refreshCatalog, plans.refreshTrainingPlans, draftsDenied]);
 
   const lastTime = useMemo(() => findLastTime(allWorkouts, catalog.aliases), [allWorkouts, catalog.aliases]);
   const recent = useMemo(

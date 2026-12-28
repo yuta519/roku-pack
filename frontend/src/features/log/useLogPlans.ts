@@ -37,7 +37,10 @@ export function useLogPlans(forThisSession: <T>(work: () => Promise<T>, apply: (
     return false;
   }, []);
 
-  const openPlansModal = useCallback(() => setPlansModalOpen(true), []);
+  const openPlansModal = useCallback(() => {
+    setPlansModalOpen(true);
+    void refreshTrainingPlans();
+  }, [refreshTrainingPlans]);
   const closePlansModal = useCallback(() => setPlansModalOpen(false), []);
 
   const selectPlanToStart = useCallback((planId: string) => {
