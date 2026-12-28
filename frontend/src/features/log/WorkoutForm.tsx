@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { categoryName } from '@/domain/categories';
 import type { NewSet } from '@/domain/current-workout';
 import { exerciseDisplayName } from '@/domain/exercises';
-import { formatLastSets, formatPastSet, formatShortDate, type LastTime, lastSetNumbered } from '@/domain/last-time';
+import { formatPastSet, formatShortDate, type LastTime, lastSetNumbered } from '@/domain/last-time';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
@@ -236,12 +236,16 @@ export function WorkoutForm(props: {
                   <Text style={styles.useLink}>{t('change')}</Text>
                 </Pressable>
               )}
-              {exercises.length > 1 && (
+              {(exercises.length > 1 || picked !== null) && (
                 <Pressable
                   accessibilityLabel={t('removeExercise')}
                   disabled={saving}
                   style={styles.removeButton}
-                  onPress={() => change(exercises.filter((_, i) => i !== exerciseIndex))}
+                  onPress={() =>
+                    exercises.length > 1
+                      ? change(exercises.filter((_, i) => i !== exerciseIndex))
+                      : change([emptyExercise()])
+                  }
                 >
                   <Text style={styles.removeText}>✕</Text>
                 </Pressable>
@@ -262,38 +266,50 @@ export function WorkoutForm(props: {
               />
             )}
             {last && (
-              <View style={styles.lastTimeRow}>
-                <Text style={[styles.lastTime, styles.lastTimeText]}>
-                  {t('lastTimeLabel', { date: formatShortDate(last.date) })}{' '}
-                  <Text style={styles.lastTimeSets}>{formatLastSets(last.sets, weightUnit)}</Text>
-                </Text>
-                {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('undo')}
-                    disabled={saving}
-                    style={styles.useButton}
-                    onPress={undoLast}
-                  >
-                    <Text style={styles.lastTime}>
-                      {t('replaced')} · <Text style={styles.useLink}>{t('undo')}</Text>
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('use')}
-                    disabled={saving}
-                    style={styles.useButton}
-                    onPress={() => applyLast(exercise.id, last)}
-                  >
-                    <Text style={styles.useLink}>{t('use')}</Text>
-                  </Pressable>
-                )}
+              <View style={styles.lastTimeBox}>
+                <View style={styles.lastTimeHeader}>
+                  <Text style={styles.lastTime} numberOfLines={1}>
+                    {t('lastTimeLabel', { date: formatShortDate(last.date) }).replace(/[:：]\s*$/, '')}
+                  </Text>
+                  {isUndoActive(undo, Date.now()) && undo.cardId === exercise.id ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('undo')}
+                      disabled={saving}
+                      style={styles.useButton}
+                      onPress={undoLast}
+                    >
+                      <Text style={styles.lastTime}>
+                        {t('replaced')} · <Text style={styles.useLink}>{t('undo')}</Text>
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('use')}
+                      disabled={saving}
+                      style={styles.useButton}
+                      onPress={() => applyLast(exercise.id, last)}
+                    >
+                      <Text style={styles.useLink}>{t('use')}</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <View style={styles.lastTimeChips}>
+                  {last.sets.map((s) => (
+                    <View key={s.set} style={styles.lastTimeChip}>
+                      <Text style={styles.lastTimeChipText} numberOfLines={1}>
+                        {formatPastSet(s, weightUnit)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </View>
             )}
             <View style={styles.setRow}>
-              <Text style={[styles.setNumber, styles.setHeader]}>{t('setHeader')}</Text>
+              <Text style={[styles.setNumber, styles.setHeader]} numberOfLines={1}>
+                {t('setHeader')}
+              </Text>
               <Text style={[styles.lastCell, styles.setHeader]}>{t('lastHeader')}</Text>
               <Text style={[styles.numberHeader, styles.setHeader]}>{weightUnit.toUpperCase()}</Text>
               <Text style={[styles.numberHeader, styles.setHeader]}>{t('repsHeader')}</Text>
@@ -329,21 +345,25 @@ export function WorkoutForm(props: {
                   }
                 />
                 <View style={styles.removeSlot}>
-                  {exercise.sets.length > 1 && (
-                    <Pressable
-                      accessibilityLabel={t('removeSet')}
-                      disabled={saving}
-                      style={styles.removeButton}
-                      onPress={() =>
+                  <Pressable
+                    accessibilityLabel={t('removeSet')}
+                    disabled={saving}
+                    style={styles.removeButton}
+                    onPress={() => {
+                      if (exercise.sets.length > 1) {
                         changeExercise(exerciseIndex, {
                           ...exercise,
                           sets: exercise.sets.filter((_, i) => i !== setIndex),
-                        })
+                        });
+                      } else if (exercises.length > 1) {
+                        change(exercises.filter((_, i) => i !== exerciseIndex));
+                      } else {
+                        change([emptyExercise()]);
                       }
-                    >
-                      <Text style={styles.removeText}>✕</Text>
-                    </Pressable>
-                  )}
+                    }}
+                  >
+                    <Text style={styles.removeText}>✕</Text>
+                  </Pressable>
                 </View>
               </View>
             ))}
