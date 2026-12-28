@@ -92,6 +92,7 @@ export function PetCard(props: {
     effectiveLevelInfo.xpToNext > 0
       ? Math.min(100, Math.round((effectiveLevelInfo.xpInLevel / effectiveLevelInfo.xpToNext) * 100))
       : 0;
+  const userPct = state.xpToNext > 0 ? Math.min(100, Math.round((state.xpInLevel / state.xpToNext) * 100)) : 0;
 
   return (
     <View style={styles.card}>
@@ -132,6 +133,19 @@ export function PetCard(props: {
       </View>
       <View style={styles.petProgressTrack}>
         <View style={[styles.petProgressFill, { width: `${pct}%` }]} />
+      </View>
+      <View style={styles.petUserLevelSection}>
+        <View style={styles.petUserLevelRow}>
+          <Text style={styles.petUserLevelLabel}>
+            {t('userLevelBadge', { level: state.level, stage: t(STAGE_KEYS[state.stage]) })}
+          </Text>
+          <Text style={styles.petUserLevelXp}>
+            {t('userXpProgress', { xp: state.xpInLevel, xpToNext: state.xpToNext })}
+          </Text>
+        </View>
+        <View style={styles.petUserProgressTrack}>
+          <View style={[styles.petUserProgressFill, { width: `${userPct}%` }]} />
+        </View>
       </View>
       <View style={styles.petFooterRow}>
         <Text style={styles.petMessage}>{t(MOOD_KEYS[state.mood])}</Text>
