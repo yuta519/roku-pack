@@ -236,12 +236,16 @@ export function WorkoutForm(props: {
                   <Text style={styles.useLink}>{t('change')}</Text>
                 </Pressable>
               )}
-              {exercises.length > 1 && (
+              {(exercises.length > 1 || picked !== null) && (
                 <Pressable
                   accessibilityLabel={t('removeExercise')}
                   disabled={saving}
                   style={styles.removeButton}
-                  onPress={() => change(exercises.filter((_, i) => i !== exerciseIndex))}
+                  onPress={() =>
+                    exercises.length > 1
+                      ? change(exercises.filter((_, i) => i !== exerciseIndex))
+                      : change([emptyExercise()])
+                  }
                 >
                   <Text style={styles.removeText}>✕</Text>
                 </Pressable>
@@ -341,21 +345,25 @@ export function WorkoutForm(props: {
                   }
                 />
                 <View style={styles.removeSlot}>
-                  {exercise.sets.length > 1 && (
-                    <Pressable
-                      accessibilityLabel={t('removeSet')}
-                      disabled={saving}
-                      style={styles.removeButton}
-                      onPress={() =>
+                  <Pressable
+                    accessibilityLabel={t('removeSet')}
+                    disabled={saving}
+                    style={styles.removeButton}
+                    onPress={() => {
+                      if (exercise.sets.length > 1) {
                         changeExercise(exerciseIndex, {
                           ...exercise,
                           sets: exercise.sets.filter((_, i) => i !== setIndex),
-                        })
+                        });
+                      } else if (exercises.length > 1) {
+                        change(exercises.filter((_, i) => i !== exerciseIndex));
+                      } else {
+                        change([emptyExercise()]);
                       }
-                    >
-                      <Text style={styles.removeText}>✕</Text>
-                    </Pressable>
-                  )}
+                    }}
+                  >
+                    <Text style={styles.removeText}>✕</Text>
+                  </Pressable>
                 </View>
               </View>
             ))}
