@@ -8,6 +8,7 @@ import { AnalyticsView } from '@/features/history/AnalyticsView';
 import { EditSetsModal } from '@/features/history/EditSetsModal';
 import { MonthCalendar } from '@/features/history/MonthCalendar';
 import { ProgressView } from '@/features/history/ProgressView';
+import { setPendingRepeatWorkout } from '@/features/log/repeat-workout';
 import type { WorkoutCard as Card, Exercise, WorkoutComment, WorkoutSet } from '@/infra/api-client';
 import { getSession, getSignedInUser } from '@/infra/auth';
 import { loadEditableProfile, subscribeEditableProfile } from '@/infra/editable-profile-storage';
@@ -517,6 +518,14 @@ export default function HistoryScreen() {
                   ? () => {
                       setMutationError(null);
                       setDeletingCard(item.card);
+                    }
+                  : undefined
+              }
+              onRepeat={
+                item.card.sets.length > 0
+                  ? (card) => {
+                      setPendingRepeatWorkout(card);
+                      router.push('/log');
                     }
                   : undefined
               }

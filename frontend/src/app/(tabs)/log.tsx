@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -24,12 +24,14 @@ import { LogIdleView } from '@/features/log/LogIdleView';
 import { NextExercisesCard } from '@/features/log/NextExercisesCard';
 import { syncThenReadSheet } from '@/features/log/open-log';
 import { RestTimer } from '@/features/log/RestTimer';
+import { buildRepeatTemplate, consumePendingRepeatWorkout } from '@/features/log/repeat-workout';
 import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
 import { TrainingPlansModal } from '@/features/log/TrainingPlansModal';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
+import type { FormExercise } from '@/features/log/workout-form';
 import { BadgesModal } from '@/features/pet/BadgesModal';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
 import { useLogPartner } from '@/hooks/useLogPartner';
@@ -106,6 +108,7 @@ export default function LogScreen() {
     overrideWeightKg?: number;
     overrideReps?: number;
   } | null>(null);
+  const [repeatTemplate, setRepeatTemplate] = useState<{ token: number; exercises: FormExercise[] } | null>(null);
   const [result, setResult] = useState<SyncResult>('done');
   // Items the script refused for good ("Couldn't save"), with Copy and Remove.
   const [failed, setFailed] = useState<FailedItem[]>([]);
@@ -293,6 +296,7 @@ export default function LogScreen() {
     setSuggestionsDismissed(false);
     plans.resetPlans();
     setFormPrefill(null);
+    setRepeatTemplate(null);
     open();
   });
 
@@ -344,6 +348,21 @@ export default function LogScreen() {
     noteActivity();
     return change(() => services.repeatWorkoutItem(itemId), t('addedToWorkout'));
   };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (workout === undefined) return;
+      const pending = consumePendingRepeatWorkout();
+      if (!pending) return;
+      const exercises = buildRepeatTemplate(pending, catalog.exercises, preferences?.weightUnit ?? 'kg');
+      if (exercises.length === 0) return;
+      changeMode('form');
+      setRepeatTemplate({ token: Date.now(), exercises });
+      if (workout === null) {
+        void start();
+      }
+    }, [catalog.exercises, preferences?.weightUnit, workout]),
+  );
 
   async function finish() {
     if (busy.current) return;
@@ -636,6 +655,7 @@ export default function LogScreen() {
                 onDraftChange={formDraftChanged}
                 draftKey={sessionSub ? draftStorageKey(sessionSub, workout.id, 'form') : undefined}
                 prefillRequest={formPrefill}
+                repeatTemplate={repeatTemplate}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}

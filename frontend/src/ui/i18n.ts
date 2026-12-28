@@ -352,6 +352,7 @@ export const EN = {
   voiceNotesToggle: 'Voice notes ({count}) ▼',
   convertToSets: 'Convert to sets',
   converting: 'Converting…',
+  repeatWorkout: 'Repeat workout',
   addCommentPlaceholder: 'Add a comment…',
   post: 'Post',
 
@@ -803,6 +804,7 @@ export const JA: Record<I18nKey, string> = {
   voiceNotesToggle: '音声メモ ({count}) ▼',
   convertToSets: 'セットに変換',
   converting: '変換中…',
+  repeatWorkout: '同じメニューで開始',
   addCommentPlaceholder: 'コメントを追加…',
   post: '投稿',
 
