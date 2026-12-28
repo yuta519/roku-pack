@@ -46,6 +46,7 @@ export function WorkoutForm(props: {
   onDraftChange?(hasDraft: boolean): void;
   draftKey?: string;
   prefillRequest?: { exercise: Exercise; token: number; overrideWeightKg?: number; overrideReps?: number } | null;
+  repeatTemplate?: { token: number; exercises: FormExercise[] } | null;
 }) {
   const {
     catalog,
@@ -62,6 +63,7 @@ export function WorkoutForm(props: {
     onDraftChange,
     draftKey,
     prefillRequest,
+    repeatTemplate,
   } = props;
   const styles = useStyles();
   const theme = useTheme();
@@ -88,6 +90,14 @@ export function WorkoutForm(props: {
   // The typed sets Use replaced, for Undo (tied to the card's id).
   const [undo, setUndo] = useState<Undo>(null);
   const lastAppliedToken = useRef<number | null>(null);
+  const lastRepeatToken = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!repeatTemplate || repeatTemplate.token === lastRepeatToken.current) return;
+    if (repeatTemplate.exercises.length === 0) return;
+    lastRepeatToken.current = repeatTemplate.token;
+    change(repeatTemplate.exercises);
+  }, [repeatTemplate]);
 
   useEffect(() => {
     if (!prefillRequest || prefillRequest.token === lastAppliedToken.current) return;

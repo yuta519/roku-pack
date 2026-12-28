@@ -25,6 +25,7 @@ export type WorkoutCardProps = {
   busy?: boolean;
   onEditSets?: () => void;
   onDelete?: () => void;
+  onRepeat?: (card: Card) => void;
   prExerciseIds?: Set<string>;
   aliases?: Record<string, string>;
   isOwnWorkout?: boolean;
@@ -60,6 +61,7 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
     busy,
     onEditSets,
     onDelete,
+    onRepeat,
     prExerciseIds,
     aliases,
     isOwnWorkout = true,
@@ -258,6 +260,19 @@ export function WorkoutDetailModal(props: WorkoutDetailModalProps) {
                 accessibilityLabel={t('convertToSets')}
               >
                 <Text style={styles.softButtonText}>{converting ? t('converting') : t('convertToSets')}</Text>
+              </Pressable>
+            )}
+            {onRepeat && card.sets.length > 0 && (
+              <Pressable
+                style={styles.softButton}
+                onPress={() => {
+                  onClose();
+                  onRepeat(card);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={t('repeatWorkout')}
+              >
+                <Text style={styles.softButtonText}>{t('repeatWorkout')}</Text>
               </Pressable>
             )}
 
