@@ -170,6 +170,7 @@ export type ApiClient = {
   ): Promise<Community>;
   joinCommunity(communityId: string, idToken?: string): Promise<Community>;
   leaveCommunity(communityId: string, idToken?: string): Promise<Community>;
+  deleteCommunity(communityId: string, idToken?: string): Promise<void>;
   inviteToCommunityEvent(eventId: string, inviteeId: string, idToken?: string): Promise<CommunityEvent>;
   createCommunityEvent(
     input: {
@@ -496,6 +497,9 @@ export function createApiClient(options: {
       const data = await call('leaveCommunity', { communityId }, idToken);
       if (!data.community || typeof data.community !== 'object') throw new ApiError('bad_response');
       return data.community as Community;
+    },
+    async deleteCommunity(communityId, idToken) {
+      await call('deleteCommunity', { communityId }, idToken);
     },
     async inviteToCommunityEvent(eventId, inviteeId, idToken) {
       const data = await call('inviteToCommunityEvent', { eventId, inviteeId }, idToken);

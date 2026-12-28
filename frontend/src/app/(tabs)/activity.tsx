@@ -8,6 +8,7 @@ import {
   createCommunity as createLocalCommunity,
   createCommunityEvent as createLocalCommunityEvent,
   DEFAULT_COMMUNITIES_STATE,
+  deleteCommunity as deleteLocalCommunity,
   joinCommunity as joinLocalCommunity,
   leaveCommunity as leaveLocalCommunity,
   rsvpCommunityEvent as rsvpLocalCommunityEvent,
@@ -195,6 +196,29 @@ export default function ActivityScreen() {
         setCommunities(previous);
         saveCommunitiesState(previous).catch(() => {});
         return false;
+      }
+    },
+    [communities, communitiesViewerHandle],
+  );
+
+  const handleDeleteCommunity = useCallback(
+    async (communityId: string): Promise<void> => {
+      const previous = communities;
+      const optimistic = deleteLocalCommunity(previous, communityId, communitiesViewerHandle);
+      setCommunities(optimistic);
+      saveCommunitiesState(optimistic).catch(() => {});
+      const generation = getSession()?.generation;
+      try {
+        const res = await services.deleteCommunity(communityId);
+        if (getSession()?.generation !== generation) return;
+        if (res !== 'done' && res !== 'offline') {
+          setCommunities(previous);
+          saveCommunitiesState(previous).catch(() => {});
+        }
+      } catch (error) {
+        if (error instanceof AccountChangedError) return;
+        setCommunities(previous);
+        saveCommunitiesState(previous).catch(() => {});
       }
     },
     [communities, communitiesViewerHandle],
@@ -613,6 +637,7 @@ export default function ActivityScreen() {
         onChange={updateCommunities}
         onCreateCommunity={handleCreateCommunity}
         onToggleCommunityMembership={handleToggleCommunityMembership}
+        onDeleteCommunity={handleDeleteCommunity}
         onCreateCommunityEvent={handleCreateCommunityEvent}
         onRsvpCommunityEvent={handleRsvpCommunityEvent}
         onClose={() => setCommunitiesOpen(false)}

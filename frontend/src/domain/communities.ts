@@ -183,6 +183,17 @@ export function leaveCommunity(state: CommunitiesState, communityId: string, mem
   };
 }
 
+export function deleteCommunity(state: CommunitiesState, communityId: string, actorIdRaw: string): CommunitiesState {
+  const actorId = cleanHandle(actorIdRaw);
+  if (!actorId) return state;
+  const target = state.communities.find((c) => c.id === communityId);
+  if (!target || target.hostId !== actorId) return state;
+  return {
+    communities: state.communities.filter((c) => c.id !== communityId),
+    events: state.events.filter((e) => e.communityId !== communityId),
+  };
+}
+
 export function canJoinCommunityEvent(event: CommunityEvent, memberIdRaw: string): boolean {
   const memberId = cleanHandle(memberIdRaw);
   if (!memberId) return false;

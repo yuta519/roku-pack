@@ -1364,6 +1364,32 @@ var ACTIONS = new Map([
     },
   ],
   [
+    'deleteCommunity',
+    function (body, caller, deps) {
+      var communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      if (!communityId) return fail('bad_request');
+      return deps.lock.withLock(function () {
+        deps.db.ensureTab('communities', TABS.communities);
+        deps.db.ensureTab('community_events', TABS.community_events);
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.communities.length; i++) {
+          if (raw.communities[i].id === communityId) { target = raw.communities[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (target.hostId !== caller.me.userId) return fail('forbidden');
+        deps.db.deleteRows('communities', function (row) {
+          return cellText(row[0]) === communityId;
+        });
+        deps.db.deleteRows('community_events', function (row) {
+          return cellText(row[1]) === communityId;
+        });
+        deps.flush();
+        return ok({ deleted: true });
+      });
+    },
+  ],
+  [
     'inviteToCommunityEvent',
     function (body, caller, deps) {
       var eventId = typeof body.eventId === 'string' ? body.eventId.trim() : '';
