@@ -280,3 +280,16 @@ export function signInErrorMessage(error: unknown): string {
   if (error instanceof GoogleNotReadyError) return 'Try again in a moment.';
   return 'Sign-in failed. Please try again.';
 }
+
+// No-ops / stubs on web so platform-agnostic imports share the same signature as native.
+export function hydrateNativeAuth(): Promise<void> {
+  return Promise.resolve();
+}
+
+export function signInWithGoogleNative(): Promise<void> {
+  return Promise.reject(new GoogleNotReadyError('Native Google Sign-In is only available on Android and iOS.'));
+}
+
+export function isSignInCancelled(_error: unknown): boolean {
+  return false;
+}

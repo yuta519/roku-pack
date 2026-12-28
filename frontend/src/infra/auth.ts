@@ -8,7 +8,9 @@ export {
   getIdToken,
   getSession,
   getSignedInUser,
+  hydrateNativeAuth,
   invalidateSession,
+  isSignInCancelled,
   loadGoogleIdentity,
   onSessionChange,
   onSignedIn,
@@ -18,4 +20,5 @@ export {
   type SignedInUser,
   SignInNotSetUpError,
   signInErrorMessage,
+  signInWithGoogleNative,
 } from './platform';
