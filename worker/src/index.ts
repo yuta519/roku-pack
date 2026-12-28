@@ -100,4 +100,16 @@ export default {
 
     return json({ ok: false, error: 'not_found' }, 404);
   },
+
+  async scheduled(_controller: { cron?: string; scheduledTime?: number }, env: Env): Promise<void> {
+    const gasUrl = env.ROKU_GAS_URL?.trim();
+    const secret = env.PUSH_DISPATCH_SECRET?.trim();
+    if (!gasUrl || !secret) return;
+    await fetch(gasUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'dispatchPartnerNudges', secret }),
+    });
+  },
 };

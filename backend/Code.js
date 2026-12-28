@@ -21,7 +21,7 @@ var TABS = {
   kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
   comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
   notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
-  notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
+  notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at', 'language', 'partner_nudges'],
   pets: ['user_id', 'species', 'name', 'updated_at'],
   mcp_tokens: ['id', 'user_id', 'label', 'token_hash', 'scopes', 'created_at', 'expires_at', 'revoked_at', 'last_used_at'],
   badge_unlocks: ['user_id', 'kind', 'item_id', 'unlocked_at'],
@@ -387,6 +387,13 @@ function handleRequest(body, deps) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad_request');
 
     var actionName = typeof body.action === 'string' ? body.action : '';
+    if (actionName === 'dispatchPartnerNudges') {
+      var expectedSecret = typeof deps.pushDispatchSecret === 'string' ? deps.pushDispatchSecret.trim() : '';
+      var providedSecret = typeof body.secret === 'string' ? body.secret.trim() : '';
+      if (!expectedSecret) return fail('not_configured');
+      if (!providedSecret || providedSecret !== expectedSecret) return fail('unauthorized');
+      return runDispatchPartnerNudges(deps);
+    }
     var action = actionName ? ACTIONS.get(actionName) : undefined;
 
     if (typeof body.idToken === 'string' && body.idToken.indexOf(MCP_TOKEN_PREFIX) === 0) {
@@ -566,6 +573,7 @@ var ACTIONS = new Map([
             body: caller.me.name + ' logged a workout',
             type: 'friend_activity',
             url: '/',
+            localization: { kind: 'workout_logged', actor: caller.me.name },
           });
         }
         return ok({ saved: true });
@@ -772,6 +780,7 @@ var ACTIONS = new Map([
             body: caller.me.name + ' reacted ' + emoji + ' to your workout',
             type: 'kudos',
             url: '/',
+            localization: { kind: 'reaction', actor: caller.me.name, emoji: emoji },
           });
         }
         return ok({ active: true, emoji: emoji });
@@ -806,6 +815,7 @@ var ACTIONS = new Map([
             body: caller.me.name + ' commented on your workout',
             type: 'comments',
             url: '/',
+            localization: { kind: 'comment', actor: caller.me.name },
           });
         }
         return ok({
@@ -952,6 +962,9 @@ var ACTIONS = new Map([
         return fail('bad_request');
       }
       return deps.lock.withLock(function () {
+        var existing = readNotificationPrefs(deps.db, caller.me.userId);
+        var language = body.language !== undefined ? normalizeNotifLanguage(body.language) : existing.language;
+        var partnerNudges = body.partner_nudges !== undefined ? Boolean(body.partner_nudges) : existing.partner_nudges;
         deps.db.ensureTab('notification_prefs', TABS.notification_prefs);
         deps.db.deleteRows('notification_prefs', function (row) {
           return cellText(row[0]) === caller.me.userId;
@@ -963,6 +976,8 @@ var ACTIONS = new Map([
           String(kudos),
           String(comments),
           asText(new Date(deps.nowMs()).toISOString()),
+          asText(language),
+          String(partnerNudges),
         ]]);
         deps.flush();
         return ok({
@@ -971,6 +986,8 @@ var ACTIONS = new Map([
             friend_activity: friendActivity,
             kudos: kudos,
             comments: comments,
+            language: language,
+            partner_nudges: partnerNudges,
           },
         });
       });
@@ -1314,6 +1331,7 @@ var ACTIONS = new Map([
         body: caller.me.name + ' started following you',
         url: '/activity',
         type: 'friend_activity',
+        localization: { kind: 'follow', actor: caller.me.name },
       });
     }
     return followResult.response;

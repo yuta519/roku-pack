@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env.js';
 import worker from '../src/index.js';
 
@@ -122,6 +122,47 @@ describe('roku-pack-relay worker', () => {
       const res = await worker.fetch(new Request(`${baseUrl}/nope`, { method: 'GET' }), {});
       expect(res.status).toBe(404);
       expect(res.headers.get('Cache-Control')).toBe('no-store');
+    });
+  });
+
+  describe('scheduled partner nudges', () => {
+    it('no-ops when ROKU_GAS_URL or PUSH_DISPATCH_SECRET is missing', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      try {
+        await worker.scheduled({ cron: '0 15 * * *', scheduledTime: Date.now() }, {});
+        await worker.scheduled(
+          { cron: '0 15 * * *', scheduledTime: Date.now() },
+          { ROKU_GAS_URL: 'https://script.google.com/macros/s/abc/exec' },
+        );
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    it('calls dispatchPartnerNudges on GAS when configured', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ ok: true, nudged: 1 }), { status: 200 }));
+      try {
+        await worker.scheduled(
+          { cron: '0 15 * * *', scheduledTime: Date.now() },
+          {
+            ROKU_GAS_URL: 'https://script.google.com/macros/s/abc/exec',
+            PUSH_DISPATCH_SECRET: 'push-secret-123',
+          },
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchSpy.mock.calls[0];
+        expect(url).toBe('https://script.google.com/macros/s/abc/exec');
+        expect(init?.method).toBe('POST');
+        expect(JSON.parse(String(init?.body))).toEqual({
+          action: 'dispatchPartnerNudges',
+          secret: 'push-secret-123',
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
   });
 });

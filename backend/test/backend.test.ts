@@ -771,7 +771,7 @@ describe('the Apps Script entry points', () => {
       kudos: ['workout_id', 'member_id', 'emoji', 'created_at'],
       comments: ['id', 'workout_id', 'member_id', 'body', 'created_at'],
       notifications: ['id', 'recipient_id', 'actor_id', 'type', 'workout_id', 'message', 'read', 'created_at'],
-      notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at'],
+      notification_prefs: ['member_id', 'enabled', 'friend_activity', 'kudos', 'comments', 'updated_at', 'language', 'partner_nudges'],
       pets: ['user_id', 'species', 'name', 'updated_at'],
       mcp_tokens: ['id', 'user_id', 'label', 'token_hash', 'scopes', 'created_at', 'expires_at', 'revoked_at', 'last_used_at'],
       badge_unlocks: ['user_id', 'kind', 'item_id', 'unlocked_at'],
@@ -1298,7 +1298,7 @@ describe('in-app notifications and prefs', () => {
     const t = setup();
     expect(t.call({ action: 'getNotificationPrefs', idToken: TOKENS.a })).toEqual({
       ok: true,
-      prefs: { enabled: true, friend_activity: true, kudos: true, comments: true },
+      prefs: { enabled: true, friend_activity: true, kudos: true, comments: true, language: 'en-US', partner_nudges: true },
     });
 
     expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, enabled: true, friend_activity: 'yes', kudos: true, comments: true })).toEqual({
@@ -1306,7 +1306,7 @@ describe('in-app notifications and prefs', () => {
       error: 'bad_request',
     });
 
-    const updated = { enabled: true, friend_activity: false, kudos: true, comments: false };
+    const updated = { enabled: true, friend_activity: false, kudos: true, comments: false, language: 'ja-JP', partner_nudges: false };
     expect(t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.a, ...updated })).toEqual({
       ok: true,
       prefs: updated,
@@ -1315,6 +1315,102 @@ describe('in-app notifications and prefs', () => {
       ok: true,
       prefs: updated,
     });
+  });
+
+  test('dispatches localized push banners and enforces partner nudge inactivity and cooldown (#178)', () => {
+    const sent: Array<{ url: string; secret: string; body: any }> = [];
+    const baseNow = NOW;
+    let now = baseNow;
+    const t = setup();
+    const pushDeps = {
+      pushWorkerUrl: 'https://push.example.com',
+      pushDispatchSecret: 'dispatch-secret',
+      nowMs: () => now,
+      fetchPush: (url: string, secret: string, body: any) => {
+        sent.push({ url, secret, body });
+        return { status: 200, body: JSON.stringify({ ok: true, sent: 1, goneEndpoints: [] }) };
+      },
+    };
+    t.call({ action: 'whoami', idToken: TOKENS.a }, pushDeps);
+    t.call({ action: 'whoami', idToken: TOKENS.b }, pushDeps);
+
+    // Member B uses Japanese, Member A uses English
+    t.call(
+      {
+        action: 'updateNotificationPrefs',
+        idToken: TOKENS.b,
+        enabled: true,
+        friend_activity: true,
+        kudos: true,
+        comments: true,
+        language: 'ja-JP',
+        partner_nudges: true,
+      },
+      pushDeps,
+    );
+    t.call(
+      {
+        action: 'savePushSubscription',
+        idToken: TOKENS.a,
+        endpoint: 'https://fcm.googleapis.com/a',
+        p256dh: 'key-a',
+        auth: 'auth-a',
+      },
+      pushDeps,
+    );
+    t.call(
+      {
+        action: 'savePushSubscription',
+        idToken: TOKENS.b,
+        endpoint: 'https://fcm.googleapis.com/b',
+        p256dh: 'key-b',
+        auth: 'auth-b',
+      },
+      pushDeps,
+    );
+    t.call({ action: 'savePet', idToken: TOKENS.b, species: 'shiba', name: 'Mochi' }, pushDeps);
+
+    // A logs a workout -> B receives Japanese banner
+    t.call(
+      {
+        action: 'saveWorkout',
+        idToken: TOKENS.a,
+        workout: {
+          ...workout(ID.a1),
+          started_at: new Date(baseNow).toISOString(),
+          finished_at: new Date(baseNow).toISOString(),
+          date: '2026-12-28',
+        },
+      },
+      pushDeps,
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.payload.body).toBe('Member Aさんがワークアウトを記録しました');
+
+    // Unauthorized dispatchPartnerNudges is refused
+    expect(t.call({ action: 'dispatchPartnerNudges', secret: 'wrong' }, pushDeps)).toEqual({ ok: false, error: 'unauthorized' });
+
+    // Authorized dispatchPartnerNudges nudges only Member B (Member A just worked out)
+    sent.length = 0;
+    const res1 = t.call({ action: 'dispatchPartnerNudges', secret: 'dispatch-secret' }, pushDeps);
+    expect(res1).toEqual({ ok: true, nudged: 1 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.payload.body).toBe('Mochiが一緒にトレーニングしたがってるよ！💪');
+
+    // Immediate re-run respects 3-day anti-spam cooldown
+    sent.length = 0;
+    expect(t.call({ action: 'dispatchPartnerNudges', secret: 'dispatch-secret' }, pushDeps)).toEqual({ ok: true, nudged: 0 });
+    expect(sent).toHaveLength(0);
+
+    // After 4 days, both A and B are eligible; A gets default partner name "Roku" in English
+    now = baseNow + 4 * 24 * 60 * 60 * 1000;
+    sent.length = 0;
+    expect(t.call({ action: 'dispatchPartnerNudges', secret: 'dispatch-secret' }, pushDeps)).toEqual({ ok: true, nudged: 2 });
+    const bodies = sent.map((s) => s.body.payload.body).sort();
+    expect(bodies).toEqual([
+      'Mochiが一緒にトレーニングしたがってるよ！💪',
+      'Roku misses lifting with you! 💪',
+    ]);
   });
 
   test('saveWorkout notifies other active members (never self) and respects friend_activity: false', () => {

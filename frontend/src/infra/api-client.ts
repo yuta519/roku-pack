@@ -67,6 +67,8 @@ export type NotificationPrefs = {
   friend_activity: boolean;
   kudos: boolean;
   comments: boolean;
+  language?: 'en-US' | 'ja-JP';
+  partner_nudges?: boolean;
 };
 
 export type NotificationsPage = {
