@@ -9,15 +9,30 @@ import {
 import type { WorkoutCard } from '@/domain/workout/types';
 
 export type BadgeId =
-  'first_workout' | 'workouts_5' | 'workouts_25' | 'sets_50' | 'sets_250' | 'streak_3w' | 'variety_4' | 'volume_5000';
+  | 'first_workout'
+  | 'workouts_5'
+  | 'workouts_25'
+  | 'sets_50'
+  | 'sets_250'
+  | 'streak_3w'
+  | 'variety_4'
+  | 'volume_5000'
+  | 'level_5'
+  | 'level_10'
+  | 'level_15'
+  | 'level_20'
+  | 'level_30'
+  | 'level_50';
 
 export type BadgeCategory = 'milestone' | 'streak' | 'variety' | 'volume';
 
 export type BadgeDefinition = {
   id: BadgeId;
   title: string;
+  titleJa?: string;
   emoji: string;
   description: string;
+  descriptionJa?: string;
   category: BadgeCategory;
   target: number;
 };
@@ -140,6 +155,66 @@ export const BADGE_DEFINITIONS: readonly BadgeDefinition[] = [
     description: 'Lift 5,000 kg cumulative volume',
     category: 'volume',
     target: 5000,
+  },
+  {
+    id: 'level_5',
+    title: 'Rising Lifter',
+    titleJa: 'ライジングリフター',
+    emoji: '⬆️',
+    description: 'Reach User Level 5',
+    descriptionJa: 'ユーザーレベル5に到達',
+    category: 'milestone',
+    target: 5,
+  },
+  {
+    id: 'level_10',
+    title: 'Dedicated Athlete',
+    titleJa: 'デディケイテッドアスリート',
+    emoji: '💪',
+    description: 'Reach User Level 10',
+    descriptionJa: 'ユーザーレベル10に到達',
+    category: 'milestone',
+    target: 10,
+  },
+  {
+    id: 'level_15',
+    title: 'Iron Veteran',
+    titleJa: 'アイアンベテラン',
+    emoji: '🛡️',
+    description: 'Reach User Level 15',
+    descriptionJa: 'ユーザーレベル15に到達',
+    category: 'milestone',
+    target: 15,
+  },
+  {
+    id: 'level_20',
+    title: 'Peak Performer',
+    titleJa: 'ピークパフォーマー',
+    emoji: '🏆',
+    description: 'Reach User Level 20',
+    descriptionJa: 'ユーザーレベル20に到達',
+    category: 'milestone',
+    target: 20,
+  },
+  {
+    id: 'level_30',
+    title: 'Legend in Training',
+    titleJa: 'レジェンド修行中',
+    emoji: '👑',
+    description: 'Reach User Level 30',
+    descriptionJa: 'ユーザーレベル30に到達',
+    category: 'milestone',
+    target: 30,
+  },
+  {
+    id: 'level_50',
+    title: 'Hall of Fame',
+    titleJa: '殿堂入り',
+    emoji: '🌟',
+    description: 'Reach User Level 50',
+    descriptionJa: 'ユーザーレベル50に到達',
+    category: 'milestone',
+    target: 50,
   },
 ] as const;
 
@@ -288,6 +363,13 @@ export function computeBadgesAndCollection(
         return distinctCategories;
       case 'volume_5000':
         return volumeKg;
+      case 'level_5':
+      case 'level_10':
+      case 'level_15':
+      case 'level_20':
+      case 'level_30':
+      case 'level_50':
+        return evolution.level;
     }
   };
 
