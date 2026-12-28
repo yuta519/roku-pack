@@ -159,6 +159,11 @@ export function createSocialServices(api: ApiClient, core: ServiceCore) {
       return { result: res.result, community: res.value };
     },
 
+    async deleteCommunity(communityId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteCommunity(communityId, ctx.token));
+      return res.result;
+    },
+
     async createCommunityEvent(input: {
       communityId: string;
       title: string;

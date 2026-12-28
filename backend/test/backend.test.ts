@@ -1609,6 +1609,64 @@ describe('open_communities', () => {
     expect(serialized).not.toContain('@example.com');
     expect(serialized).not.toContain('google_sub');
   });
+
+  test('deleteCommunity allows only host to delete community and its events', () => {
+    const t = setup();
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.b });
+
+    const com = t.call({
+      action: 'createCommunity',
+      idToken: TOKENS.a,
+      name: 'Temp Club',
+      visibility: 'public',
+    });
+    expect(com.ok).toBe(true);
+    const otherCom = t.call({
+      action: 'createCommunity',
+      idToken: TOKENS.a,
+      name: 'Keep Club',
+      visibility: 'public',
+    });
+    expect(otherCom.ok).toBe(true);
+
+    const evt = t.call({
+      action: 'createCommunityEvent',
+      idToken: TOKENS.a,
+      communityId: com.community.id,
+      title: 'Temp Event',
+      date: '2026-12-28',
+      time: '09:00',
+      visibility: 'public',
+    });
+    expect(evt.ok).toBe(true);
+    const keepEvt = t.call({
+      action: 'createCommunityEvent',
+      idToken: TOKENS.a,
+      communityId: otherCom.community.id,
+      title: 'Keep Event',
+      date: '2026-12-29',
+      time: '09:00',
+      visibility: 'public',
+    });
+    expect(keepEvt.ok).toBe(true);
+
+    expect(
+      t.call({ action: 'deleteCommunity', idToken: TOKENS.b, communityId: com.community.id }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+
+    expect(
+      t.call({ action: 'deleteCommunity', idToken: TOKENS.a, communityId: 'does-not-exist' }),
+    ).toEqual({ ok: false, error: 'not_found' });
+
+    expect(
+      t.call({ action: 'deleteCommunity', idToken: TOKENS.a, communityId: com.community.id }),
+    ).toEqual({ ok: true, deleted: true });
+
+    const after = t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    expect(after.state.communities.map((c: { id: string }) => c.id)).toEqual([otherCom.community.id]);
+    expect(after.state.events.map((e: { id: string }) => e.id)).toEqual([keepEvt.event.id]);
+  });
 });
 describe('exercises catalog cache', () => {
   test('repeated exercises calls hit deps.cache without re-reading the exercises sheet', () => {

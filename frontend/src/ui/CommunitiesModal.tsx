@@ -8,6 +8,7 @@ import {
   canJoinCommunityEvent,
   createCommunity,
   createCommunityEvent,
+  deleteCommunity,
   joinCommunity,
   leaveCommunity,
   rsvpCommunityEvent,
@@ -26,6 +27,7 @@ export function CommunitiesModal(props: {
   onChange: (next: CommunitiesState) => void;
   onCreateCommunity?: (input: { name: string; description: string }) => Promise<boolean>;
   onToggleCommunityMembership?: (communityId: string, isMember: boolean) => Promise<boolean>;
+  onDeleteCommunity?: (communityId: string) => Promise<void> | void;
   onCreateCommunityEvent?: (input: {
     communityId: string;
     title: string;
@@ -44,6 +46,7 @@ export function CommunitiesModal(props: {
     onChange,
     onCreateCommunity,
     onToggleCommunityMembership,
+    onDeleteCommunity,
     onCreateCommunityEvent,
     onRsvpCommunityEvent,
     onClose,
@@ -54,6 +57,7 @@ export function CommunitiesModal(props: {
   const [tab, setTab] = useState<TabKey>('communities');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [creating, setCreating] = useState(false);
   const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -94,6 +98,7 @@ export function CommunitiesModal(props: {
   };
 
   async function handleCreateCommunity() {
+    if (creating) return;
     setFeedback(null);
     const trimmedName = name.trim();
     const trimmedDesc = description.trim();
@@ -102,18 +107,32 @@ export function CommunitiesModal(props: {
       setFeedback(res.error);
       return;
     }
-    if (onCreateCommunity) {
-      const ok = await onCreateCommunity({ name: trimmedName, description: trimmedDesc });
-      if (!ok) {
-        setFeedback(t('clubsSaveError'));
-        return;
+    setCreating(true);
+    try {
+      if (onCreateCommunity) {
+        const ok = await onCreateCommunity({ name: trimmedName, description: trimmedDesc });
+        if (!ok) {
+          setFeedback(t('clubsSaveError'));
+          return;
+        }
+      } else {
+        onChange(res.state);
       }
-    } else {
-      onChange(res.state);
+      setName('');
+      setDescription('');
+      setFeedback(t('clubsCreated', { name: res.community.name }));
+    } finally {
+      setCreating(false);
     }
-    setName('');
-    setDescription('');
-    setFeedback(t('clubsCreated', { name: res.community.name }));
+  }
+
+  async function handleDelete(communityId: string) {
+    setFeedback(null);
+    if (onDeleteCommunity) {
+      await onDeleteCommunity(communityId);
+      return;
+    }
+    onChange(deleteCommunity(state, communityId, viewerHandle));
   }
 
   async function handleToggleMembership(communityId: string, isMember: boolean) {
@@ -225,7 +244,15 @@ export function CommunitiesModal(props: {
                               {c.description ? ` · ${c.description}` : ''}
                             </Text>
                           </View>
-                          {!isHost && (
+                          {isHost ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              style={styles.chip}
+                              onPress={() => void handleDelete(c.id)}
+                            >
+                              <Text style={[styles.chipText, { color: theme.danger }]}>{t('delete')}</Text>
+                            </Pressable>
+                          ) : (
                             <Pressable
                               accessibilityRole="button"
                               style={[styles.chip, isMember && styles.chipSelected]}
@@ -259,7 +286,8 @@ export function CommunitiesModal(props: {
                     placeholderTextColor={theme.placeholder}
                   />
                   <Pressable
-                    style={[styles.softButton, { alignSelf: 'flex-start' }]}
+                    disabled={creating}
+                    style={[styles.softButton, creating && styles.buttonDisabled, { alignSelf: 'flex-start' }]}
                     onPress={() => void handleCreateCommunity()}
                   >
                     <Text style={styles.softButtonText}>{t('clubsCreate')}</Text>

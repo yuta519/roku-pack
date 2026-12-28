@@ -3,6 +3,7 @@ import {
   createCommunity,
   createCommunityEvent,
   DEFAULT_COMMUNITIES_STATE,
+  deleteCommunity,
   joinCommunity,
   leaveCommunity,
   rsvpCommunityEvent,
@@ -94,5 +95,48 @@ describe('communities and public/closed events', () => {
     });
     expect(clean).not.toHaveProperty('email');
     expect(clean).not.toHaveProperty('google_sub');
+  });
+
+  test('deleteCommunity allows only host to delete community and cascades its events', () => {
+    const c1 = createCommunity(DEFAULT_COMMUNITIES_STATE, { name: 'Club 1', hostId: 'Host' }, now);
+    if (!c1.ok) throw new Error('expected ok');
+    const c2 = createCommunity(c1.state, { name: 'Club 2', hostId: 'Host' }, now);
+    if (!c2.ok) throw new Error('expected ok');
+    const e1 = createCommunityEvent(
+      c2.state,
+      {
+        communityId: c1.community.id,
+        title: 'Event 1',
+        date: '2026-12-28',
+        time: '10:00',
+        visibility: 'public',
+        hostId: 'Host',
+      },
+      now,
+    );
+    if (!e1.ok) throw new Error('expected ok');
+    const e2 = createCommunityEvent(
+      e1.state,
+      {
+        communityId: c2.community.id,
+        title: 'Event 2',
+        date: '2026-12-29',
+        time: '10:00',
+        visibility: 'public',
+        hostId: 'Host',
+      },
+      now,
+    );
+    if (!e2.ok) throw new Error('expected ok');
+
+    // Non-host cannot delete
+    const denied = deleteCommunity(e2.state, c1.community.id, 'Member');
+    expect(denied.communities).toHaveLength(2);
+    expect(denied.events).toHaveLength(2);
+
+    // Host deletes Club 1 and its events, leaving Club 2 and Event 2 intact
+    const deleted = deleteCommunity(e2.state, c1.community.id, 'Host');
+    expect(deleted.communities.map((c) => c.id)).toEqual([c2.community.id]);
+    expect(deleted.events.map((e) => e.id)).toEqual([e2.event.id]);
   });
 });
