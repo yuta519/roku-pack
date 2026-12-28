@@ -34,9 +34,9 @@ describe('partnerAvatar', () => {
   });
 
   test('falls back to classic avatar when suit skin is unavailable for species', () => {
-    expect(partnerAvatar('fox', 'suit')).toBe(PARTNER_AVATARS.fox);
-    expect(partnerAvatar('otter', 'suit')).toBe(PARTNER_AVATARS.otter);
-    expect(partnerAvatar('owl', 'suit')).toBe(PARTNER_AVATARS.owl);
+    expect(partnerAvatar('fox', 'suit')).toBe(PARTNER_SUIT_AVATARS.fox);
+    expect(partnerAvatar('otter', 'suit')).toBe(PARTNER_SUIT_AVATARS.otter);
+    expect(partnerAvatar('owl', 'suit')).toBe(PARTNER_SUIT_AVATARS.owl);
   });
 
   test('returns null for unknown or unmapped species', () => {
