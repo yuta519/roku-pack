@@ -8,10 +8,11 @@ import {
 } from '@/domain/pet/skins';
 
 describe('partner skins domain (#138)', () => {
-  test('catalog defines classic (0 XP) and suit (150 XP)', () => {
+  test('catalog defines classic (0 XP), suit (150 XP), and hoodie (300 XP)', () => {
     expect(PARTNER_SKIN_CATALOG).toEqual([
       { id: 'classic', minXp: 0, nameKey: 'skinClassic' },
       { id: 'suit', minXp: 150, nameKey: 'skinSuit' },
+      { id: 'hoodie', minXp: 300, nameKey: 'skinHoodie' },
     ]);
   });
 
