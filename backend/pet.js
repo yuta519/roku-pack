@@ -17,7 +17,7 @@ function petLevelFromXp(xp) {
 }
 
 function normalizePartnerSkin(value) {
-  return value === 'suit' ? 'suit' : 'classic';
+  return value === 'suit' || value === 'hoodie' ? value : 'classic';
 }
 
 function readActivePetForUser(db, userId) {
