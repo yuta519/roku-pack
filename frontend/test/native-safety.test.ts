@@ -1,3 +1,7 @@
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 import * as androidPlatform from '@/infra/android';
 import * as iosPlatform from '@/infra/ios';
 import { copyText } from '@/infra/web/clipboard';
@@ -99,7 +103,7 @@ describe('native runtime safety (no browser globals)', () => {
     expect(platform.isWebPushSupported()).toBe(false);
     expect(await platform.subscribeToWebPush()).toBeNull();
     expect(await platform.unsubscribeFromWebPush()).toBeNull();
-    await expect(platform.loadGoogleIdentity()).rejects.toBeInstanceOf(platform.GoogleNotReadyError);
+    await expect(platform.loadGoogleIdentity()).rejects.toBeInstanceOf(platform.SignInNotSetUpError);
     expect(() => platform.clearIdToken()).not.toThrow();
     expect(() => platform.forgetSignedInUser()).not.toThrow();
     const el = {

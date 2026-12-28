@@ -18,6 +18,7 @@ export const EN = {
   appTitle: 'Roku Pack',
 
   // Sign in & Sync
+  signInWithGoogle: 'Sign in with Google',
   signInSwitchHint: 'Pick the account to use.',
   signInSignedOutHint: 'Signed out.',
   signInFailed: 'Sign-in failed. Please try again.',
@@ -445,6 +446,7 @@ export const JA: Record<I18nKey, string> = {
   appTitle: 'Roku Pack',
 
   // Sign in & Sync
+  signInWithGoogle: 'Googleでログイン',
   signInSwitchHint: '使用するアカウントを選択してください。',
   signInSignedOutHint: 'ログアウトしました。',
   signInFailed: 'ログインに失敗しました。もう一度お試しください。',

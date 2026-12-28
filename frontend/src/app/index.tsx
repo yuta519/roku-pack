@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { getIdToken, getSession, getSignedInUser } from '@/infra/auth';
+import { getIdToken, getSession, getSignedInUser, hydrateNativeAuth } from '@/infra/auth';
 import { services } from '@/infra/services';
 import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
 import { useI18n } from '@/ui/i18n';
@@ -22,6 +22,7 @@ export default function SignInScreen() {
 
   useEffect(() => {
     (async () => {
+      await hydrateNativeAuth();
       if (!getSignedInUser()) {
         setChecked(true);
         return;
