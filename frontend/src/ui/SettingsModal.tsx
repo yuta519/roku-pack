@@ -16,6 +16,8 @@ const DEFAULT_PREFS: NotificationPrefs = {
   friend_activity: true,
   kudos: true,
   comments: true,
+  language: 'en-US',
+  partner_nudges: true,
 };
 
 export function SettingsModal(props: { visible: boolean; onClose: () => void }) {
@@ -61,6 +63,9 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
     saveSpeechLanguage(next).catch(() => {
       setError(t('settingsLoadError'));
     });
+    const nextPrefs: NotificationPrefs = { ...prefs, language: next };
+    setPrefs(nextPrefs);
+    services.saveNotificationPrefs(nextPrefs).catch(() => {});
   }
 
   function changeWeightUnit(unit: WeightUnit) {
@@ -198,6 +203,14 @@ export function SettingsModal(props: { visible: boolean; onClose: () => void }) 
                     value={prefs.comments}
                     disabled={!prefs.enabled}
                     onValueChange={(v) => togglePref('comments', v)}
+                  />
+                </View>
+                <View style={styles.prefRow}>
+                  <Text style={styles.prefLabel}>{t('notifPartnerNudges')}</Text>
+                  <Switch
+                    value={prefs.partner_nudges !== false}
+                    disabled={!prefs.enabled}
+                    onValueChange={(v) => togglePref('partner_nudges', v)}
                   />
                 </View>
                 <View style={styles.prefRow}>
