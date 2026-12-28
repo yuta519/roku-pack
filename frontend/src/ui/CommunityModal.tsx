@@ -63,6 +63,7 @@ export function CommunityModal(props: {
   const [tab, setTab] = useState<TabKey>('people');
   const [groupName, setGroupName] = useState('');
   const [selectedMutuals, setSelectedMutuals] = useState<string[]>([]);
+  const [friendsDropdownOpen, setFriendsDropdownOpen] = useState(false);
   const [sessionTitle, setSessionTitle] = useState('');
   const [sessionDate, setSessionDate] = useState('');
   const [sessionTime, setSessionTime] = useState('');
@@ -72,6 +73,10 @@ export function CommunityModal(props: {
 
   const mutuals = computeMutualFriends(state.followingIds, state.followerIds);
   const mutualSet = new Set(mutuals);
+  const friendsSummary =
+    selectedMutuals.length === 0
+      ? t('selectFriendsPlaceholder')
+      : t('selectedFriendsCount', { count: selectedMutuals.length, names: selectedMutuals.join(', ') });
 
   const inputStyle = {
     backgroundColor: theme.field,
@@ -108,7 +113,8 @@ export function CommunityModal(props: {
     }
     setGroupName('');
     setSelectedMutuals([]);
-    setFeedback(`Created group "${res.group.name}".`);
+    setFriendsDropdownOpen(false);
+    setFeedback(t('friendsGroupCreated', { name: res.group.name }));
   }
 
   async function handleDeleteGroup(groupId: string) {
@@ -124,7 +130,7 @@ export function CommunityModal(props: {
     setFeedback(null);
     const groupId = state.groups[0]?.id;
     if (!groupId) {
-      setFeedback('Create a group first.');
+      setFeedback(t('friendsCreateGroupFirst'));
       return;
     }
     const res = scheduleGroupSession(
@@ -155,7 +161,7 @@ export function CommunityModal(props: {
     setSessionDate('');
     setSessionTime('');
     setSessionLocation('');
-    setFeedback(`Scheduled "${res.session.title}".`);
+    setFeedback(t('friendsSessionScheduled', { title: res.session.title }));
   }
 
   return (
@@ -177,7 +183,7 @@ export function CommunityModal(props: {
             {tab === 'people' && (
               <View style={styles.notifSection}>
                 {memberHandles.length === 0 ? (
-                  <Text style={styles.notifMeta}>No other members in the loaded Activity feed yet.</Text>
+                  <Text style={styles.notifMeta}>{t('friendsNoMembers')}</Text>
                 ) : (
                   memberHandles.map((handle) => {
                     const following = isFollowing(state, handle);
@@ -213,9 +219,9 @@ export function CommunityModal(props: {
             {tab === 'groups' && (
               <View style={{ gap: 12 }}>
                 <View style={styles.notifSection}>
-                  <Text style={styles.notifSectionTitle}>Your groups ({state.groups.length})</Text>
+                  <Text style={styles.notifSectionTitle}>{t('friendsYourGroups', { count: state.groups.length })}</Text>
                   {state.groups.length === 0 ? (
-                    <Text style={styles.notifMeta}>No groups yet.</Text>
+                    <Text style={styles.notifMeta}>{t('friendsNoGroups')}</Text>
                   ) : (
                     state.groups.map((g) => (
                       <View key={g.id} style={styles.notifRow}>
@@ -238,43 +244,76 @@ export function CommunityModal(props: {
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text style={styles.notifSectionTitle}>Create group (mutual friends only)</Text>
+                  <Text style={styles.notifSectionTitle}>{t('friendsCreateGroupTitle')}</Text>
                   {mutuals.length === 0 ? (
-                    <Text style={styles.notifMeta}>
-                      Follow each other to become mutual friends before creating a group.
-                    </Text>
+                    <Text style={styles.notifMeta}>{t('friendsMutualRequiredHint')}</Text>
                   ) : (
                     <>
                       <TextInput
                         style={inputStyle}
                         value={groupName}
                         onChangeText={setGroupName}
-                        placeholder="Group name"
+                        placeholder={t('friendsGroupNamePlaceholder')}
                         placeholderTextColor={theme.placeholder}
                       />
-                      <View style={styles.chips}>
-                        {mutuals.map((m) => {
-                          const picked = selectedMutuals.includes(m);
-                          return (
-                            <Pressable
-                              key={m}
-                              style={[styles.chip, picked && styles.chipSelected]}
-                              onPress={() =>
-                                setSelectedMutuals((prev) => (picked ? prev.filter((x) => x !== m) : [...prev, m]))
-                              }
-                            >
-                              <Text style={[styles.chipText, picked && styles.chipTextSelected]}>{m}</Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: friendsDropdownOpen }}
+                        style={styles.dropdownTrigger}
+                        onPress={() => setFriendsDropdownOpen((open) => !open)}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.dropdownTriggerText,
+                            selectedMutuals.length > 0 && styles.dropdownTriggerTextSelected,
+                          ]}
+                        >
+                          {friendsSummary}
+                        </Text>
+                        <Text style={styles.dropdownChevron}>{friendsDropdownOpen ? '▴' : '▾'}</Text>
+                      </Pressable>
+                      {friendsDropdownOpen && (
+                        <View style={styles.dropdownCheckboxMenu}>
+                          {mutuals.map((m, idx) => {
+                            const checked = selectedMutuals.includes(m);
+                            return (
+                              <Pressable
+                                key={m}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked }}
+                                style={[
+                                  styles.dropdownCheckboxRow,
+                                  idx === 0 && styles.dropdownCheckboxRowFirst,
+                                  checked && styles.dropdownCheckboxRowSelected,
+                                ]}
+                                onPress={() =>
+                                  setSelectedMutuals((prev) => (checked ? prev.filter((x) => x !== m) : [...prev, m]))
+                                }
+                              >
+                                <View style={[styles.checkboxBox, checked && styles.checkboxBoxChecked]}>
+                                  {checked ? <Text style={styles.checkboxCheckmark}>✓</Text> : null}
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.dropdownCheckboxLabel,
+                                    checked && styles.dropdownCheckboxLabelSelected,
+                                  ]}
+                                >
+                                  {m}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         disabled={creatingGroup}
                         style={[styles.softButton, { alignSelf: 'flex-start', opacity: creatingGroup ? 0.6 : 1 }]}
                         onPress={() => void handleCreateGroup()}
                       >
-                        <Text style={styles.softButtonText}>Create group</Text>
+                        <Text style={styles.softButtonText}>{t('friendsCreateGroupButton')}</Text>
                       </Pressable>
                     </>
                   )}
@@ -285,9 +324,11 @@ export function CommunityModal(props: {
             {tab === 'sessions' && (
               <View style={{ gap: 12 }}>
                 <View style={styles.notifSection}>
-                  <Text style={styles.notifSectionTitle}>Upcoming sessions ({state.sessions.length})</Text>
+                  <Text style={styles.notifSectionTitle}>
+                    {t('friendsUpcomingSessions', { count: state.sessions.length })}
+                  </Text>
                   {state.sessions.length === 0 ? (
-                    <Text style={styles.notifMeta}>No scheduled sessions yet.</Text>
+                    <Text style={styles.notifMeta}>{t('friendsNoSessions')}</Text>
                   ) : (
                     state.sessions.map((s) => {
                       const myRsvp = s.rsvps[viewerHandle];
@@ -312,7 +353,11 @@ export function CommunityModal(props: {
                                 }}
                               >
                                 <Text style={[styles.chipText, myRsvp === status && styles.chipTextSelected]}>
-                                  {status === 'going' ? 'Going' : status === 'maybe' ? 'Maybe' : 'Declined'}
+                                  {status === 'going'
+                                    ? t('clubsRsvpGoing')
+                                    : status === 'maybe'
+                                      ? t('clubsRsvpMaybe')
+                                      : t('clubsRsvpDeclined')}
                                 </Text>
                               </Pressable>
                             ))}
@@ -325,37 +370,37 @@ export function CommunityModal(props: {
 
                 {state.groups.length > 0 && (
                   <View style={{ gap: 8 }}>
-                    <Text style={styles.notifSectionTitle}>Schedule session</Text>
+                    <Text style={styles.notifSectionTitle}>{t('friendsScheduleSessionTitle')}</Text>
                     <TextInput
                       style={inputStyle}
                       value={sessionTitle}
                       onChangeText={setSessionTitle}
-                      placeholder="Session title"
+                      placeholder={t('friendsSessionTitlePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={sessionDate}
                       onChangeText={setSessionDate}
-                      placeholder="Date (YYYY-MM-DD)"
+                      placeholder={t('clubsEventDatePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={sessionTime}
                       onChangeText={setSessionTime}
-                      placeholder="Time (HH:mm)"
+                      placeholder={t('clubsEventTimePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <TextInput
                       style={inputStyle}
                       value={sessionLocation}
                       onChangeText={setSessionLocation}
-                      placeholder="Location (optional)"
+                      placeholder={t('clubsEventLocationPlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
                     <Pressable style={[styles.softButton, { alignSelf: 'flex-start' }]} onPress={handleScheduleSession}>
-                      <Text style={styles.softButtonText}>Schedule</Text>
+                      <Text style={styles.softButtonText}>{t('friendsScheduleButton')}</Text>
                     </Pressable>
                   </View>
                 )}
