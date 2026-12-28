@@ -99,7 +99,7 @@ describe('MCP /mcp endpoint', () => {
       expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 'p1', result: {} });
     });
 
-    it('lists all 11 tools with schemas and annotations', async () => {
+    it('lists all 12 tools with schemas and annotations', async () => {
       const res = await worker.fetch(mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), {
         ROKU_GAS_URL: gasUrl,
       });
@@ -114,6 +114,7 @@ describe('MCP /mcp endpoint', () => {
         'get_feed',
         'add_exercise',
         'save_workout',
+        'update_workout_sets',
         'list_training_plans',
         'create_training_plan',
         'update_training_plan',
@@ -124,6 +125,8 @@ describe('MCP /mcp endpoint', () => {
       expect(byName.whoami.annotations.readOnlyHint).toBe(true);
       expect(byName.add_exercise.annotations.idempotentHint).toBe(true);
       expect(byName.save_workout.annotations.readOnlyHint).toBe(false);
+      expect(byName.update_workout_sets.annotations.readOnlyHint).toBe(false);
+      expect(byName.update_workout_sets.annotations.idempotentHint).toBe(true);
       expect(byName.list_training_plans.annotations.readOnlyHint).toBe(true);
       expect(byName.create_training_plan.annotations.readOnlyHint).toBe(false);
       expect(byName.update_training_plan.annotations.idempotentHint).toBe(true);
@@ -350,6 +353,90 @@ describe('MCP /mcp endpoint', () => {
         { ROKU_GAS_URL: gasUrl },
       );
       expect(((await badSets.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
+    });
+
+    it('update_workout_sets forwards updateWorkoutSets with 1-based positions and validates inputs', async () => {
+      const workoutId = '11111111-2222-4333-8444-555555555555';
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, updated: true }), { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 110,
+          method: 'tools/call',
+          params: {
+            name: 'update_workout_sets',
+            arguments: {
+              workout_id: workoutId,
+              sets: [
+                { exercise_id: 'ex-1', reps: 10, weight_kg: 65 },
+                { exercise_id: 'ex-2', reps: 6, weight_kg: 105 },
+              ],
+            },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(res.status).toBe(200);
+      const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+      expect(sent).toEqual({
+        action: 'updateWorkoutSets',
+        idToken: 'rp1.user-session-token',
+        workoutId,
+        sets: [
+          { exercise_id: 'ex-1', position: 1, reps: 10, weight_kg: 65 },
+          { exercise_id: 'ex-2', position: 2, reps: 6, weight_kg: 105 },
+        ],
+      });
+      const parsed = JSON.parse(
+        ((await res.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
+      );
+      expect(parsed).toEqual({ workout_id: workoutId, updated: true, set_count: 2 });
+
+      const badId = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 111,
+          method: 'tools/call',
+          params: {
+            name: 'update_workout_sets',
+            arguments: { workout_id: 'not-a-uuid', sets: [{ exercise_id: 'ex-1', reps: 5, weight_kg: 50 }] },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      const badIdBody = (await badId.json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+      expect(badIdBody.result.isError).toBe(true);
+      expect(badIdBody.result.content[0].text).toBe('workout_id must be a valid UUID.');
+
+      const badReps = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 112,
+          method: 'tools/call',
+          params: {
+            name: 'update_workout_sets',
+            arguments: { workout_id: workoutId, sets: [{ exercise_id: 'ex-1', reps: 0, weight_kg: 50 }] },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(((await badReps.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
+
+      const badWeight = await worker.fetch(
+        mcpRequest({
+          jsonrpc: '2.0',
+          id: 113,
+          method: 'tools/call',
+          params: {
+            name: 'update_workout_sets',
+            arguments: { workout_id: workoutId, sets: [{ exercise_id: 'ex-1', reps: 5, weight_kg: -1 }] },
+          },
+        }),
+        { ROKU_GAS_URL: gasUrl },
+      );
+      expect(((await badWeight.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
     });
 
     it('maps static MCP_AUTH_TOKEN to ROKU_SESSION_TOKEN when both are configured', async () => {
