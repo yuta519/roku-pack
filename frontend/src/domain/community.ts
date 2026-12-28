@@ -8,6 +8,8 @@ export type GymGroup = {
   name: string;
   memberIds: string[];
   createdAt: string;
+  createdBy?: string;
+  createdByIsYou?: boolean;
 };
 
 export type GroupSession = {
@@ -86,7 +88,16 @@ export function sanitizeCommunityState(raw?: Record<string, unknown> | null): Co
         ? uniqueSorted(obj.memberIds.filter((x): x is string => typeof x === 'string'))
         : [];
       const createdAt = typeof obj.createdAt === 'string' ? obj.createdAt : '';
-      groups.push({ id, name, memberIds, createdAt });
+      const createdBy = typeof obj.createdBy === 'string' && obj.createdBy.trim() ? obj.createdBy.trim() : undefined;
+      const createdByIsYou = typeof obj.createdByIsYou === 'boolean' ? obj.createdByIsYou : undefined;
+      groups.push({
+        id,
+        name,
+        memberIds,
+        createdAt,
+        ...(createdBy ? { createdBy } : {}),
+        ...(createdByIsYou !== undefined ? { createdByIsYou } : {}),
+      });
     }
   }
 
@@ -219,6 +230,16 @@ export function removeGroupMember(state: CommunityState, groupId: string, member
     groups: state.groups.map((g) =>
       g.id === groupId ? { ...g, memberIds: g.memberIds.filter((id) => id !== memberId) } : g,
     ),
+  };
+}
+
+export function deleteGymGroup(state: CommunityState, groupId: string): CommunityState {
+  const id = cleanHandle(groupId);
+  if (!id) return state;
+  return {
+    ...state,
+    groups: state.groups.filter((g) => g.id !== id),
+    sessions: state.sessions.filter((s) => s.groupId !== id),
   };
 }
 

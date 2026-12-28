@@ -6,7 +6,13 @@ import {
   type CommunityVisibility,
   sanitizeCommunitiesState,
 } from '@/domain/communities';
-import { type CommunityState, type RsvpStatus, sanitizeCommunityState } from '@/domain/community';
+import {
+  type CommunityState,
+  type GroupSession,
+  type GymGroup,
+  type RsvpStatus,
+  sanitizeCommunityState,
+} from '@/domain/community';
 import type {
   ApiClient,
   NotificationPrefs,
@@ -114,6 +120,38 @@ export function createSocialServices(api: ApiClient, core: ServiceCore) {
         return { result: 'done', followingIds: res.value.followingIds, followerIds: res.value.followerIds };
       }
       return { result: res.result };
+    },
+
+    async createGymGroup(input: {
+      name: string;
+      memberIds: string[];
+    }): Promise<{ result: SyncResult; group?: GymGroup }> {
+      const res = await runOnlineMutation((ctx) => api.createGymGroup(input, ctx.token));
+      return { result: res.result, group: res.value };
+    },
+
+    async deleteGymGroup(groupId: string): Promise<SyncResult> {
+      const res = await runOnlineMutation((ctx) => api.deleteGymGroup(groupId, ctx.token));
+      return res.result;
+    },
+
+    async scheduleGroupSession(input: {
+      groupId: string;
+      title: string;
+      date: string;
+      time: string;
+      location?: string;
+    }): Promise<{ result: SyncResult; session?: GroupSession }> {
+      const res = await runOnlineMutation((ctx) => api.scheduleGroupSession(input, ctx.token));
+      return { result: res.result, session: res.value };
+    },
+
+    async setSessionRsvp(
+      sessionId: string,
+      status: RsvpStatus,
+    ): Promise<{ result: SyncResult; session?: GroupSession }> {
+      const res = await runOnlineMutation((ctx) => api.setSessionRsvp(sessionId, status, ctx.token));
+      return { result: res.result, session: res.value };
     },
 
     async setGroupSessionRsvp(sessionId: string, status: RsvpStatus): Promise<{ result: SyncResult }> {

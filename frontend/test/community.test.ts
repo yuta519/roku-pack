@@ -3,6 +3,7 @@ import {
   computeMutualFriends,
   createGymGroup,
   DEFAULT_COMMUNITY_STATE,
+  deleteGymGroup,
   filterFeedByScope,
   isFollowing,
   removeGroupMember,
@@ -107,6 +108,41 @@ describe('community graph', () => {
 
     const updated = setSessionRsvp(scheduled.state, scheduled.session.id, 'Alex', 'maybe');
     expect(updated.sessions[0].rsvps).toEqual({ You: 'going', Alex: 'maybe' });
+  });
+
+  test('deletes a gym group and cascades its sessions', () => {
+    const base = {
+      ...DEFAULT_COMMUNITY_STATE,
+      followingIds: ['Alex'],
+      followerIds: ['Alex'],
+    };
+    const g1 = createGymGroup(base, 'Group One', ['Alex'], new Date('2026-12-26T12:00:00.000Z'));
+    expect(g1.ok).toBe(true);
+    if (!g1.ok) return;
+    const g2 = createGymGroup(g1.state, 'Group Two', ['Alex'], new Date('2026-12-26T12:01:00.000Z'));
+    expect(g2.ok).toBe(true);
+    if (!g2.ok) return;
+
+    const s1 = scheduleGroupSession(
+      g2.state,
+      { groupId: g1.group.id, title: 'Session 1', date: '2026-12-28', time: '07:00' },
+      'You',
+      new Date('2026-12-26T12:02:00.000Z'),
+    );
+    expect(s1.ok).toBe(true);
+    if (!s1.ok) return;
+    const s2 = scheduleGroupSession(
+      s1.state,
+      { groupId: g2.group.id, title: 'Session 2', date: '2026-12-29', time: '08:00' },
+      'You',
+      new Date('2026-12-26T12:03:00.000Z'),
+    );
+    expect(s2.ok).toBe(true);
+    if (!s2.ok) return;
+
+    const after = deleteGymGroup(s2.state, g1.group.id);
+    expect(after.groups.map((g) => g.id)).toEqual([g2.group.id]);
+    expect(after.sessions.map((s) => s.id)).toEqual([s2.session.id]);
   });
 
   test('strips email and auth metadata during sanitization', () => {

@@ -1236,6 +1236,37 @@ var ACTIONS = new Map([
     var memberByUserId = activeMemberMap(caller.members);
     state.following = mapUserIdsToNames(state.followingIds, memberByUserId);
     state.followers = mapUserIdsToNames(state.followerIds, memberByUserId);
+    state.groups = state.groups.map(function (g) {
+      return {
+        id: g.id,
+        name: g.name,
+        memberIds: g.memberIds,
+        memberNames: mapUserIdsToNames(g.memberIds, memberByUserId),
+        createdBy: g.createdBy,
+        createdByIsYou: g.createdBy === caller.me.userId,
+        createdAt: g.createdAt,
+      };
+    });
+    state.sessions = state.sessions.map(function (s) {
+      var rsvpNames = {};
+      Object.keys(s.rsvps).forEach(function (uid) {
+        var member = memberByUserId.get(uid);
+        var key = member && member.name ? member.name : uid;
+        rsvpNames[key] = s.rsvps[uid];
+      });
+      return {
+        id: s.id,
+        groupId: s.groupId,
+        title: s.title,
+        date: s.date,
+        time: s.time,
+        location: s.location,
+        createdBy: s.createdBy,
+        rsvps: s.rsvps,
+        rsvpNames: rsvpNames,
+        createdAt: s.createdAt,
+      };
+    });
     return ok({ state: state });
   }],
   ['toggleFollow', function (body, caller, deps) {
@@ -1287,11 +1318,124 @@ var ACTIONS = new Map([
     }
     return followResult.response;
   }],
-  ['createGymGroup', function (body, caller, deps) { var name = typeof body.name === 'string' ? body.name.trim().slice(0, COMMUNITY_LIMITS.groupNameChars) : ''; var rawMembers = Array.isArray(body.memberIds) ? body.memberIds : []; if (!name || rawMembers.length === 0) return fail('bad_request'); var uniqueMembers = {}; for (var i = 0; i < rawMembers.length; i++) { if (typeof rawMembers[i] !== 'string' || !rawMembers[i].trim()) return fail('bad_request'); uniqueMembers[rawMembers[i].trim()] = true; } var memberIds = Object.keys(uniqueMembers).sort(); return deps.lock.withLock(function () { var mutuals = mutualFriendMap(deps.db, caller.me.userId); for (var m = 0; m < memberIds.length; m++) { if (!mutuals[memberIds[m]]) return fail('mutual_required'); } deps.db.ensureTab('groups', TABS.groups); deps.db.ensureTab('group_members', TABS.group_members); var nowIso = new Date(deps.nowMs()).toISOString(); var groupId = 'grp-' + deps.nowMs() + '-' + (deps.db.readRows('groups').length + 1); appendWithRoom(deps.db, 'groups', [[asText(groupId), asText(name), asText(caller.me.userId), asText(nowIso)]]); var toAppend = memberIds.map(function (uid) { return [asText(groupId), asText(uid), asText(nowIso)]; }); appendWithRoom(deps.db, 'group_members', toAppend); deps.flush(); return ok({ group: { id: groupId, name: name, memberIds: memberIds, createdBy: caller.me.userId, createdAt: nowIso } }); }); }],
+  ['createGymGroup', function (body, caller, deps) {
+    var name = typeof body.name === 'string' ? body.name.trim().slice(0, COMMUNITY_LIMITS.groupNameChars) : '';
+    var rawMembers = Array.isArray(body.memberIds) ? body.memberIds : [];
+    if (!name || rawMembers.length === 0) return fail('bad_request');
+    var uniqueMembers = {};
+    for (var i = 0; i < rawMembers.length; i++) {
+      if (typeof rawMembers[i] !== 'string' || !rawMembers[i].trim()) return fail('bad_request');
+      var resolvedId = resolveActiveMemberId(caller.members, rawMembers[i]);
+      if (!resolvedId) return fail('not_found');
+      uniqueMembers[resolvedId] = true;
+    }
+    var memberIds = Object.keys(uniqueMembers).sort();
+    var memberByUserId = activeMemberMap(caller.members);
+    return deps.lock.withLock(function () {
+      var mutuals = mutualFriendMap(deps.db, caller.me.userId);
+      for (var m = 0; m < memberIds.length; m++) {
+        if (!mutuals[memberIds[m]]) return fail('mutual_required');
+      }
+      deps.db.ensureTab('groups', TABS.groups);
+      deps.db.ensureTab('group_members', TABS.group_members);
+      var nowIso = new Date(deps.nowMs()).toISOString();
+      var groupId = 'grp-' + deps.nowMs() + '-' + (deps.db.readRows('groups').length + 1);
+      appendWithRoom(deps.db, 'groups', [[asText(groupId), asText(name), asText(caller.me.userId), asText(nowIso)]]);
+      var toAppend = memberIds.map(function (uid) { return [asText(groupId), asText(uid), asText(nowIso)]; });
+      appendWithRoom(deps.db, 'group_members', toAppend);
+      deps.flush();
+      return ok({
+        group: {
+          id: groupId,
+          name: name,
+          memberIds: memberIds,
+          memberNames: mapUserIdsToNames(memberIds, memberByUserId),
+          createdBy: caller.me.userId,
+          createdByIsYou: true,
+          createdAt: nowIso,
+        },
+      });
+    });
+  }],
   ['addGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (!mutualFriendMap(deps.db, caller.me.userId)[memberId]) return fail('mutual_required'); if (group.memberIds.indexOf(memberId) === -1) { appendWithRoom(deps.db, 'group_members', [[asText(groupId), asText(memberId), asText(new Date(deps.nowMs()).toISOString())]]); deps.flush(); group.memberIds.push(memberId); group.memberIds.sort(); } return ok({ group: group }); }); }],
   ['removeGroupMember', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''; if (!groupId || !memberId) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var group = null; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { group = state.groups[i]; break; } } if (!group) return fail('not_found'); if (group.createdBy !== caller.me.userId && memberId !== caller.me.userId) return fail('forbidden'); deps.db.deleteRows('group_members', function (row) { return cellText(row[0]) === groupId && cellText(row[1]) === memberId; }); deps.flush(); group.memberIds = group.memberIds.filter(function (id) { return id !== memberId; }); return ok({ group: group }); }); }],
-  ['scheduleGroupSession', function (body, caller, deps) { var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : ''; var title = typeof body.title === 'string' ? body.title.trim().slice(0, COMMUNITY_LIMITS.sessionTitleChars) : ''; var date = typeof body.date === 'string' ? body.date.trim() : ''; var time = typeof body.time === 'string' ? body.time.trim() : ''; var location = typeof body.location === 'string' ? body.location.trim().slice(0, COMMUNITY_LIMITS.sessionLocationChars) : ''; if (!groupId || !title || !date || !time) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var found = false; for (var i = 0; i < state.groups.length; i++) { if (state.groups[i].id === groupId) { found = true; break; } } if (!found) return fail('not_found'); deps.db.ensureTab('group_sessions', TABS.group_sessions); var nowIso = new Date(deps.nowMs()).toISOString(); var sessionId = 'ses-' + deps.nowMs() + '-' + (deps.db.readRows('group_sessions').length + 1); var rsvps = {}; rsvps[caller.me.userId] = 'going'; appendWithRoom(deps.db, 'group_sessions', [[ asText(sessionId), asText(groupId), asText(title), asText(date), asText(time), asText(location), asText(caller.me.userId), asText(JSON.stringify(rsvps)), asText(nowIso) ]]); deps.flush(); return ok({ session: { id: sessionId, groupId: groupId, title: title, date: date, time: time, location: location, createdBy: caller.me.userId, rsvps: rsvps, createdAt: nowIso } }); }); }],
-  ['setSessionRsvp', function (body, caller, deps) { var sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''; var status = typeof body.status === 'string' ? body.status.trim() : ''; if (!sessionId || RSVP_STATUSES.indexOf(status) === -1) return fail('bad_request'); return deps.lock.withLock(function () { var state = readCommunityStateForUser(deps.db, caller.me.userId); var session = null; for (var i = 0; i < state.sessions.length; i++) { if (state.sessions[i].id === sessionId) { session = state.sessions[i]; break; } } if (!session) return fail('not_found'); session.rsvps[caller.me.userId] = status; deps.db.deleteRows('group_sessions', function (row) { return cellText(row[0]) === sessionId; }); appendWithRoom(deps.db, 'group_sessions', [[ asText(session.id), asText(session.groupId), asText(session.title), asText(session.date), asText(session.time), asText(session.location), asText(session.createdBy), asText(JSON.stringify(session.rsvps)), asText(session.createdAt) ]]); deps.flush(); return ok({ session: session }); }); }],
+  ['deleteGymGroup', function (body, caller, deps) {
+    var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : '';
+    if (!groupId) return fail('bad_request');
+    return deps.lock.withLock(function () {
+      deps.db.ensureTab('groups', TABS.groups);
+      deps.db.ensureTab('group_members', TABS.group_members);
+      deps.db.ensureTab('group_sessions', TABS.group_sessions);
+      var groupRows = deps.db.readRows('groups');
+      var target = null;
+      for (var i = 0; i < groupRows.length; i++) {
+        if (cellText(groupRows[i][0]) === groupId) {
+          target = groupRows[i];
+          break;
+        }
+      }
+      if (!target) return fail('not_found');
+      if (cellText(target[2]) !== caller.me.userId) return fail('forbidden');
+      deps.db.deleteRows('groups', function (row) { return cellText(row[0]) === groupId; });
+      deps.db.deleteRows('group_members', function (row) { return cellText(row[0]) === groupId; });
+      deps.db.deleteRows('group_sessions', function (row) { return cellText(row[1]) === groupId; });
+      deps.flush();
+      return ok({ deleted: true });
+    });
+  }],
+  ['scheduleGroupSession', function (body, caller, deps) {
+    var groupId = typeof body.groupId === 'string' ? body.groupId.trim() : '';
+    var title = typeof body.title === 'string' ? body.title.trim().slice(0, COMMUNITY_LIMITS.sessionTitleChars) : '';
+    var date = typeof body.date === 'string' ? body.date.trim() : '';
+    var time = typeof body.time === 'string' ? body.time.trim() : '';
+    var location = typeof body.location === 'string' ? body.location.trim().slice(0, COMMUNITY_LIMITS.sessionLocationChars) : '';
+    if (!groupId || !title || !date || !time) return fail('bad_request');
+    var memberByUserId = activeMemberMap(caller.members);
+    return deps.lock.withLock(function () {
+      var state = readCommunityStateForUser(deps.db, caller.me.userId);
+      var found = false;
+      for (var i = 0; i < state.groups.length; i++) {
+        if (state.groups[i].id === groupId) { found = true; break; }
+      }
+      if (!found) return fail('not_found');
+      deps.db.ensureTab('group_sessions', TABS.group_sessions);
+      var nowIso = new Date(deps.nowMs()).toISOString();
+      var sessionId = 'ses-' + deps.nowMs() + '-' + (deps.db.readRows('group_sessions').length + 1);
+      var rsvps = {};
+      rsvps[caller.me.userId] = 'going';
+      var rsvpNames = {};
+      rsvpNames[caller.me.name || caller.me.userId] = 'going';
+      appendWithRoom(deps.db, 'group_sessions', [[ asText(sessionId), asText(groupId), asText(title), asText(date), asText(time), asText(location), asText(caller.me.userId), asText(JSON.stringify(rsvps)), asText(nowIso) ]]);
+      deps.flush();
+      return ok({ session: { id: sessionId, groupId: groupId, title: title, date: date, time: time, location: location, createdBy: caller.me.userId, rsvps: rsvps, rsvpNames: rsvpNames, createdAt: nowIso } });
+    });
+  }],
+  ['setSessionRsvp', function (body, caller, deps) {
+    var sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    var status = typeof body.status === 'string' ? body.status.trim() : '';
+    if (!sessionId || RSVP_STATUSES.indexOf(status) === -1) return fail('bad_request');
+    var memberByUserId = activeMemberMap(caller.members);
+    return deps.lock.withLock(function () {
+      var state = readCommunityStateForUser(deps.db, caller.me.userId);
+      var session = null;
+      for (var i = 0; i < state.sessions.length; i++) {
+        if (state.sessions[i].id === sessionId) { session = state.sessions[i]; break; }
+      }
+      if (!session) return fail('not_found');
+      session.rsvps[caller.me.userId] = status;
+      var rsvpNames = {};
+      Object.keys(session.rsvps).forEach(function (uid) {
+        var member = memberByUserId.get(uid);
+        var key = member && member.name ? member.name : uid;
+        rsvpNames[key] = session.rsvps[uid];
+      });
+      session.rsvpNames = rsvpNames;
+      deps.db.deleteRows('group_sessions', function (row) { return cellText(row[0]) === sessionId; });
+      appendWithRoom(deps.db, 'group_sessions', [[ asText(session.id), asText(session.groupId), asText(session.title), asText(session.date), asText(session.time), asText(session.location), asText(session.createdBy), asText(JSON.stringify(session.rsvps)), asText(session.createdAt) ]]);
+      deps.flush();
+      return ok({ session: session });
+    });
+  }],
   [
     'getCommunitiesState',
     function (_body, caller, deps) {
