@@ -158,6 +158,7 @@ export type ApiClient = {
   createGymGroup(input: { name: string; memberIds: string[] }, idToken?: string): Promise<GymGroup>;
   addGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
   removeGroupMember(groupId: string, memberId: string, idToken?: string): Promise<GymGroup>;
+  deleteGymGroup(groupId: string, idToken?: string): Promise<void>;
   scheduleGroupSession(
     input: { groupId: string; title: string; date: string; time: string; location?: string },
     idToken?: string,
@@ -429,10 +430,36 @@ export function createApiClient(options: {
         : Array.isArray(raw.followerIds)
           ? (raw.followerIds as string[])
           : [];
+      const groups = Array.isArray(raw.groups)
+        ? raw.groups.map((g) => {
+            if (!g || typeof g !== 'object') return g;
+            const obj = g as Record<string, unknown>;
+            const memberIds = Array.isArray(obj.memberNames)
+              ? (obj.memberNames as string[])
+              : Array.isArray(obj.memberIds)
+                ? (obj.memberIds as string[])
+                : [];
+            return { ...obj, memberIds } as GymGroup;
+          })
+        : [];
+      const sessions = Array.isArray(raw.sessions)
+        ? raw.sessions.map((s) => {
+            if (!s || typeof s !== 'object') return s;
+            const obj = s as Record<string, unknown>;
+            const rsvps =
+              obj.rsvpNames && typeof obj.rsvpNames === 'object'
+                ? (obj.rsvpNames as Record<string, RsvpStatus>)
+                : obj.rsvps && typeof obj.rsvps === 'object'
+                  ? (obj.rsvps as Record<string, RsvpStatus>)
+                  : {};
+            return { ...obj, rsvps } as GroupSession;
+          })
+        : [];
       return {
-        ...(raw as unknown as CommunityState),
         followingIds,
         followerIds,
+        groups: groups as GymGroup[],
+        sessions: sessions as GroupSession[],
       };
     },
     async toggleFollow(targetUserId, idToken) {
@@ -454,7 +481,13 @@ export function createApiClient(options: {
     async createGymGroup(input, idToken) {
       const data = await call('createGymGroup', input, idToken);
       if (!data.group || typeof data.group !== 'object') throw new ApiError('bad_response');
-      return data.group as GymGroup;
+      const raw = data.group as Record<string, unknown>;
+      const memberIds = Array.isArray(raw.memberNames)
+        ? (raw.memberNames as string[])
+        : Array.isArray(raw.memberIds)
+          ? (raw.memberIds as string[])
+          : [];
+      return { ...raw, memberIds } as GymGroup;
     },
     async addGroupMember(groupId, memberId, idToken) {
       const data = await call('addGroupMember', { groupId, memberId }, idToken);
@@ -466,15 +499,32 @@ export function createApiClient(options: {
       if (!data.group || typeof data.group !== 'object') throw new ApiError('bad_response');
       return data.group as GymGroup;
     },
+    async deleteGymGroup(groupId, idToken) {
+      await call('deleteGymGroup', { groupId }, idToken);
+    },
     async scheduleGroupSession(input, idToken) {
       const data = await call('scheduleGroupSession', input, idToken);
       if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
-      return data.session as GroupSession;
+      const raw = data.session as Record<string, unknown>;
+      const rsvps =
+        raw.rsvpNames && typeof raw.rsvpNames === 'object'
+          ? (raw.rsvpNames as Record<string, RsvpStatus>)
+          : raw.rsvps && typeof raw.rsvps === 'object'
+            ? (raw.rsvps as Record<string, RsvpStatus>)
+            : {};
+      return { ...raw, rsvps } as GroupSession;
     },
     async setSessionRsvp(sessionId, status, idToken) {
       const data = await call('setSessionRsvp', { sessionId, status }, idToken);
       if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
-      return data.session as GroupSession;
+      const raw = data.session as Record<string, unknown>;
+      const rsvps =
+        raw.rsvpNames && typeof raw.rsvpNames === 'object'
+          ? (raw.rsvpNames as Record<string, RsvpStatus>)
+          : raw.rsvps && typeof raw.rsvps === 'object'
+            ? (raw.rsvps as Record<string, RsvpStatus>)
+            : {};
+      return { ...raw, rsvps } as GroupSession;
     },
     async getCommunitiesState(idToken) {
       const data = await call('getCommunitiesState', {}, idToken);

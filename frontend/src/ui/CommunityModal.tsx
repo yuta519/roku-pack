@@ -5,6 +5,7 @@ import {
   type CommunityState,
   computeMutualFriends,
   createGymGroup,
+  deleteGymGroup,
   isFollowing,
   type RsvpStatus,
   scheduleGroupSession,
@@ -26,9 +27,31 @@ export function CommunityModal(props: {
   state: CommunityState;
   onChange: (next: CommunityState) => void;
   onToggleFollow?: (handle: string) => void;
+  onCreateGroup?: (input: { name: string; memberIds: string[] }) => Promise<boolean> | boolean;
+  onDeleteGroup?: (groupId: string) => Promise<void> | void;
+  onScheduleSession?: (input: {
+    groupId: string;
+    title: string;
+    date: string;
+    time: string;
+    location?: string;
+  }) => Promise<boolean> | boolean;
+  onRsvpSession?: (sessionId: string, status: RsvpStatus) => Promise<void> | void;
   onClose: () => void;
 }) {
-  const { visible, memberHandles, viewerHandle, state, onChange, onToggleFollow, onClose } = props;
+  const {
+    visible,
+    memberHandles,
+    viewerHandle,
+    state,
+    onChange,
+    onToggleFollow,
+    onCreateGroup,
+    onDeleteGroup,
+    onScheduleSession,
+    onRsvpSession,
+    onClose,
+  } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t } = useI18n();
@@ -46,6 +69,7 @@ export function CommunityModal(props: {
   const [sessionTime, setSessionTime] = useState('');
   const [sessionLocation, setSessionLocation] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
 
   const mutuals = computeMutualFriends(state.followingIds, state.followerIds);
   const mutualSet = new Set(mutuals);
@@ -65,21 +89,44 @@ export function CommunityModal(props: {
     fontSize: 14,
   };
 
-  function handleCreateGroup() {
+  async function handleCreateGroup() {
+    if (creatingGroup) return;
     setFeedback(null);
     const res = createGymGroup(state, groupName, selectedMutuals);
     if (!res.ok) {
       setFeedback(res.error);
       return;
     }
-    onChange(res.state);
+    if (onCreateGroup) {
+      setCreatingGroup(true);
+      try {
+        const ok = await onCreateGroup({ name: res.group.name, memberIds: res.group.memberIds });
+        if (!ok) {
+          setFeedback('Could not create group.');
+          return;
+        }
+      } finally {
+        setCreatingGroup(false);
+      }
+    } else {
+      onChange(res.state);
+    }
     setGroupName('');
     setSelectedMutuals([]);
     setFriendsDropdownOpen(false);
     setFeedback(t('friendsGroupCreated', { name: res.group.name }));
   }
 
-  function handleScheduleSession() {
+  async function handleDeleteGroup(groupId: string) {
+    setFeedback(null);
+    if (onDeleteGroup) {
+      await onDeleteGroup(groupId);
+    } else {
+      onChange(deleteGymGroup(state, groupId));
+    }
+  }
+
+  async function handleScheduleSession() {
     setFeedback(null);
     const groupId = state.groups[0]?.id;
     if (!groupId) {
@@ -95,7 +142,21 @@ export function CommunityModal(props: {
       setFeedback(res.error);
       return;
     }
-    onChange(res.state);
+    if (onScheduleSession) {
+      const ok = await onScheduleSession({
+        groupId,
+        title: res.session.title,
+        date: res.session.date,
+        time: res.session.time,
+        location: res.session.location,
+      });
+      if (!ok) {
+        setFeedback('Could not schedule session.');
+        return;
+      }
+    } else {
+      onChange(res.state);
+    }
     setSessionTitle('');
     setSessionDate('');
     setSessionTime('');
@@ -168,6 +229,15 @@ export function CommunityModal(props: {
                           <Text style={styles.notifMessage}>{g.name}</Text>
                           <Text style={styles.notifMeta}>{g.memberIds.join(', ')}</Text>
                         </View>
+                        {g.createdByIsYou !== false && (
+                          <Pressable
+                            accessibilityRole="button"
+                            style={styles.chip}
+                            onPress={() => void handleDeleteGroup(g.id)}
+                          >
+                            <Text style={styles.chipText}>{t('delete')}</Text>
+                          </Pressable>
+                        )}
                       </View>
                     ))
                   )}
@@ -237,7 +307,12 @@ export function CommunityModal(props: {
                           })}
                         </View>
                       )}
-                      <Pressable style={[styles.softButton, { alignSelf: 'flex-start' }]} onPress={handleCreateGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={creatingGroup}
+                        style={[styles.softButton, { alignSelf: 'flex-start', opacity: creatingGroup ? 0.6 : 1 }]}
+                        onPress={() => void handleCreateGroup()}
+                      >
                         <Text style={styles.softButtonText}>{t('friendsCreateGroupButton')}</Text>
                       </Pressable>
                     </>
@@ -272,7 +347,10 @@ export function CommunityModal(props: {
                               <Pressable
                                 key={status}
                                 style={[styles.chip, myRsvp === status && styles.chipSelected]}
-                                onPress={() => onChange(setSessionRsvp(state, s.id, viewerHandle, status))}
+                                onPress={() => {
+                                  if (onRsvpSession) void onRsvpSession(s.id, status);
+                                  else onChange(setSessionRsvp(state, s.id, viewerHandle, status));
+                                }}
                               >
                                 <Text style={[styles.chipText, myRsvp === status && styles.chipTextSelected]}>
                                   {status === 'going'

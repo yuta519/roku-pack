@@ -1484,7 +1484,85 @@ describe('pets', () => {
 
 describe('badge_unlocks', () => { test('getBadgeUnlocks auto-creates badge_unlocks tab and returns empty maps when none saved', () => { const t = setup(); expect(t.db.tabs.badge_unlocks).toBeUndefined(); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.a })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); expect(t.db.tabs.badge_unlocks).toHaveLength(1); }); test('syncBadgeUnlocks validates IDs, merges idempotently, preserves earliest timestamp, and isolates users', () => { const t = setup(); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['nope'], companions: [] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: [], companions: ['dragon'] })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: 'first_workout' })).toEqual({ ok: false, error: 'bad_request' }); const first = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout'], companions: ['fox'] }); expect(first.ok).toBe(true); const firstBadgeTs = first.unlocks.badges.first_workout; const firstFoxTs = first.unlocks.companions.fox; expect(typeof firstBadgeTs).toBe('string'); expect(typeof firstFoxTs).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(3); const second = t.call({ action: 'syncBadgeUnlocks', idToken: TOKENS.a, badges: ['first_workout', 'workouts_5'], companions: ['fox'] }); expect(second.ok).toBe(true); expect(second.unlocks.badges.first_workout).toBe(firstBadgeTs); expect(second.unlocks.companions.fox).toBe(firstFoxTs); expect(typeof second.unlocks.badges.workouts_5).toBe('string'); expect(t.db.tabs.badge_unlocks).toHaveLength(4); expect(t.call({ action: 'getBadgeUnlocks', idToken: TOKENS.b })).toEqual({ ok: true, unlocks: { badges: {}, companions: {} } }); }); });
 describe('member_profiles', () => { test('getMemberProfile auto-creates member_profiles tab and returns all-private defaults for self', () => { const t = setup(); expect(t.db.tabs.member_profiles).toBeUndefined(); expect(t.call({ action: 'getMemberProfile', idToken: TOKENS.a })).toEqual({ ok: true, isSelf: true, displayName: 'Member A', profile: { weightKg: null, heightCm: null, ageBracket: '', region: '', bio: '', hobbies: '', visibility: { weightKg: 'private', heightCm: 'private', ageBracket: 'private', region: 'private', bio: 'private', hobbies: 'private' } } }); expect(t.db.tabs.member_profiles).toHaveLength(1); }); test('updateMyProfile sanitizes bounds, strips PII, upserts per user, and filters friend visibility', () => { const t = setup(); const updated = t.call({ action: 'updateMyProfile', idToken: TOKENS.a, profile: { weightKg: 72.44, heightCm: 999, ageBracket: '20-29', region: '  Toronto  ', bio: 'Morning lifter', hobbies: 'Running, climbing', visibility: { weightKg: 'private', heightCm: 'private', ageBracket: 'friends', region: 'friends', bio: 'public', hobbies: 'friends' }, email: 'secret@example.com', google_sub: 'sub-999' } }); expect(updated.ok).toBe(true); expect(updated.profile.weightKg).toBe(72.4); expect(updated.profile.heightCm).toBeNull(); expect(updated.profile.region).toBe('Toronto'); expect(updated.profile.visibility.bio).toBe('private'); expect(updated.profile).not.toHaveProperty('email'); expect(updated.profile).not.toHaveProperty('google_sub'); const selfRes = t.call({ action: 'getMemberProfile', idToken: TOKENS.a }); expect(selfRes.isSelf).toBe(true); expect(selfRes.profile.weightKg).toBe(72.4); expect(selfRes.profile.visibility.region).toBe('friends'); const memberAId = String(t.userIdOf('member-a@example.com')); const friendRes = t.call({ action: 'getMemberProfile', idToken: TOKENS.b, userId: memberAId }); expect(friendRes).toEqual({ ok: true, isSelf: false, displayName: 'Member A', profile: { ageBracket: '20-29', region: 'Toronto', hobbies: 'Running, climbing' } }); expect(t.call({ action: 'getMemberProfile', idToken: TOKENS.b, userId: '00000000-0000-4000-8000-000000000099' })).toEqual({ ok: false, error: 'not_found' }); t.call({ action: 'updateMyProfile', idToken: TOKENS.a, profile: { region: 'Vancouver', visibility: { region: 'friends' } } }); expect(t.db.tabs.member_profiles).toHaveLength(2); }); });
-describe('community_graph', () => { test('getCommunityState auto-creates tabs and returns empty arrays', () => { const t = setup(); const res = t.call({ action: 'getCommunityState', idToken: TOKENS.a }); expect(res).toEqual({ ok: true, state: { followingIds: [], followerIds: [], following: [], followers: [], groups: [], sessions: [] } }); expect(t.db.tabs.follows).toEqual([backend.TABS.follows]); expect(t.db.tabs.groups).toEqual([backend.TABS.groups]); expect(t.db.tabs.group_members).toEqual([backend.TABS.group_members]); expect(t.db.tabs.group_sessions).toEqual([backend.TABS.group_sessions]); }); test('toggleFollow accepts display names and getCommunityState returns them in state.following', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const bId = String(t.userIdOf('member-b@example.com')); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'Member A' })).toEqual({ ok: false, error: 'bad_request' }); const followRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: '  member b  ' }); expect(followRes).toEqual({ ok: true, following: true, followingIds: [bId], followerIds: [], followingNames: ['Member B'], followerNames: [] }); const stateRes = t.call({ action: 'getCommunityState', idToken: TOKENS.a }); expect(stateRes.ok).toBe(true); expect(stateRes.state.following).toEqual(['Member B']); expect(stateRes.state.followingIds).toEqual([bId]); const unfollowRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'Member B' }); expect(unfollowRes).toEqual({ ok: true, following: false, followingIds: [], followerIds: [], followingNames: [], followerNames: [] }); }); test('toggleFollow adds and removes cleanly and rejects invalid targets', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: aId })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'non-existent-id' })).toEqual({ ok: false, error: 'not_found' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: true, followingIds: [bId], followerIds: [], followingNames: ['Member B'], followerNames: [] }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: false, followingIds: [], followerIds: [], followingNames: [], followerNames: [] }); }); test('createGymGroup requires mutual follow and persists sessions and RSVPs without leaking PII', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }); expect(t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] })).toEqual({ ok: false, error: 'mutual_required' }); t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId }); const grpRes = t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] }); expect(grpRes.ok).toBe(true); expect(grpRes.group.name).toBe('Morning Crew'); expect(grpRes.group.memberIds).toEqual([bId]); expect(grpRes.group.createdBy).toBe(aId); const sesRes = t.call({ action: 'scheduleGroupSession', idToken: TOKENS.a, groupId: grpRes.group.id, title: 'Leg Day', date: '2026-12-27', time: '07:00', location: 'Main Gym' }); expect(sesRes.ok).toBe(true); expect(sesRes.session.rsvps).toEqual({ [aId]: 'going' }); const rsvpRes = t.call({ action: 'setSessionRsvp', idToken: TOKENS.b, sessionId: sesRes.session.id, status: 'maybe' }); expect(rsvpRes.ok).toBe(true); expect(rsvpRes.session.rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' }); const stateRes = t.call({ action: 'getCommunityState', idToken: TOKENS.b }); expect(stateRes.ok).toBe(true); const serialized = JSON.stringify(stateRes.state); expect(serialized).not.toContain('@example.com'); expect(serialized).not.toContain('google_sub'); expect(stateRes.state.groups).toHaveLength(1); expect(stateRes.state.sessions).toHaveLength(1); expect(stateRes.state.sessions[0].rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' }); }); });
+describe('community_graph', () => { test('getCommunityState auto-creates tabs and returns empty arrays', () => { const t = setup(); const res = t.call({ action: 'getCommunityState', idToken: TOKENS.a }); expect(res).toEqual({ ok: true, state: { followingIds: [], followerIds: [], following: [], followers: [], groups: [], sessions: [] } }); expect(t.db.tabs.follows).toEqual([backend.TABS.follows]); expect(t.db.tabs.groups).toEqual([backend.TABS.groups]); expect(t.db.tabs.group_members).toEqual([backend.TABS.group_members]); expect(t.db.tabs.group_sessions).toEqual([backend.TABS.group_sessions]); }); test('toggleFollow accepts display names and getCommunityState returns them in state.following', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const bId = String(t.userIdOf('member-b@example.com')); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'Member A' })).toEqual({ ok: false, error: 'bad_request' }); const followRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: '  member b  ' }); expect(followRes).toEqual({ ok: true, following: true, followingIds: [bId], followerIds: [], followingNames: ['Member B'], followerNames: [] }); const stateRes = t.call({ action: 'getCommunityState', idToken: TOKENS.a }); expect(stateRes.ok).toBe(true); expect(stateRes.state.following).toEqual(['Member B']); expect(stateRes.state.followingIds).toEqual([bId]); const unfollowRes = t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'Member B' }); expect(unfollowRes).toEqual({ ok: true, following: false, followingIds: [], followerIds: [], followingNames: [], followerNames: [] }); }); test('toggleFollow adds and removes cleanly and rejects invalid targets', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: aId })).toEqual({ ok: false, error: 'bad_request' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: 'non-existent-id' })).toEqual({ ok: false, error: 'not_found' }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: true, followingIds: [bId], followerIds: [], followingNames: ['Member B'], followerNames: [] }); expect(t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId })).toEqual({ ok: true, following: false, followingIds: [], followerIds: [], followingNames: [], followerNames: [] }); }); test('createGymGroup requires mutual follow and persists sessions and RSVPs without leaking PII', () => { const t = setup(); t.call({ action: 'getCommunityState', idToken: TOKENS.a }); t.call({ action: 'getCommunityState', idToken: TOKENS.b }); const aId = String(t.userIdOf('member-a@example.com')); const bId = String(t.userIdOf('member-b@example.com')); t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId }); expect(t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] })).toEqual({ ok: false, error: 'mutual_required' }); t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId }); const grpRes = t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Morning Crew', memberIds: [bId] }); expect(grpRes.ok).toBe(true); expect(grpRes.group.name).toBe('Morning Crew'); expect(grpRes.group.memberIds).toEqual([bId]); expect(grpRes.group.createdBy).toBe(aId); const sesRes = t.call({ action: 'scheduleGroupSession', idToken: TOKENS.a, groupId: grpRes.group.id, title: 'Leg Day', date: '2026-12-27', time: '07:00', location: 'Main Gym' }); expect(sesRes.ok).toBe(true); expect(sesRes.session.rsvps).toEqual({ [aId]: 'going' }); const rsvpRes = t.call({ action: 'setSessionRsvp', idToken: TOKENS.b, sessionId: sesRes.session.id, status: 'maybe' }); expect(rsvpRes.ok).toBe(true); expect(rsvpRes.session.rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' }); const stateRes = t.call({ action: 'getCommunityState', idToken: TOKENS.b }); expect(stateRes.ok).toBe(true); const serialized = JSON.stringify(stateRes.state); expect(serialized).not.toContain('@example.com'); expect(serialized).not.toContain('google_sub'); expect(stateRes.state.groups).toHaveLength(1); expect(stateRes.state.sessions).toHaveLength(1); expect(stateRes.state.sessions[0].rsvps).toEqual({ [aId]: 'going', [bId]: 'maybe' });
+    expect(stateRes.state.groups[0].memberNames).toEqual(['Member B']);
+    expect(stateRes.state.groups[0].createdByIsYou).toBe(false);
+    expect(stateRes.state.sessions[0].rsvpNames).toEqual({ 'Member A': 'going', 'Member B': 'maybe' });
+  });
+
+  test('createGymGroup accepts display names as well as UUIDs', () => {
+    const t = setup();
+    t.call({ action: 'getCommunityState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunityState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+    t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId });
+    t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId });
+
+    const grpRes = t.call({
+      action: 'createGymGroup',
+      idToken: TOKENS.a,
+      name: 'Display Name Squad',
+      memberIds: ['  member b  '],
+    });
+    expect(grpRes.ok).toBe(true);
+    expect(grpRes.group.memberIds).toEqual([bId]);
+    expect(grpRes.group.memberNames).toEqual(['Member B']);
+    expect(grpRes.group.createdBy).toBe(aId);
+    expect(grpRes.group.createdByIsYou).toBe(true);
+
+    const unknownRes = t.call({
+      action: 'createGymGroup',
+      idToken: TOKENS.a,
+      name: 'Ghost Squad',
+      memberIds: ['No Such Member'],
+    });
+    expect(unknownRes).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  test('deleteGymGroup cascades members and sessions for creator only', () => {
+    const t = setup();
+    t.call({ action: 'getCommunityState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunityState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+    t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId });
+    t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId });
+
+    const grpRes = t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'Delete Me', memberIds: [bId] });
+    expect(grpRes.ok).toBe(true);
+    const sesRes = t.call({
+      action: 'scheduleGroupSession',
+      idToken: TOKENS.a,
+      groupId: grpRes.group.id,
+      title: 'Push Day',
+      date: '2026-12-28',
+      time: '08:00',
+      location: 'Main Gym',
+    });
+    expect(sesRes.ok).toBe(true);
+
+    expect(t.call({ action: 'deleteGymGroup', idToken: TOKENS.a, groupId: 'non-existent' })).toEqual({
+      ok: false,
+      error: 'not_found',
+    });
+    expect(t.call({ action: 'deleteGymGroup', idToken: TOKENS.b, groupId: grpRes.group.id })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+    expect(t.call({ action: 'deleteGymGroup', idToken: TOKENS.a, groupId: grpRes.group.id })).toEqual({
+      ok: true,
+      deleted: true,
+    });
+
+    const stateA = t.call({ action: 'getCommunityState', idToken: TOKENS.a });
+    expect(stateA.ok).toBe(true);
+    expect(stateA.state.groups).toEqual([]);
+    expect(stateA.state.sessions).toEqual([]);
+    expect(t.db.tabs.group_members.slice(1)).toEqual([]);
+    expect(t.db.tabs.group_sessions.slice(1)).toEqual([]);
+  });
+});
 describe('open_communities', () => {
   test('getCommunitiesState auto-creates communities and community_events tabs and returns empty arrays', () => {
     const t = setup();
