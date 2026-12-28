@@ -31,6 +31,8 @@ const SPECIES_KEYS: Record<PetSpecies, I18nKey> = {
   fox: 'speciesFox',
   otter: 'speciesOtter',
   owl: 'speciesOwl',
+  capybara: 'speciesCapybara',
+  red_panda: 'speciesRedPanda',
 };
 
 const DEFAULT_UNLOCKED = new Set<PetSpecies>(['shiba', 'bear', 'cat']);

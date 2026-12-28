@@ -1,6 +1,6 @@
 import type { PetSpecies } from './pet';
 
-export type PartnerSkinId = 'classic' | 'suit';
+export type PartnerSkinId = 'classic' | 'suit' | 'hoodie';
 
 export type PartnerProgressEntry = {
   species: PetSpecies;
@@ -13,16 +13,17 @@ export type PartnerProgressMap = Partial<Record<PetSpecies, PartnerProgressEntry
 export type PartnerSkinMeta = {
   id: PartnerSkinId;
   minXp: number;
-  nameKey: 'skinClassic' | 'skinSuit';
+  nameKey: 'skinClassic' | 'skinSuit' | 'skinHoodie';
 };
 
 export const PARTNER_SKIN_CATALOG: readonly PartnerSkinMeta[] = [
   { id: 'classic', minXp: 0, nameKey: 'skinClassic' },
   { id: 'suit', minXp: 150, nameKey: 'skinSuit' },
+  { id: 'hoodie', minXp: 300, nameKey: 'skinHoodie' },
 ] as const;
 
 export function isPartnerSkinId(value: unknown): value is PartnerSkinId {
-  return value === 'classic' || value === 'suit';
+  return value === 'classic' || value === 'suit' || value === 'hoodie';
 }
 
 export function isSkinUnlocked(skinId: PartnerSkinId, partnerXp: number): boolean {
@@ -50,6 +51,7 @@ export function hasSkinArt(species: PetSpecies, skinId: PartnerSkinId): boolean 
       species === 'otter' ||
       species === 'owl'
     );
+  if (skinId === 'hoodie') return species === 'shiba';
   return false;
 }
 
