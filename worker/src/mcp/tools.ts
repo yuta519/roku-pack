@@ -152,6 +152,40 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: 'update_workout_sets',
+    description:
+      'Replace all sets of an existing completed workout belonging to the signed-in member. Call get_history first to obtain the workout_id and current sets, then pass the full updated sets array.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workout_id: {
+          type: 'string',
+          description: 'UUID of the existing workout to update (from get_history).',
+        },
+        sets: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              exercise_id: { type: 'string' },
+              reps: { type: 'integer', minimum: 1, maximum: 1000 },
+              weight_kg: { type: 'number', minimum: 0, maximum: 1000 },
+            },
+            required: ['exercise_id', 'reps', 'weight_kg'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['workout_id', 'sets'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+  },
+  {
     name: 'list_training_plans',
     description: "List the signed-in member's saved training plans (most recently updated first).",
     inputSchema: {
@@ -292,6 +326,40 @@ function isWhole(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type ParsedWorkoutSet = { exercise_id: string; position: number; reps: number; weight_kg: number };
+
+function parseSetsInput(rawSets: unknown): ParsedWorkoutSet[] | string {
+  if (!Array.isArray(rawSets) || rawSets.length > 100) {
+    return 'sets must be an array of at most 100 items.';
+  }
+  const sets: ParsedWorkoutSet[] = [];
+  for (let i = 0; i < rawSets.length; i += 1) {
+    const raw = rawSets[i];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return `sets[${i}] must be an object.`;
+    }
+    const s = raw as Record<string, unknown>;
+    if (typeof s.exercise_id !== 'string' || !s.exercise_id.trim()) {
+      return `sets[${i}].exercise_id is required.`;
+    }
+    if (!isWhole(s.reps, 1, 1000)) {
+      return `sets[${i}].reps must be an integer between 1 and 1000.`;
+    }
+    if (typeof s.weight_kg !== 'number' || !Number.isFinite(s.weight_kg) || s.weight_kg < 0 || s.weight_kg > 1000) {
+      return `sets[${i}].weight_kg must be a number between 0 and 1000.`;
+    }
+    sets.push({
+      exercise_id: s.exercise_id,
+      position: i + 1,
+      reps: s.reps,
+      weight_kg: s.weight_kg,
+    });
+  }
+  return sets;
+}
+
 export async function executeTool(
   name: string,
   rawArgs: unknown,
@@ -403,36 +471,9 @@ export async function executeTool(
         if (typeof input.finished_at !== 'string' || !Number.isFinite(Date.parse(input.finished_at))) {
           return errorResult('finished_at must be a valid ISO-8601 timestamp.');
         }
-        if (!Array.isArray(input.sets) || input.sets.length > 100) {
-          return errorResult('sets must be an array of at most 100 items.');
-        }
-        const sets: Array<{ exercise_id: string; position: number; reps: number; weight_kg: number }> = [];
-        for (let i = 0; i < input.sets.length; i += 1) {
-          const raw = input.sets[i];
-          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-            return errorResult(`sets[${i}] must be an object.`);
-          }
-          const s = raw as Record<string, unknown>;
-          if (typeof s.exercise_id !== 'string' || !s.exercise_id.trim()) {
-            return errorResult(`sets[${i}].exercise_id is required.`);
-          }
-          if (!isWhole(s.reps, 1, 1000)) {
-            return errorResult(`sets[${i}].reps must be an integer between 1 and 1000.`);
-          }
-          if (
-            typeof s.weight_kg !== 'number' ||
-            !Number.isFinite(s.weight_kg) ||
-            s.weight_kg < 0 ||
-            s.weight_kg > 1000
-          ) {
-            return errorResult(`sets[${i}].weight_kg must be a number between 0 and 1000.`);
-          }
-          sets.push({
-            exercise_id: s.exercise_id,
-            position: i + 1,
-            reps: s.reps,
-            weight_kg: s.weight_kg,
-          });
+        const sets = parseSetsInput(input.sets);
+        if (typeof sets === 'string') {
+          return errorResult(sets);
         }
 
         const voiceNotes: Array<{ text: string; created_at: string }> = [];
@@ -471,6 +512,21 @@ export async function executeTool(
         };
         const res = await ctx.gas.call<{ saved?: boolean }>('saveWorkout', ctx.idToken, { workout });
         return okResult({ id: workout.id, saved: res.saved ?? true });
+      }
+
+      case 'update_workout_sets': {
+        if (typeof input.workout_id !== 'string' || !UUID_REGEX.test(input.workout_id)) {
+          return errorResult('workout_id must be a valid UUID.');
+        }
+        const sets = parseSetsInput(input.sets);
+        if (typeof sets === 'string') {
+          return errorResult(sets);
+        }
+        const res = await ctx.gas.call<{ updated?: boolean }>('updateWorkoutSets', ctx.idToken, {
+          workoutId: input.workout_id,
+          sets,
+        });
+        return okResult({ workout_id: input.workout_id, updated: res.updated ?? true, set_count: sets.length });
       }
 
       case 'list_training_plans': {
