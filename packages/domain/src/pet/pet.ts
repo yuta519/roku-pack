@@ -14,7 +14,16 @@ export type PetStarter = {
   emoji: string;
 };
 
-export const PET_SPECIES_LIST: readonly PetSpecies[] = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl', 'capybara', 'red_panda'] as const;
+export const PET_SPECIES_LIST: readonly PetSpecies[] = [
+  'shiba',
+  'bear',
+  'cat',
+  'fox',
+  'otter',
+  'owl',
+  'capybara',
+  'red_panda',
+] as const;
 
 export const PET_STARTERS: Record<PetSpecies, PetStarter> = {
   shiba: { species: 'shiba', label: 'Shiba', defaultName: 'Roku', emoji: '🐕' },
