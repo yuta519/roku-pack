@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { formatNotificationMessage } from '@/domain/notification-format';
 import type { AppNotification } from '@/infra/api-client';
 import { services } from '@/infra/services';
 import { formatCardTime } from '@/ui/cards';
@@ -14,7 +15,7 @@ export function NotificationsModal(props: {
 }) {
   const { visible, onClose, onUnreadChange } = props;
   const styles = useStyles();
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -128,7 +129,7 @@ export function NotificationsModal(props: {
                   >
                     {!n.read ? <View style={styles.notifDot} /> : null}
                     <View style={styles.notifBody}>
-                      <Text style={styles.notifMessage}>{n.message}</Text>
+                      <Text style={styles.notifMessage}>{formatNotificationMessage(n, language)}</Text>
                       <Text style={styles.notifMeta}>{formatCardTime(n.created_at, new Date())}</Text>
                     </View>
                   </Pressable>
