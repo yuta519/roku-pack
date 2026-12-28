@@ -196,6 +196,32 @@ export const EXERCISE_GUIDES_EN: Record<string, ExerciseGuideContent> = {
       'Resist twisting your torso at the top of each rep.',
     ],
   },
+  'mid row': {
+    primaryMuscles: ['Mid Back', 'Upper Back'],
+    secondaryMuscles: ['Lats', 'Rear Delts', 'Biceps'],
+    steps: [
+      'Set the seat and chest pad so the handles sit at mid-torso height with arms extended.',
+      'Pull the handles back toward your lower chest while driving elbows behind your ribs.',
+      'Squeeze your shoulder blades together briefly, then return slowly to a full stretch.',
+    ],
+    tips: [
+      'Avoid shrugging your shoulders upward or craning your neck forward as you pull.',
+      'Keep your chest glued to the pad so your mid back does the work without momentum.',
+    ],
+  },
+  'chest-supported row': {
+    primaryMuscles: ['Mid Back', 'Upper Back'],
+    secondaryMuscles: ['Lats', 'Rear Delts', 'Biceps'],
+    steps: [
+      'Lie chest-down on an incline bench set around 30–45° with feet braced firmly on the floor.',
+      'Row the dumbbells or handles up toward your lower ribs while squeezing your shoulder blades together.',
+      'Lower slowly until arms fully extend and your upper back stretches with control.',
+    ],
+    tips: [
+      'Avoid lifting your chest off the pad to heave extra weight up.',
+      'Keep your neck neutral and pull with your elbows rather than curling with your wrists.',
+    ],
+  },
   'pull-up': {
     primaryMuscles: ['Lats'],
     secondaryMuscles: ['Upper Back', 'Biceps', 'Core'],
@@ -207,6 +233,19 @@ export const EXERCISE_GUIDES_EN: Record<string, ExerciseGuideContent> = {
     tips: [
       'Keep ribs tucked and core engaged to prevent swinging.',
       'Start every rep from a strong scapular pull rather than jerking upward.',
+    ],
+  },
+  'chin-up': {
+    primaryMuscles: ['Lats', 'Biceps'],
+    secondaryMuscles: ['Upper Back', 'Forearms', 'Core'],
+    steps: [
+      'Hang from the bar with an underhand grip around shoulder-width and shoulders pulled down.',
+      'Drive elbows down and slightly forward to pull your chin cleanly above the bar.',
+      'Lower slowly back to a full, controlled hang before starting the next rep.',
+    ],
+    tips: [
+      'Avoid kicking your legs or craning your chin up to fake the top of the rep.',
+      'Keep your chest lifted toward the bar to keep tension on both lats and biceps.',
     ],
   },
   'lat pulldown': {
@@ -246,6 +285,19 @@ export const EXERCISE_GUIDES_EN: Record<string, ExerciseGuideContent> = {
     tips: [
       'Keep heels grounded firmly throughout the entire squat.',
       'Only go as deep as you can maintain a neutral spine.',
+    ],
+  },
+  'smith machine squat': {
+    primaryMuscles: ['Quads', 'Glutes'],
+    secondaryMuscles: ['Hamstrings', 'Core'],
+    steps: [
+      'Set the bar on your upper traps, unhook the safeties, and place feet slightly forward of the bar path.',
+      'Lower under control with your torso upright and knees tracking smoothly in line with your toes.',
+      'Drive firmly through your midfoot to stand back up without aggressively locking your knees.',
+    ],
+    tips: [
+      'Placing your feet directly under the bar can strain your lower back on a fixed track.',
+      'Avoid bouncing out of the bottom or letting your heels lift off the floor.',
     ],
   },
   'leg press': {
@@ -402,6 +454,19 @@ export const EXERCISE_GUIDES_EN: Record<string, ExerciseGuideContent> = {
     tips: [
       'Keep your upper arms quiet so the biceps do all the work.',
       'Alternate arms if it helps you focus on clean form.',
+    ],
+  },
+  'incline dumbbell curl': {
+    primaryMuscles: ['Biceps'],
+    secondaryMuscles: ['Forearms'],
+    steps: [
+      'Set the bench to 45–60°, rest your upper back and head against the pad, and let arms hang straight down.',
+      'Curl both dumbbells smoothly upward while keeping elbows pinned behind your torso.',
+      'Lower slowly until your arms reach a full stretch at the bottom without losing shoulder control.',
+    ],
+    tips: [
+      'Avoid swinging your elbows forward — that turns it into a standard curl and reduces the stretch.',
+      'Use a lighter weight than standing curls to keep tension strictly on the biceps long head.',
     ],
   },
   'hammer curl': {

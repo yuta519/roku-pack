@@ -25,10 +25,14 @@ const CANONICAL_EXERCISES = [
   'barbell row',
   'seated cable row',
   'dumbbell row',
+  'mid row',
+  'chest-supported row',
   'pull-up',
+  'chin-up',
   'lat pulldown',
   'face pull',
   'squat',
+  'smith machine squat',
   'leg press',
   'bulgarian split squat',
   'romanian deadlift',
@@ -41,6 +45,7 @@ const CANONICAL_EXERCISES = [
   'rear delt fly',
   'barbell curl',
   'dumbbell curl',
+  'incline dumbbell curl',
   'hammer curl',
   'triceps pushdown',
   'skull crusher',
@@ -55,8 +60,8 @@ const CANONICAL_EXERCISES = [
 ] as const;
 
 describe('exercise guides domain (#145)', () => {
-  test('all 42 canonical exercises have dedicated EN and JA guides with muscles, steps, and tips', () => {
-    expect(CANONICAL_EXERCISES).toHaveLength(42);
+  test('all 47 canonical exercises have dedicated EN and JA guides with muscles, steps, and tips', () => {
+    expect(CANONICAL_EXERCISES).toHaveLength(47);
     for (const key of CANONICAL_EXERCISES) {
       const en = EXERCISE_GUIDES_EN[key];
       const ja = EXERCISE_GUIDES_JA[key];
@@ -70,11 +75,16 @@ describe('exercise guides domain (#145)', () => {
     }
   });
 
-  test('lookup is case-insensitive and trimmed', () => {
+  test('lookup is case-insensitive, trimmed, and normalizes hyphens and spaces', () => {
     const en = getExerciseGuide('  Bench PRESS  ', 'chest', 'en-US');
     const ja = getExerciseGuide('BENCH PRESS', 'chest', 'ja-JP');
     expect(en).toEqual(EXERCISE_GUIDES_EN['bench press']);
     expect(ja).toEqual(EXERCISE_GUIDES_JA['bench press']);
+
+    expect(getExerciseGuide('chin up', 'back', 'en-US')).toEqual(EXERCISE_GUIDES_EN['chin-up']);
+    expect(getExerciseGuide('CHIN-UP', 'back', 'ja-JP')).toEqual(EXERCISE_GUIDES_JA['chin-up']);
+    expect(getExerciseGuide('chest supported row', 'back', 'en-US')).toEqual(EXERCISE_GUIDES_EN['chest-supported row']);
+    expect(getExerciseGuide('Chest-Supported-Row', 'back', 'ja-JP')).toEqual(EXERCISE_GUIDES_JA['chest-supported row']);
   });
 
   test('custom or unknown exercises fall back cleanly by category in EN and JA', () => {
