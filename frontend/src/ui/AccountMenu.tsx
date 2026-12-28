@@ -9,28 +9,25 @@ import { loadUserPreferences, saveThemePreference, subscribeThemePreference } fr
 import { Avatar } from '@/ui/Avatar';
 import { ConnectAiModal } from '@/ui/ConnectAiModal';
 import { useI18n } from '@/ui/i18n';
-import { NotificationsModal } from '@/ui/NotificationsModal';
-import { useNotifications } from '@/ui/notifications-context';
 import { ProfileModal } from '@/ui/ProfileModal';
 import { ProgressModal } from '@/ui/ProgressModal';
 import { SettingsModal } from '@/ui/SettingsModal';
 import { useStyles } from '@/ui/styles';
 import { useSessionChange } from '@/ui/use-session';
 
-// Top right on the tabs: the user's Google picture (or initial); a tap opens name, email, Notifications,
-// Settings, Switch account and Sign out.
+// Top right on the tabs: the user's Google picture (or initial); a tap opens name, email, Profile,
+// Levels & Partners, Settings, Connect AI, Theme, Switch account and Sign out. Notifications live in
+// the dedicated header bell button next to the avatar.
 export function AccountMenu() {
   const styles = useStyles();
   const { language, t } = useI18n();
   const [user, setUser] = useState(getSignedInUser);
   const [open, setOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [progressOpen, setProgressOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectAiOpen, setConnectAiOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
-  const { unreadCount, setUnreadCount, refreshUnread } = useNotifications();
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
@@ -49,18 +46,11 @@ export function AccountMenu() {
   useSessionChange(() => {
     setUser(getSignedInUser());
     setOpen(false);
-    setNotifOpen(false);
     setProfileOpen(false);
     setProgressOpen(false);
     setSettingsOpen(false);
     setConnectAiOpen(false);
   });
-
-  useEffect(() => {
-    if (open) {
-      refreshUnread();
-    }
-  }, [open, refreshUnread]);
 
   if (!user) return null;
 
@@ -87,21 +77,6 @@ export function AccountMenu() {
         <View style={[styles.menu, { top: insets.top + 56, right: 16 }]}>
           <Text style={styles.menuName}>{user.name}</Text>
           <Text style={styles.menuEmail}>{user.email}</Text>
-          <Pressable
-            accessibilityRole="button"
-            style={[styles.menuButton, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
-            onPress={() => {
-              setOpen(false);
-              setNotifOpen(true);
-            }}
-          >
-            <Text style={styles.menuButtonText}>{t('notifications')}</Text>
-            {unreadCount > 0 ? (
-              <View style={styles.notifBadge}>
-                <Text style={styles.notifBadgeText}>{unreadCount}</Text>
-              </View>
-            ) : null}
-          </Pressable>
           <Pressable
             accessibilityRole="button"
             style={styles.menuButton}
@@ -174,7 +149,6 @@ export function AccountMenu() {
           </Pressable>
         </View>
       </Modal>
-      <NotificationsModal visible={notifOpen} onClose={() => setNotifOpen(false)} onUnreadChange={setUnreadCount} />
       <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)} />
       <ProgressModal visible={progressOpen} onClose={() => setProgressOpen(false)} />
       <SettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
