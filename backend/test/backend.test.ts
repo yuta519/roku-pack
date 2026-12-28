@@ -780,7 +780,7 @@ describe('the Apps Script entry points', () => {
       groups: ['id', 'name', 'created_by', 'created_at'],
       group_members: ['group_id', 'user_id', 'joined_at'],
       group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
-      communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
+      communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at', 'admin_ids_json'],
       community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
       push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
       training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
@@ -1571,6 +1571,7 @@ describe('open_communities', () => {
       ok: true,
       state: { communities: [], events: [] },
       viewerId: String(t.userIdOf('member-a@example.com')),
+      memberDisplayMap: {},
     });
     expect(t.db.tabs.communities).toEqual([backend.TABS.communities]);
     expect(t.db.tabs.community_events).toEqual([backend.TABS.community_events]);
@@ -1744,6 +1745,96 @@ describe('open_communities', () => {
     const after = t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
     expect(after.state.communities.map((c: { id: string }) => c.id)).toEqual([otherCom.community.id]);
     expect(after.state.events.map((e: { id: string }) => e.id)).toEqual([keepEvt.event.id]);
+  });
+
+  test('setCommunityOperator allows owner to promote/demote and gates createCommunityEvent (#177)', () => {
+    const t = setup();
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunitiesState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+
+    const com = t.call({ action: 'createCommunity', idToken: TOKENS.a, name: 'Operators Club' });
+    expect(com.ok).toBe(true);
+    expect(com.community.adminIds).toEqual([]);
+
+    // Non-member cannot be promoted
+    expect(
+      t.call({ action: 'setCommunityOperator', idToken: TOKENS.a, communityId: com.community.id, memberId: bId, isOperator: true }),
+    ).toEqual({ ok: false, error: 'bad_request' });
+
+    const joinRes = t.call({ action: 'joinCommunity', idToken: TOKENS.b, communityId: com.community.id });
+    expect(joinRes.ok).toBe(true);
+
+    // Regular member cannot create event
+    expect(
+      t.call({
+        action: 'createCommunityEvent',
+        idToken: TOKENS.b,
+        communityId: com.community.id,
+        title: 'Blocked Event',
+        date: '2026-12-29',
+        time: '10:00',
+        visibility: 'public',
+      }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+
+    // Non-owner cannot promote operator
+    expect(
+      t.call({ action: 'setCommunityOperator', idToken: TOKENS.b, communityId: com.community.id, memberId: bId, isOperator: true }),
+    ).toEqual({ ok: false, error: 'forbidden' });
+
+    // Owner promotes Member B by display name
+    const promoteRes = t.call({
+      action: 'setCommunityOperator',
+      idToken: TOKENS.a,
+      communityId: com.community.id,
+      memberId: 'Member B',
+      isOperator: true,
+    });
+    expect(promoteRes.ok).toBe(true);
+    expect(promoteRes.community.adminIds).toEqual([bId]);
+
+    // Promoted operator can create event
+    const opEvt = t.call({
+      action: 'createCommunityEvent',
+      idToken: TOKENS.b,
+      communityId: com.community.id,
+      title: 'Operator Event',
+      date: '2026-12-30',
+      time: '11:00',
+      visibility: 'public',
+    });
+    expect(opEvt.ok).toBe(true);
+
+    // getCommunitiesState returns memberDisplayMap and adminIds
+    const state = t.call({ action: 'getCommunitiesState', idToken: TOKENS.a });
+    expect(state.memberDisplayMap).toEqual({ [aId]: 'Member A', [bId]: 'Member B' });
+    expect(state.state.communities[0].adminIds).toEqual([bId]);
+
+    // Owner demotes Member B
+    const demoteRes = t.call({
+      action: 'setCommunityOperator',
+      idToken: TOKENS.a,
+      communityId: com.community.id,
+      memberId: bId,
+      isOperator: false,
+    });
+    expect(demoteRes.ok).toBe(true);
+    expect(demoteRes.community.adminIds).toEqual([]);
+
+    // Demoted member can no longer create events
+    expect(
+      t.call({
+        action: 'createCommunityEvent',
+        idToken: TOKENS.b,
+        communityId: com.community.id,
+        title: 'Blocked Again',
+        date: '2026-12-31',
+        time: '12:00',
+        visibility: 'public',
+      }),
+    ).toEqual({ ok: false, error: 'forbidden' });
   });
 });
 describe('exercises catalog cache', () => {

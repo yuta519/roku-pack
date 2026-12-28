@@ -30,7 +30,7 @@ var TABS = {
   groups: ['id', 'name', 'created_by', 'created_at'],
   group_members: ['group_id', 'user_id', 'joined_at'],
   group_sessions: ['id', 'group_id', 'title', 'date', 'time', 'location', 'created_by', 'rsvps_json', 'created_at'],
-  communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at'],
+  communities: ['id', 'name', 'description', 'visibility', 'host_id', 'member_ids_json', 'invited_ids_json', 'created_at', 'admin_ids_json'],
   community_events: ['id', 'community_id', 'title', 'description', 'date', 'time', 'location', 'visibility', 'host_id', 'invited_ids_json', 'rsvps_json', 'created_at'],
   push_subscriptions: ['user_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
   training_plans: ['id', 'user_id', 'title', 'notes', 'exercises_json', 'source', 'created_at', 'updated_at'],
@@ -1442,7 +1442,15 @@ var ACTIONS = new Map([
       var raw = readCommunitiesStateRaw(deps.db);
       var communities = raw.communities.filter(function (c) { return canAccessClosedOrPublic(c, caller.me.userId); });
       var events = raw.events.filter(function (e) { return canAccessClosedOrPublic(e, caller.me.userId); });
-      return ok({ state: { communities: communities, events: events }, viewerId: caller.me.userId });
+      var memberByUserId = activeMemberMap(caller.members);
+      var memberDisplayMap = {};
+      communities.forEach(function (c) {
+        c.memberIds.forEach(function (uid) {
+          var member = memberByUserId.get(uid);
+          if (member && member.name) memberDisplayMap[uid] = member.name;
+        });
+      });
+      return ok({ state: { communities: communities, events: events }, viewerId: caller.me.userId, memberDisplayMap: memberDisplayMap });
     },
   ],
   [
@@ -1457,7 +1465,7 @@ var ACTIONS = new Map([
         deps.db.ensureTab('communities', TABS.communities);
         var nowIso = new Date(deps.nowMs()).toISOString();
         var id = 'com-' + deps.nowMs() + '-' + (deps.db.readRows('communities').length + 1);
-        var community = { id: id, name: name, description: description, visibility: visibility, hostId: caller.me.userId, memberIds: [caller.me.userId], invitedIds: invitedIds, createdAt: nowIso };
+        var community = { id: id, name: name, description: description, visibility: visibility, hostId: caller.me.userId, memberIds: [caller.me.userId], adminIds: [], invitedIds: invitedIds, createdAt: nowIso };
         writeCommunityRow(deps.db, community);
         deps.flush();
         return ok({ community: community });
@@ -1501,6 +1509,7 @@ var ACTIONS = new Map([
         if (!target) return fail('not_found');
         if (target.hostId === caller.me.userId) return fail('bad_request');
         target.memberIds = target.memberIds.filter(function (id) { return id !== caller.me.userId; });
+        target.adminIds = (target.adminIds || []).filter(function (id) { return id !== caller.me.userId; });
         writeCommunityRow(deps.db, target);
         deps.flush();
         return ok({ community: target });
@@ -1530,6 +1539,36 @@ var ACTIONS = new Map([
         });
         deps.flush();
         return ok({ deleted: true });
+      });
+    },
+  ],
+  [
+    'setCommunityOperator',
+    function (body, caller, deps) {
+      var communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      var rawMemberId = typeof body.memberId === 'string' ? body.memberId.trim() : '';
+      if (!communityId || !rawMemberId || typeof body.isOperator !== 'boolean') return fail('bad_request');
+      var targetMemberId = resolveActiveMemberId(caller.members, rawMemberId);
+      if (!targetMemberId) return fail('not_found');
+      var isOperator = body.isOperator;
+      return deps.lock.withLock(function () {
+        var raw = readCommunitiesStateRaw(deps.db);
+        var target = null;
+        for (var i = 0; i < raw.communities.length; i++) {
+          if (raw.communities[i].id === communityId) { target = raw.communities[i]; break; }
+        }
+        if (!target) return fail('not_found');
+        if (target.hostId !== caller.me.userId) return fail('forbidden');
+        if (targetMemberId === target.hostId || target.memberIds.indexOf(targetMemberId) === -1) {
+          return fail('bad_request');
+        }
+        var admins = (target.adminIds || []).filter(function (id) { return id !== targetMemberId; });
+        if (isOperator) admins.push(targetMemberId);
+        admins.sort();
+        target.adminIds = admins;
+        writeCommunityRow(deps.db, target);
+        deps.flush();
+        return ok({ community: target });
       });
     },
   ],
@@ -1572,11 +1611,14 @@ var ACTIONS = new Map([
       if (!communityId || !title || !date || !time) return fail('bad_request');
       return deps.lock.withLock(function () {
         var raw = readCommunitiesStateRaw(deps.db);
-        var found = false;
+        var target = null;
         for (var i = 0; i < raw.communities.length; i++) {
-          if (raw.communities[i].id === communityId) { found = true; break; }
+          if (raw.communities[i].id === communityId) { target = raw.communities[i]; break; }
         }
-        if (!found) return fail('not_found');
+        if (!target) return fail('not_found');
+        if (target.hostId !== caller.me.userId && (target.adminIds || []).indexOf(caller.me.userId) === -1) {
+          return fail('forbidden');
+        }
         var nowIso = new Date(deps.nowMs()).toISOString();
         var id = 'evt-' + deps.nowMs() + '-' + (deps.db.readRows('community_events').length + 1);
         var rsvps = {};

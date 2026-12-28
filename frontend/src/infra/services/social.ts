@@ -159,7 +159,12 @@ export function createSocialServices(api: ApiClient, core: ServiceCore) {
       return { result: res.result };
     },
 
-    async loadCommunities(): Promise<{ result: SyncResult; state: CommunitiesState; viewerId?: string }> {
+    async loadCommunities(): Promise<{
+      result: SyncResult;
+      state: CommunitiesState;
+      viewerId?: string;
+      memberDisplayMap?: Record<string, string>;
+    }> {
       const cached = await loadCommunitiesState();
       const ctx = await captureFresh();
       if (!ctx?.token) return { result: 'needsSignIn', state: cached };
@@ -170,7 +175,7 @@ export function createSocialServices(api: ApiClient, core: ServiceCore) {
         const clean = await saveCommunitiesState(
           sanitizeCommunitiesState(remote as unknown as Record<string, unknown>),
         );
-        return { result: 'done', state: clean, viewerId: remote.viewerId };
+        return { result: 'done', state: clean, viewerId: remote.viewerId, memberDisplayMap: remote.memberDisplayMap };
       } catch (error) {
         const result = await handleError(error, ctx);
         return { result, state: cached };
@@ -200,6 +205,17 @@ export function createSocialServices(api: ApiClient, core: ServiceCore) {
     async deleteCommunity(communityId: string): Promise<SyncResult> {
       const res = await runOnlineMutation((ctx) => api.deleteCommunity(communityId, ctx.token));
       return res.result;
+    },
+
+    async setCommunityOperator(
+      communityId: string,
+      memberId: string,
+      isOperator: boolean,
+    ): Promise<{ result: SyncResult; community?: Community }> {
+      const res = await runOnlineMutation((ctx) =>
+        api.setCommunityOperator(communityId, memberId, isOperator, ctx.token),
+      );
+      return { result: res.result, community: res.value };
     },
 
     async createCommunityEvent(input: {

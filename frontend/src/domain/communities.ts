@@ -7,6 +7,7 @@ export type Community = {
   description: string;
   hostId: string;
   memberIds: string[];
+  adminIds?: string[];
   createdAt: string;
 };
 
@@ -87,6 +88,14 @@ export function sanitizeCommunitiesState(raw?: Record<string, unknown> | null): 
       const memberIds = Array.isArray(obj.memberIds)
         ? uniqueSorted([hostId, ...obj.memberIds.filter((x): x is string => typeof x === 'string')])
         : [hostId];
+      const memberSet = new Set(memberIds);
+      const adminIds = Array.isArray(obj.adminIds)
+        ? uniqueSorted(
+            obj.adminIds.filter(
+              (x): x is string => typeof x === 'string' && x.trim() !== hostId && memberSet.has(x.trim()),
+            ),
+          )
+        : [];
       communities.push({
         id,
         name,
@@ -94,6 +103,7 @@ export function sanitizeCommunitiesState(raw?: Record<string, unknown> | null): 
           typeof obj.description === 'string' ? obj.description.trim().slice(0, MAX_COMMUNITY_DESC_CHARS) : '',
         hostId,
         memberIds,
+        adminIds,
         createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
       });
     }
@@ -148,6 +158,7 @@ export function createCommunity(
     description: cleanHandle(input.description ?? '').slice(0, MAX_COMMUNITY_DESC_CHARS),
     hostId,
     memberIds: [hostId],
+    adminIds: [],
     createdAt: now.toISOString(),
   };
 
@@ -177,9 +188,44 @@ export function leaveCommunity(state: CommunitiesState, communityId: string, mem
     ...state,
     communities: state.communities.map((c) =>
       c.id === communityId && c.hostId !== memberId
-        ? { ...c, memberIds: c.memberIds.filter((id) => id !== memberId) }
+        ? {
+            ...c,
+            memberIds: c.memberIds.filter((id) => id !== memberId),
+            adminIds: (c.adminIds ?? []).filter((id) => id !== memberId),
+          }
         : c,
     ),
+  };
+}
+
+export function canCreateCommunityEvent(community: Community, memberIdRaw: string): boolean {
+  const memberId = cleanHandle(memberIdRaw);
+  if (!memberId) return false;
+  return community.hostId === memberId || (community.adminIds ?? []).includes(memberId);
+}
+
+export function setCommunityOperator(
+  state: CommunitiesState,
+  communityId: string,
+  targetMemberIdRaw: string,
+  isOperator: boolean,
+  actorIdRaw: string,
+): CommunitiesState {
+  const targetMemberId = cleanHandle(targetMemberIdRaw);
+  const actorId = cleanHandle(actorIdRaw);
+  if (!targetMemberId || !actorId) return state;
+  return {
+    ...state,
+    communities: state.communities.map((c) => {
+      if (c.id !== communityId) return c;
+      if (c.hostId !== actorId) return c;
+      if (targetMemberId === c.hostId || !c.memberIds.includes(targetMemberId)) return c;
+      const current = c.adminIds ?? [];
+      const nextAdmins = isOperator
+        ? uniqueSorted([...current, targetMemberId])
+        : current.filter((id) => id !== targetMemberId);
+      return { ...c, adminIds: nextAdmins };
+    }),
   };
 }
 
@@ -225,6 +271,9 @@ export function createCommunityEvent(
   const time = cleanHandle(input.time);
   if (!title) return { ok: false, error: 'Enter an event title.' };
   if (!hostId) return { ok: false, error: 'Invalid host handle.' };
+  if (!canCreateCommunityEvent(community, hostId)) {
+    return { ok: false, error: 'Only the club owner or operators can create events.' };
+  }
   if (!date || !time) return { ok: false, error: 'Enter a date and time.' };
 
   const event: CommunityEvent = {

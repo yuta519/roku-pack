@@ -5,6 +5,7 @@ import {
   type CommunitiesState,
   type CommunityEventRsvp,
   type CommunityVisibility,
+  canCreateCommunityEvent,
   canJoinCommunityEvent,
   createCommunity,
   createCommunityEvent,
@@ -12,6 +13,7 @@ import {
   joinCommunity,
   leaveCommunity,
   rsvpCommunityEvent,
+  setCommunityOperator,
 } from '@/domain/communities';
 import { useI18n } from '@/ui/i18n';
 import { Segmented } from '@/ui/Segmented';
@@ -23,11 +25,13 @@ type TabKey = 'communities' | 'events';
 export function CommunitiesModal(props: {
   visible: boolean;
   viewerHandle: string;
+  memberDisplayMap?: Record<string, string>;
   state: CommunitiesState;
   onChange: (next: CommunitiesState) => void;
   onCreateCommunity?: (input: { name: string; description: string }) => Promise<boolean>;
   onToggleCommunityMembership?: (communityId: string, isMember: boolean) => Promise<boolean>;
   onDeleteCommunity?: (communityId: string) => Promise<void> | void;
+  onSetCommunityOperator?: (communityId: string, memberId: string, isOperator: boolean) => Promise<boolean>;
   onCreateCommunityEvent?: (input: {
     communityId: string;
     title: string;
@@ -42,11 +46,13 @@ export function CommunitiesModal(props: {
   const {
     visible,
     viewerHandle,
+    memberDisplayMap,
     state,
     onChange,
     onCreateCommunity,
     onToggleCommunityMembership,
     onDeleteCommunity,
+    onSetCommunityOperator,
     onCreateCommunityEvent,
     onRsvpCommunityEvent,
     onClose,
@@ -59,6 +65,7 @@ export function CommunitiesModal(props: {
   const [description, setDescription] = useState('');
   const [creating, setCreating] = useState(false);
   const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
+  const [clubDropdownOpen, setClubDropdownOpen] = useState(false);
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [eventTime, setEventTime] = useState('');
@@ -66,15 +73,19 @@ export function CommunitiesModal(props: {
   const [eventVisibility, setEventVisibility] = useState<CommunityVisibility>('public');
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const manageableCommunities = state.communities.filter((c) => canCreateCommunityEvent(c, viewerHandle));
+  const selectedClub = manageableCommunities.find((c) => c.id === selectedCommunityId) ?? manageableCommunities[0];
+
   useEffect(() => {
-    if (state.communities.length === 0) {
+    if (manageableCommunities.length === 0) {
       if (selectedCommunityId) setSelectedCommunityId('');
+      setClubDropdownOpen(false);
       return;
     }
-    if (!state.communities.some((c) => c.id === selectedCommunityId)) {
-      setSelectedCommunityId(state.communities[0].id);
+    if (!manageableCommunities.some((c) => c.id === selectedCommunityId)) {
+      setSelectedCommunityId(manageableCommunities[0].id);
     }
-  }, [state.communities, selectedCommunityId]);
+  }, [manageableCommunities, selectedCommunityId]);
 
   const tabOptions: { value: TabKey; label: string }[] = [
     { value: 'communities', label: t('clubsTabClubs') },
@@ -147,13 +158,21 @@ export function CommunitiesModal(props: {
     );
   }
 
+  async function handleToggleOperator(communityId: string, memberId: string, isOperator: boolean) {
+    setFeedback(null);
+    if (onSetCommunityOperator) {
+      const ok = await onSetCommunityOperator(communityId, memberId, isOperator);
+      if (!ok) setFeedback(t('clubsSaveError'));
+      return;
+    }
+    onChange(setCommunityOperator(state, communityId, memberId, isOperator, viewerHandle));
+  }
+
   async function handleCreateEvent() {
     setFeedback(null);
-    const communityId = state.communities.some((c) => c.id === selectedCommunityId)
-      ? selectedCommunityId
-      : state.communities[0]?.id;
+    const communityId = selectedClub?.id;
     if (!communityId) {
-      setFeedback(t('clubsCreateFirst'));
+      setFeedback(t('clubsEventPermissionHint'));
       return;
     }
     const payload = {
@@ -234,34 +253,68 @@ export function CommunitiesModal(props: {
                     state.communities.map((c) => {
                       const isMember = c.memberIds.includes(viewerHandle);
                       const isHost = c.hostId === viewerHandle;
+                      const otherMembers = isHost ? c.memberIds.filter((uid) => uid !== c.hostId) : [];
+                      const admins = new Set(c.adminIds ?? []);
                       const memberUnit = c.memberIds.length === 1 ? t('clubsMemberSingular') : t('clubsMemberPlural');
                       return (
-                        <View key={c.id} style={styles.notifRow}>
-                          <View style={styles.notifBody}>
-                            <Text style={styles.notifMessage}>{c.name}</Text>
-                            <Text style={styles.notifMeta}>
-                              {c.memberIds.length} {memberUnit}
-                              {c.description ? ` · ${c.description}` : ''}
-                            </Text>
-                          </View>
-                          {isHost ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              style={styles.chip}
-                              onPress={() => void handleDelete(c.id)}
-                            >
-                              <Text style={[styles.chipText, { color: theme.danger }]}>{t('delete')}</Text>
-                            </Pressable>
-                          ) : (
-                            <Pressable
-                              accessibilityRole="button"
-                              style={[styles.chip, isMember && styles.chipSelected]}
-                              onPress={() => void handleToggleMembership(c.id, isMember)}
-                            >
-                              <Text style={[styles.chipText, isMember && styles.chipTextSelected]}>
-                                {isMember ? t('clubsLeave') : t('clubsJoin')}
+                        <View
+                          key={c.id}
+                          style={[styles.notifRow, { flexDirection: 'column', alignItems: 'stretch', gap: 0 }]}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                            <View style={styles.notifBody}>
+                              <Text style={styles.notifMessage}>{c.name}</Text>
+                              <Text style={styles.notifMeta}>
+                                {c.memberIds.length} {memberUnit}
+                                {c.description ? ` · ${c.description}` : ''}
                               </Text>
-                            </Pressable>
+                            </View>
+                            {isHost ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                style={styles.chip}
+                                onPress={() => void handleDelete(c.id)}
+                              >
+                                <Text style={[styles.chipText, { color: theme.danger }]}>{t('delete')}</Text>
+                              </Pressable>
+                            ) : (
+                              <Pressable
+                                accessibilityRole="button"
+                                style={[styles.chip, isMember && styles.chipSelected]}
+                                onPress={() => void handleToggleMembership(c.id, isMember)}
+                              >
+                                <Text style={[styles.chipText, isMember && styles.chipTextSelected]}>
+                                  {isMember ? t('clubsLeave') : t('clubsJoin')}
+                                </Text>
+                              </Pressable>
+                            )}
+                          </View>
+                          {isHost && otherMembers.length > 0 && (
+                            <View style={styles.operatorMemberList}>
+                              {otherMembers.map((uid) => {
+                                const isOp = admins.has(uid);
+                                const displayName = memberDisplayMap?.[uid] ?? uid;
+                                return (
+                                  <View key={uid} style={styles.operatorMemberRow}>
+                                    <View style={styles.operatorMemberInfo}>
+                                      <Text numberOfLines={1} style={styles.operatorMemberName}>
+                                        {displayName}
+                                      </Text>
+                                      {isOp && <Text style={styles.operatorBadge}>{t('operatorBadge')}</Text>}
+                                    </View>
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      style={[styles.chip, isOp && styles.chipSelected]}
+                                      onPress={() => void handleToggleOperator(c.id, uid, !isOp)}
+                                    >
+                                      <Text style={[styles.chipText, isOp && styles.chipTextSelected]}>
+                                        {isOp ? t('removeOperator') : t('makeOperator')}
+                                      </Text>
+                                    </Pressable>
+                                  </View>
+                                );
+                              })}
+                            </View>
                           )}
                         </View>
                       );
@@ -346,25 +399,55 @@ export function CommunitiesModal(props: {
                   )}
                 </View>
 
-                {state.communities.length > 0 && (
+                {state.communities.length > 0 && manageableCommunities.length === 0 ? (
+                  <Text style={styles.notifMeta}>{t('clubsEventPermissionHint')}</Text>
+                ) : null}
+
+                {manageableCommunities.length > 0 && (
                   <View style={{ gap: 8 }}>
                     <Text style={styles.notifSectionTitle}>{t('clubsPostEventTitle')}</Text>
                     <Text style={styles.notifMeta}>{t('clubsSelectClub')}</Text>
-                    <View style={styles.chips}>
-                      {state.communities.map((c) => {
-                        const selected = c.id === selectedCommunityId;
-                        return (
-                          <Pressable
-                            key={c.id}
-                            accessibilityRole="button"
-                            style={[styles.chip, selected && styles.chipSelected]}
-                            onPress={() => setSelectedCommunityId(c.id)}
-                          >
-                            <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.name}</Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: clubDropdownOpen }}
+                      style={styles.dropdownTrigger}
+                      onPress={() => setClubDropdownOpen((open) => !open)}
+                    >
+                      <Text numberOfLines={1} style={[styles.dropdownTriggerText, styles.dropdownTriggerTextSelected]}>
+                        {selectedClub?.name ?? t('clubsSelectClub')}
+                      </Text>
+                      <Text style={styles.dropdownChevron}>{clubDropdownOpen ? '▴' : '▾'}</Text>
+                    </Pressable>
+                    {clubDropdownOpen && (
+                      <View style={styles.dropdownCheckboxMenu}>
+                        {manageableCommunities.map((c, idx) => {
+                          const selected = c.id === selectedClub?.id;
+                          return (
+                            <Pressable
+                              key={c.id}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected }}
+                              style={[
+                                styles.dropdownCheckboxRow,
+                                idx === 0 && styles.dropdownCheckboxRowFirst,
+                                selected && styles.dropdownCheckboxRowSelected,
+                              ]}
+                              onPress={() => {
+                                setSelectedCommunityId(c.id);
+                                setClubDropdownOpen(false);
+                              }}
+                            >
+                              <Text
+                                style={[styles.dropdownCheckboxLabel, selected && styles.dropdownCheckboxLabelSelected]}
+                              >
+                                {c.name}
+                              </Text>
+                              {selected ? <Text style={[styles.notifMeta, { color: theme.accent }]}>✓</Text> : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    )}
                     <Segmented<CommunityVisibility>
                       options={visibilityOptions}
                       value={eventVisibility}
