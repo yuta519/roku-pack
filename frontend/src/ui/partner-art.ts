@@ -15,6 +15,9 @@ export const PARTNER_SUIT_AVATARS: Partial<Record<PetSpecies, ImageSourcePropTyp
   shiba: require('../../assets/partners/shiba-suit.jpg'),
   bear: require('../../assets/partners/bear-suit.jpg'),
   cat: require('../../assets/partners/cat-suit.jpg'),
+  fox: require('../../assets/partners/fox-suit.jpg'),
+  otter: require('../../assets/partners/otter-suit.jpg'),
+  owl: require('../../assets/partners/owl-suit.jpg'),
 };
 
 export function partnerAvatar(species: string | undefined, skin?: string): ImageSourcePropType | null {
