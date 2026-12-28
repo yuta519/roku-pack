@@ -17,13 +17,28 @@ export {
 } from './ja';
 export type { ExerciseGuideContent } from './types';
 
+function normalizeGuideKey(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, ' ');
+}
+
+const NORMALIZED_GUIDES_EN: Record<string, ExerciseGuideContent> = Object.fromEntries(
+  Object.entries(EXERCISE_GUIDES_EN).map(([k, v]) => [normalizeGuideKey(k), v]),
+);
+
+const NORMALIZED_GUIDES_JA: Record<string, ExerciseGuideContent> = Object.fromEntries(
+  Object.entries(EXERCISE_GUIDES_JA).map(([k, v]) => [normalizeGuideKey(k), v]),
+);
+
 export function getExerciseGuide(name: string, category: string, language: SpeechLanguage): ExerciseGuideContent {
-  const key = name.trim().toLowerCase();
+  const key = normalizeGuideKey(name);
   const cat = category.trim().toLowerCase();
   if (language === 'ja-JP') {
-    return EXERCISE_GUIDES_JA[key] ?? CATEGORY_FALLBACK_GUIDES_JA[cat] ?? CATEGORY_FALLBACK_GUIDES_JA.other;
+    return NORMALIZED_GUIDES_JA[key] ?? CATEGORY_FALLBACK_GUIDES_JA[cat] ?? CATEGORY_FALLBACK_GUIDES_JA.other;
   }
-  return EXERCISE_GUIDES_EN[key] ?? CATEGORY_FALLBACK_GUIDES_EN[cat] ?? CATEGORY_FALLBACK_GUIDES_EN.other;
+  return NORMALIZED_GUIDES_EN[key] ?? CATEGORY_FALLBACK_GUIDES_EN[cat] ?? CATEGORY_FALLBACK_GUIDES_EN.other;
 }
 
 export function partnerCoachLine(opts: {
