@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import type { CreateTrainingPlanInput, TrainingPlan } from '@/domain/training-plans';
+import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
 import { getSession } from '@/infra/auth';
 import { services } from '@/infra/services';
 
@@ -17,6 +17,18 @@ export function useLogPlans(forThisSession: <T>(work: () => Promise<T>, apply: (
   const handleCreatePlan = useCallback(async (input: CreateTrainingPlanInput): Promise<boolean> => {
     const generation = getSession()?.generation;
     const res = await services.createTrainingPlan(input);
+    if (getSession()?.generation !== generation) return false;
+    if (res.result === 'done' && res.plan) {
+      const saved = res.plan;
+      setTrainingPlans((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const handleUpdatePlan = useCallback(async (input: UpdateTrainingPlanInput): Promise<boolean> => {
+    const generation = getSession()?.generation;
+    const res = await services.updateTrainingPlan(input);
     if (getSession()?.generation !== generation) return false;
     if (res.result === 'done' && res.plan) {
       const saved = res.plan;
@@ -62,6 +74,7 @@ export function useLogPlans(forThisSession: <T>(work: () => Promise<T>, apply: (
     activePlanId,
     refreshTrainingPlans,
     handleCreatePlan,
+    handleUpdatePlan,
     handleDeletePlan,
     openPlansModal,
     closePlansModal,
