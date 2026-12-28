@@ -2,6 +2,7 @@ import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { BadgesAndCollectionSummary } from '@/domain/badges';
 import { PET_STARTERS, type PetProfile } from '@/domain/pet/pet';
+import { useI18n } from '@/ui/i18n';
 import { partnerAvatar } from '@/ui/partner-art';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -22,6 +23,8 @@ export function BadgesModal(props: {
   const { visible, summary, pet, onClose } = props;
   const styles = useStyles();
   const theme = useTheme();
+  const { language } = useI18n();
+  const isJa = language === 'ja-JP';
   const { evolution, badges, unlockedBadgeCount, collection, unlockedCompanionCount } = summary;
   const starter = pet ? PET_STARTERS[pet.species] : PET_STARTERS.shiba;
   const activeAvatar = partnerAvatar(pet?.species ?? 'shiba', pet?.skin);
@@ -85,8 +88,12 @@ export function BadgesModal(props: {
                     {badge.emoji}
                   </Text>
                   <View style={styles.notifBody}>
-                    <Text style={[styles.notifMessage, !badge.unlocked && { color: theme.muted }]}>{badge.title}</Text>
-                    <Text style={styles.notifMeta}>{badge.description}</Text>
+                    <Text style={[styles.notifMessage, !badge.unlocked && { color: theme.muted }]}>
+                      {isJa ? (badge.titleJa ?? badge.title) : badge.title}
+                    </Text>
+                    <Text style={styles.notifMeta}>
+                      {isJa ? (badge.descriptionJa ?? badge.description) : badge.description}
+                    </Text>
                   </View>
                   <Text style={[styles.notifMeta, badge.unlocked && { color: theme.accent }]}>
                     {badge.unlocked
