@@ -24,6 +24,8 @@ import { WorkoutCard } from '@/ui/WorkoutCard';
 
 type Row = { card: Card; waiting: boolean };
 
+const HISTORY_PAGE_SIZE = 10;
+
 const startedMs = (card: Card) => Date.parse(card.started_at) || 0;
 
 // The user's own Workouts, newest first; one still waiting to be sent shows once, as waiting.
@@ -53,6 +55,7 @@ export default function HistoryScreen() {
   const now = new Date();
   const [calendar, setCalendar] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
   const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
@@ -127,6 +130,7 @@ export default function HistoryScreen() {
     setDeletingCard(null);
     setMutatingId(null);
     setMutationError(null);
+    setVisibleCount(HISTORY_PAGE_SIZE);
     load();
   });
 
@@ -305,7 +309,8 @@ export default function HistoryScreen() {
   const cards = useMemo(() => rows.map((row) => row.card), [rows]);
   const prsByWorkout = useMemo(() => detectWeightPrs(cards, aliases), [cards, aliases]);
   const activeDates = new Set(rows.map((row) => row.card.date));
-  const shown = selected ? rows.filter((row) => row.card.date === selected) : rows;
+  const shown = useMemo(() => (selected ? rows.filter((row) => row.card.date === selected) : rows), [rows, selected]);
+  const visibleRows = useMemo(() => shown.slice(0, visibleCount), [shown, visibleCount]);
   const headerControls = (
     <>
       {result === 'failed' ? (
@@ -432,7 +437,7 @@ export default function HistoryScreen() {
         <FlatList
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
-          data={shown}
+          data={visibleRows}
           keyExtractor={(row) => row.card.id}
           refreshControl={
             <RefreshControl
@@ -452,11 +457,20 @@ export default function HistoryScreen() {
                   activeDates={activeDates}
                   selected={selected}
                   onMonthChange={(year, month) => setCalendar({ year, month })}
-                  onSelect={setSelected}
+                  onSelect={(day) => {
+                    setSelected(day);
+                    setVisibleCount(HISTORY_PAGE_SIZE);
+                  }}
                 />
               )}
               {selected && (
-                <Pressable style={styles.textLinkButton} onPress={() => setSelected(null)}>
+                <Pressable
+                  style={styles.textLinkButton}
+                  onPress={() => {
+                    setSelected(null);
+                    setVisibleCount(HISTORY_PAGE_SIZE);
+                  }}
+                >
                   <Text style={styles.textLink}>{t('showAllWorkouts', { date: selected })}</Text>
                 </Pressable>
               )}
@@ -508,6 +522,17 @@ export default function HistoryScreen() {
               }
             />
           )}
+          ListFooterComponent={
+            shown.length > visibleCount ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.softButton}
+                onPress={() => setVisibleCount((c) => c + HISTORY_PAGE_SIZE)}
+              >
+                <Text style={styles.softButtonText}>{t('loadMore')}</Text>
+              </Pressable>
+            ) : undefined
+          }
         />
       )}
       <EditSetsModal

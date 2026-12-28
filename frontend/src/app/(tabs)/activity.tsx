@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import {
   type CommunitiesState,
@@ -36,6 +36,8 @@ import { UserProfileModal } from '@/ui/UserProfileModal';
 import { useSessionChange } from '@/ui/use-session';
 import { WorkoutCard } from '@/ui/WorkoutCard';
 
+const ACTIVITY_PAGE_SIZE = 10;
+
 // Everyone's Workouts, one card each (style "A. Cards").
 export default function ActivityScreen() {
   const styles = useStyles();
@@ -46,6 +48,7 @@ export default function ActivityScreen() {
   const [result, setResult] = useState<SyncResult>('done');
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(ACTIVITY_PAGE_SIZE);
   const refreshingRef = useRef(false);
   // Exercise names follow the EN/日本語 switch on Log.
   const [language, setLanguage] = useState<SpeechLanguage>('en-US');
@@ -313,6 +316,7 @@ export default function ActivityScreen() {
       return;
     }
     if (refreshingRef.current) return;
+    if (options.recheck) setVisibleCount(ACTIVITY_PAGE_SIZE);
     // Answers are shown only if the session is the same when they arrive.
     const generation = getSession()?.generation;
     refreshingRef.current = true;
@@ -368,6 +372,7 @@ export default function ActivityScreen() {
     setCommunityOpen(false);
     setCommunitiesOpen(false);
     setCommunitiesViewerId(null);
+    setVisibleCount(ACTIVITY_PAGE_SIZE);
     refresh();
   });
 
@@ -491,6 +496,23 @@ export default function ActivityScreen() {
     }, [refresh]),
   );
 
+  const visibleItems = useMemo(() => feed.items.slice(0, visibleCount), [feed.items, visibleCount]);
+
+  function handleLoadMorePress() {
+    if (visibleCount < feed.items.length) {
+      const nextCount = visibleCount + ACTIVITY_PAGE_SIZE;
+      setVisibleCount(nextCount);
+      if (nextCount >= feed.items.length && feed.nextCursor) {
+        void loadMore();
+      }
+      return;
+    }
+    if (feed.nextCursor) {
+      setVisibleCount((c) => c + ACTIVITY_PAGE_SIZE);
+      void loadMore();
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -522,7 +544,7 @@ export default function ActivityScreen() {
       <FlatList
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        data={feed.items}
+        data={visibleItems}
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
@@ -590,8 +612,13 @@ export default function ActivityScreen() {
           />
         )}
         ListFooterComponent={
-          feed.nextCursor ? (
-            <Pressable style={styles.softButton} disabled={loadingMore} onPress={loadMore}>
+          visibleItems.length < feed.items.length || feed.nextCursor ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.softButton}
+              disabled={loadingMore}
+              onPress={handleLoadMorePress}
+            >
               <Text style={styles.softButtonText}>{loadingMore ? t('loading') : t('loadMore')}</Text>
             </Pressable>
           ) : undefined
