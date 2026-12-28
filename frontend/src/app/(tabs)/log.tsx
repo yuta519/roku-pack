@@ -28,15 +28,16 @@ import type { DraftHandle, NoteToSave } from '@/features/log/save-note';
 import { ThisWorkout } from '@/features/log/ThisWorkout';
 import { TrainingPlansCard } from '@/features/log/TrainingPlansCard';
 import { TrainingPlansModal } from '@/features/log/TrainingPlansModal';
-import { useLogPartner } from '@/features/log/useLogPartner';
-import { useLogPlans } from '@/features/log/useLogPlans';
 import { VoiceInput } from '@/features/log/VoiceInput';
 import { WorkoutForm } from '@/features/log/WorkoutForm';
 import { BadgesModal } from '@/features/pet/BadgesModal';
 import { PetPickerModal } from '@/features/pet/PetPickerModal';
+import { useLogPartner } from '@/hooks/useLogPartner';
+import { useLogPlans } from '@/hooks/useLogPlans';
+import { useOnOnline } from '@/hooks/useOnOnline';
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
-import { isOnline, onOnline } from '@/infra/connectivity';
+import { isOnline } from '@/infra/connectivity';
 import {
   type LogMode,
   loadLogPreferences,
@@ -253,14 +254,14 @@ export default function LogScreen() {
     partner.refreshPet,
   ]);
 
+  useOnOnline(sync);
+
   useEffect(() => {
     loadLogPreferences().then(setPreferences);
     open();
     const appState = AppState.addEventListener('change', (state) => state === 'active' && sync());
-    const stopOnline = onOnline(sync);
     return () => {
       appState.remove();
-      stopOnline();
     };
   }, [open, sync]);
 

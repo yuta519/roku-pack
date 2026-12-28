@@ -2,11 +2,11 @@ import { type ComponentRef, type MutableRefObject, useEffect, useRef, useState }
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
-import { attachHoldPress } from '@/features/log/hold-press';
 import { createMicHold } from '@/features/log/mic-hold';
 import { type DraftHandle, MAX_NOTE_LENGTH, type SaveNote } from '@/features/log/save-note';
 import { TextNoteInput } from '@/features/log/TextNoteInput';
 import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
+import { attachHoldPress } from '@/infra/platform';
 import { isSpeechAvailable, type SpeechLanguage, startHoldToTalk } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
