@@ -2,7 +2,7 @@ import { localDate } from '../time';
 import type { WorkoutCard } from '../workout/types';
 import type { PartnerSkinId } from './skins';
 
-export type PetSpecies = 'shiba' | 'bear' | 'cat' | 'fox' | 'otter' | 'owl' | 'capybara' | 'red_panda';
+export type PetSpecies = 'shiba' | 'bear' | 'cat' | 'fox' | 'otter' | 'owl' | 'capybara' | 'red_panda' | 'tanuki' | 'shima_enaga' | 'snow_monkey';
 export type PetProfile = { species: PetSpecies; name: string; skin?: PartnerSkinId };
 export type PetStage = 'baby' | 'rookie' | 'lifter' | 'beast' | 'legend';
 export type PetMood = 'hyped' | 'happy' | 'ready' | 'sleepy';
@@ -23,6 +23,9 @@ export const PET_SPECIES_LIST: readonly PetSpecies[] = [
   'owl',
   'capybara',
   'red_panda',
+  'tanuki',
+  'shima_enaga',
+  'snow_monkey',
 ] as const;
 
 export const PET_STARTERS: Record<PetSpecies, PetStarter> = {
@@ -34,6 +37,9 @@ export const PET_STARTERS: Record<PetSpecies, PetStarter> = {
   owl: { species: 'owl', label: 'Owl', defaultName: 'Fuku', emoji: '🦉' },
   capybara: { species: 'capybara', label: 'Capybara', defaultName: 'Yuzu', emoji: '🦫' },
   red_panda: { species: 'red_panda', label: 'Red Panda', defaultName: 'Sora', emoji: '🐼' },
+tanuki: { species: 'tanuki', label: 'Tanuki', defaultName: 'Ponta', emoji: '🦝' },
+shima_enaga: { species: 'shima_enaga', label: 'Shima-enaga', defaultName: 'Yuki', emoji: '🐦' },
+snow_monkey: { species: 'snow_monkey', label: 'Snow Monkey', defaultName: 'Kuri', emoji: '🐒' },
 };
 
 export const PET_STAGE_META: Record<PetStage, { label: string; badge: string }> = {
@@ -59,7 +65,7 @@ export type PetState = {
 
 export function isPetSpecies(value: unknown): value is PetSpecies {
   return (
-    value === 'shiba' || value === 'bear' || value === 'cat' || value === 'fox' || value === 'otter' || value === 'owl'
+    value === 'shiba' || value === 'bear' || value === 'cat' || value === 'fox' || value === 'otter' || value === 'owl' || value === 'capybara' || value === 'red_panda' || value === 'tanuki' || value === 'shima_enaga' || value === 'snow_monkey'
   );
 }
 
