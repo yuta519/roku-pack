@@ -29,7 +29,9 @@ describe('badges and companion evolution', () => {
     expect(summary.badges).toHaveLength(BADGE_DEFINITIONS.length);
     expect(
       summary.badges.every((b) =>
-        b.id.startsWith('level_') ? !b.unlocked && b.progress === 1 : !b.unlocked && b.progress === 0 && b.progressPct === 0,
+        b.id.startsWith('level_')
+          ? !b.unlocked && b.progress === 1
+          : !b.unlocked && b.progress === 0 && b.progressPct === 0,
       ),
     ).toBe(true);
     expect(summary.unlockedCompanionCount).toBe(3); // 3 starters only
