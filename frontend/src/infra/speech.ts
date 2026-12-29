@@ -1,5 +1,6 @@
 export {
   type HoldSession,
+  isIOS27Plus,
   isSpeechAvailable,
   phoneSpeechLanguage,
   type SpeechError,

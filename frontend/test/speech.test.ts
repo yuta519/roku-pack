@@ -1,5 +1,6 @@
 import { speechErrorMessage } from '@/features/log/speech-messages';
 import {
+  isIOS27Plus,
   isSpeechAvailable,
   resetSharedRecognitionForTests,
   speechLanguageFor,
@@ -22,6 +23,8 @@ class FakeRecognition {
   onresult: ((event: unknown) => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
+  onaudiostart: (() => void) | null = null;
+  onspeechstart: (() => void) | null = null;
   constructor() {
     FakeRecognition.all.push(this);
   }
@@ -506,4 +509,29 @@ describe('round 3', () => {
     recognition.end();
     expect(onDone).toHaveBeenCalledTimes(1);
   });
+});
+
+test('isIOS27Plus reads the Safari Version token, not the frozen OS token', () => {
+  const ios27 =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1';
+  const ios26 =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1';
+  const android = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36';
+  expect(isIOS27Plus(ios27)).toBe(true);
+  expect(isIOS27Plus(ios26)).toBe(false);
+  expect(isIOS27Plus(android)).toBe(false);
+});
+
+test('iOS audiostart without speechstart fails as stuck after 5.5s', () => {
+  Object.defineProperty(globalThis.navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.0 Safari/604.1',
+    configurable: true,
+  });
+  const { onError } = hold();
+  FakeRecognition.last.onaudiostart?.();
+  jest.advanceTimersByTime(5499);
+  expect(onError).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
+  expect(onError).toHaveBeenCalledWith('stuck');
+  expect(speechErrorMessage('stuck')).toContain('keyboard microphone');
 });

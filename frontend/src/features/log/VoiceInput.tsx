@@ -7,7 +7,7 @@ import { type DraftHandle, MAX_NOTE_LENGTH, type SaveNote } from '@/features/log
 import { TextNoteInput } from '@/features/log/TextNoteInput';
 import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
 import { attachHoldPress } from '@/infra/platform';
-import { isSpeechAvailable, type SpeechLanguage, startHoldToTalk } from '@/infra/speech';
+import { isIOS27Plus, isSpeechAvailable, type SpeechLanguage, startHoldToTalk } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 import { useTheme } from '@/ui/theme';
@@ -136,6 +136,11 @@ export function VoiceInput(props: {
         <Text selectable={false} style={styles.micHint}>
           {t('micHint')}
         </Text>
+        {isIOS27Plus() && (
+          <Text selectable={false} style={styles.micHint}>
+            {t('iosVoiceHint')}
+          </Text>
+        )}
       </View>
       {message && <Text style={styles.warning}>{message}</Text>}
       <Pressable style={styles.textLinkButton} onPress={() => changeLines((current) => [...current, newLine('')])}>

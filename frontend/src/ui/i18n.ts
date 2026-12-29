@@ -174,6 +174,8 @@ export const EN = {
   holdToTalk: 'Hold to talk',
   listeningRelease: 'Listening… release to stop',
   micHint: 'Hold, speak one set, let go',
+  iosVoiceHint:
+    'On iPhone, voice may stop after the first use. If it does, tap "+ Type a line" and use the keyboard microphone.',
   typeALine: '+ Type a line',
   addToWorkoutCount: 'Add to workout ({count} {unit})',
   lineSingular: 'line',
@@ -630,6 +632,8 @@ export const JA: Record<I18nKey, string> = {
   holdToTalk: '長押しで話す',
   listeningRelease: '聞き取り中… 離すと停止',
   micHint: '長押しして1セット話し、離してください',
+  iosVoiceHint:
+    'iPhoneでは音声入力が2回目から止まることがあります。その場合は「+ テキストで入力」からキーボードのマイクを使ってください。',
   typeALine: '+ テキストで入力',
   addToWorkoutCount: 'ワークアウトに追加 ({count}{unit})',
   lineSingular: '行',
