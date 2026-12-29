@@ -202,8 +202,13 @@ export function PetPickerModal(props: {
                       />
                     ) : null}
                     <View style={styles.petSkinInfo}>
-                      <Text style={styles.petSkinLabel}>{t(skinMeta.nameKey)}</Text>
-                      <Text style={[styles.petSkinStatus, equipped && styles.petSkinStatusActive]}>
+                      <Text style={styles.petSkinLabel} numberOfLines={1}>
+                        {t(skinMeta.nameKey)}
+                      </Text>
+                      <Text
+                        style={[styles.petSkinStatus, equipped && styles.petSkinStatusActive]}
+                        numberOfLines={1}
+                      >
                         {equipped
                           ? t('skinEquipped')
                           : unlocked
