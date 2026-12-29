@@ -179,6 +179,18 @@ function makeStyles(t: Theme) {
     },
     editSetAddText: { fontSize: 18, fontWeight: '700', color: t.accent },
     editSetDeleteText: { fontSize: 18, fontWeight: '700', color: t.muted },
+    editSetExerciseButton: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      minHeight: 40,
+      paddingRight: 2,
+    },
+    editSetExerciseButtonActive: { opacity: 0.75 },
+    editSetExerciseText: { flexShrink: 1, fontSize: 15, color: t.text },
+    editSetExerciseChevron: { fontSize: 12, color: t.accent },
     editSetPickerList: { maxHeight: 160 },
     removeSlot: { width: 44 },
 
