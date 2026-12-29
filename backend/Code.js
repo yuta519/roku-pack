@@ -57,7 +57,7 @@ var NOTIFICATION_TYPES = ['friend_activity', 'kudos', 'comments'];
 var PET_SPECIES = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl', 'capybara', 'red_panda'];
 var PARTNER_SKINS = { classic: 0, suit: 150, hoodie: 300 };
 var PARTNER_SKIN_IDS = ['classic', 'suit', 'hoodie'];
-var BADGE_IDS = ['first_workout', 'workouts_5', 'workouts_25', 'sets_50', 'sets_250', 'streak_3w', 'variety_4', 'volume_5000', 'level_5', 'level_10', 'level_15', 'level_20', 'level_30', 'level_50'];
+var BADGE_IDS = ['first_workout', 'workouts_5', 'workouts_25', 'sets_50', 'sets_250', 'streak_3w', 'variety_4', 'volume_5000'];
 var COMPANION_IDS = ['shiba', 'bear', 'cat', 'fox', 'otter', 'owl', 'capybara', 'red_panda'];
 var PROFILE_AGE_BRACKETS = ['', 'under-20', '20-29', '30-39', '40-49', '50+'];
 var PROFILE_LIMITS = { weightKg: 500, heightCm: 300, regionChars: 48, bioChars: 240, hobbiesChars: 160 };
@@ -587,6 +587,47 @@ var ACTIONS = new Map([
       var workoutId = body.workoutId;
       if (!findOwnWorkout(deps.db, workoutId, caller.me.userId)) return fail('not_found');
       return ok({ converted: convertWorkoutVoiceNotes(workoutId, caller.me.userId, deps) });
+    },
+  ],
+  [
+    'transcribeVoice',
+    function (body, caller, deps) {
+      // iOS 27 WebKit bug 326069 kills web SpeechRecognition after one use;
+      // the client records instead and sends the clip here for Gemini.
+      var mimeTypes = ['audio/mp4', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/mpeg'];
+      if (
+        typeof body.audioBase64 !== 'string' ||
+        body.audioBase64.length === 0 ||
+        body.audioBase64.length > 2800000 ||
+        mimeTypes.indexOf(body.mimeType) === -1 ||
+        (body.language !== 'ja-JP' && body.language !== 'en-US')
+      ) {
+        return fail('bad_request');
+      }
+      if (!deps.geminiApiKey || !deps.fetchGeminiAudio) return fail('transcription_unavailable');
+      var prompt =
+        'Transcribe this short gym workout voice note exactly as spoken in ' +
+        (body.language === 'ja-JP' ? 'Japanese' : 'English') +
+        '. Reply with the transcript only, no quotes or explanation.';
+      var response = deps.fetchGeminiAudio(prompt, body.audioBase64, body.mimeType, deps.geminiApiKey);
+      if (!response || response.status !== 200) {
+        logVoiceIssue('transcribe', response ? summarizeGeminiError(response) : { reason: 'empty_response' });
+        return fail('transcription_failed');
+      }
+      try {
+        var parsed = JSON.parse(response.body);
+        var text =
+          parsed &&
+          parsed.candidates &&
+          parsed.candidates[0] &&
+          parsed.candidates[0].content &&
+          parsed.candidates[0].content.parts &&
+          parsed.candidates[0].content.parts[0] &&
+          parsed.candidates[0].content.parts[0].text;
+        return ok({ text: typeof text === 'string' ? text.trim() : '' });
+      } catch (e) {
+        return fail('transcription_failed');
+      }
     },
   ],
   [
@@ -2633,6 +2674,20 @@ function realDeps() {
         payload: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+        }),
+      });
+      return { status: response.getResponseCode(), body: response.getContentText() };
+    },
+    fetchGeminiAudio: function (prompt, audioBase64, mimeType, apiKey) {
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel) + ':generateContent';
+      var response = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { 'x-goog-api-key': apiKey },
+        muteHttpExceptions: true,
+        payload: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: mimeType, data: audioBase64 } }] }],
+          generationConfig: { temperature: 0 },
         }),
       });
       return { status: response.getResponseCode(), body: response.getContentText() };

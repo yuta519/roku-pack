@@ -958,6 +958,39 @@ describe('Gemini voice-to-sets parsing', () => {
   });
 });
 
+describe('transcribeVoice', () => {
+  test('sends the clip to Gemini and returns the transcript', () => {
+    const t = setup();
+    const seen: unknown[] = [];
+    const res = t.call(
+      { action: 'transcribeVoice', idToken: TOKENS.a, audioBase64: 'AAAA', mimeType: 'audio/mp4', language: 'ja-JP' },
+      {
+        geminiApiKey: 'test-gemini-key',
+        fetchGeminiAudio: (prompt: string, audioBase64: string, mimeType: string) => {
+          seen.push(prompt, audioBase64, mimeType);
+          return {
+            status: 200,
+            body: JSON.stringify({ candidates: [{ content: { parts: [{ text: ' ベンチプレス60キロ10回 ' }] } }] }),
+          };
+        },
+      },
+    );
+    expect(res).toEqual({ ok: true, text: 'ベンチプレス60キロ10回' });
+    expect(seen[1]).toBe('AAAA');
+    expect(seen[2]).toBe('audio/mp4');
+  });
+
+  test('rejects bad mime type and reports missing key', () => {
+    const t = setup();
+    expect(
+      t.call({ action: 'transcribeVoice', idToken: TOKENS.a, audioBase64: 'AAAA', mimeType: 'text/html', language: 'ja-JP' }),
+    ).toEqual({ ok: false, error: 'bad_request' });
+    expect(
+      t.call({ action: 'transcribeVoice', idToken: TOKENS.a, audioBase64: 'AAAA', mimeType: 'audio/mp4', language: 'ja-JP' }),
+    ).toEqual({ ok: false, error: 'transcription_unavailable' });
+  });
+});
+
 describe('convertVoiceNotes', () => {
   const geminiOk = (items: unknown[]) => ({
     status: 200,

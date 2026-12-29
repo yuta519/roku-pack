@@ -535,3 +535,42 @@ test('iOS audiostart without speechstart fails as stuck after 5.5s', () => {
   expect(onError).toHaveBeenCalledWith('stuck');
   expect(speechErrorMessage('stuck')).toContain('keyboard microphone');
 });
+
+test('iOS 27 records the hold and sends it to backend transcription', async () => {
+  Object.defineProperty(globalThis.navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.0 Safari/604.1',
+    configurable: true,
+  });
+  const track = { stop: jest.fn() };
+  (globalThis.navigator as any).mediaDevices = {
+    getUserMedia: jest.fn(async () => ({ getTracks: () => [track] })),
+  };
+  class FakeRecorder {
+    static isTypeSupported = (type: string) => type === 'audio/mp4';
+    mimeType = 'audio/mp4';
+    state = 'inactive';
+    ondataavailable: ((event: { data: Blob }) => void) | null = null;
+    onstop: (() => void) | null = null;
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob(['audio'], { type: 'audio/mp4' }) });
+      this.onstop?.();
+    }
+  }
+  (globalThis as any).MediaRecorder = FakeRecorder;
+  const transcribe = jest.fn(async () => 'ベンチプレス60キロ10回');
+  const onDone = jest.fn();
+  const onError = jest.fn();
+  const session = startHoldToTalk('ja-JP', { onDone, onError }, transcribe);
+  await Promise.resolve();
+  await Promise.resolve();
+  session.release();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(transcribe).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'audio/mp4', language: 'ja-JP' }));
+  expect(onDone).toHaveBeenCalledWith('ベンチプレス60キロ10回');
+  expect(onError).not.toHaveBeenCalled();
+  delete (globalThis as any).MediaRecorder;
+});
