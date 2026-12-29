@@ -6,6 +6,7 @@ import {
   duplicateSetAt,
   type EditableSet,
   removeSetAt,
+  replaceSetExerciseAt,
   toEditableSets,
 } from '@/domain/edit-sets';
 import { exerciseDisplayName, searchAllExercises } from '@/domain/exercises';
@@ -33,14 +34,14 @@ export function EditSetsModal(props: {
   const { t, categoryLabel } = useI18n();
   const [drafts, setDrafts] = useState<EditableSet[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<'append' | number | null>(null);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     if (card) {
       setDrafts(toEditableSets(card.sets, weightUnit));
       setValidationError(null);
-      setPickerOpen(false);
+      setPickerTarget(null);
       setSearch('');
     }
   }, [card, weightUnit]);
@@ -67,6 +68,8 @@ export function EditSetsModal(props: {
 
   const shownError = validationError ?? error;
   const atLimit = drafts.length >= WORKOUT_LIMITS.sets;
+  const hasCatalog = Boolean(catalog && catalog.length > 0);
+  const pickerOpen = pickerTarget !== null;
 
   return (
     <Modal visible={!!card} transparent animationType="fade" onRequestClose={onCancel}>
@@ -88,9 +91,31 @@ export function EditSetsModal(props: {
                 const label = exerciseDisplayName({ name: draft.exercise, name_ja: draft.exercise_ja }, language);
                 return (
                   <View key={`${draft.exercise_id}-${index}`} style={styles.editSetRow}>
-                    <Text style={styles.itemText} numberOfLines={1}>
-                      {index + 1}. {label}
-                    </Text>
+                    {hasCatalog ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${index + 1}. ${label} — ${t('changeExercise')}`}
+                        disabled={busy}
+                        style={[
+                          styles.editSetExerciseButton,
+                          pickerTarget === index && styles.editSetExerciseButtonActive,
+                        ]}
+                        onPress={() => {
+                          setValidationError(null);
+                          setSearch('');
+                          setPickerTarget((current) => (current === index ? null : index));
+                        }}
+                      >
+                        <Text style={styles.editSetExerciseText} numberOfLines={1}>
+                          {index + 1}. {label}
+                        </Text>
+                        <Text style={styles.editSetExerciseChevron}>▾</Text>
+                      </Pressable>
+                    ) : (
+                      <Text style={styles.itemText} numberOfLines={1}>
+                        {index + 1}. {label}
+                      </Text>
+                    )}
                     <TextInput
                       style={styles.editSetNumberInput}
                       value={draft.kg}
@@ -122,7 +147,7 @@ export function EditSetsModal(props: {
                           setDrafts((prev) => duplicateSetAt(prev, index));
                         }}
                       >
-                        <Text style={styles.editSetAddText}>+</Text>
+                        <Text style={styles.editSetAddText}>↻</Text>
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
@@ -131,6 +156,8 @@ export function EditSetsModal(props: {
                         style={[styles.editSetActionButton, busy && styles.buttonDisabled]}
                         onPress={() => {
                           setValidationError(null);
+                          setPickerTarget(null);
+                          setSearch('');
                           setDrafts((prev) => removeSetAt(prev, index));
                         }}
                       >
@@ -148,7 +175,10 @@ export function EditSetsModal(props: {
                 accessibilityRole="button"
                 disabled={busy || atLimit}
                 style={[styles.softButton, (busy || atLimit) && styles.buttonDisabled]}
-                onPress={() => setPickerOpen((open) => !open)}
+                onPress={() => {
+                  setSearch('');
+                  setPickerTarget((current) => (current === 'append' ? null : 'append'));
+                }}
               >
                 <Text style={styles.softButtonText}>{t('addExercisePicker')}</Text>
               </Pressable>
@@ -175,8 +205,12 @@ export function EditSetsModal(props: {
                           style={styles.pickRow}
                           onPress={() => {
                             setValidationError(null);
-                            setDrafts((prev) => appendExerciseSet(prev, ex));
-                            setPickerOpen(false);
+                            setDrafts((prev) =>
+                              typeof pickerTarget === 'number'
+                                ? replaceSetExerciseAt(prev, pickerTarget, ex)
+                                : appendExerciseSet(prev, ex),
+                            );
+                            setPickerTarget(null);
                             setSearch('');
                           }}
                         >
