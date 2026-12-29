@@ -48,7 +48,6 @@ export function replaceSetExerciseAt(drafts: EditableSet[], index: number, exerc
   );
 }
 
-
 export function removeSetAt(drafts: EditableSet[], index: number): EditableSet[] {
   if (index < 0 || index >= drafts.length) {
     return drafts;
