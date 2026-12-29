@@ -21,3 +21,11 @@ test('no unscoped caches.match() lookups remain', () => {
 test('navigation fallback reads INDEX from the current cache specifically', () => {
   expect(script).toContain('await current.match(INDEX)');
 });
+
+test('notification clicks prefix app-relative payload paths with the base', () => {
+  // Payloads carry '/activity' / '/log'; opening them raw lands on the domain
+  // root (yuta519.github.io/activity) instead of inside the app.
+  expect(script).toContain('const notificationTarget = (raw) => {');
+  expect(script).toContain("if (url === '/') return '${base}/';");
+  expect(script).toContain("!url.startsWith('${base}/')) return '${base}' + url;");
+});

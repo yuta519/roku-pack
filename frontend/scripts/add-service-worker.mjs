@@ -111,18 +111,33 @@ self.addEventListener('push', (event) => {
   );
 });
 
+// Push payloads carry app-relative paths ('/activity', '/log'); prefix the
+// GitHub Pages base so clicks stay inside the app instead of the domain root.
+const notificationTarget = (raw) => {
+  const url = typeof raw === 'string' && raw ? raw : '${base}/';
+  if (url === '/') return '${base}/';
+  if (url.startsWith('/') && url !== '${base}' && !url.startsWith('${base}/')) return '${base}' + url;
+  return url;
+};
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '${base}/';
+  const targetUrl = notificationTarget(event.notification.data && event.notification.data.url);
+  const absoluteTarget = new URL(targetUrl, self.location.origin).href;
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
-        if (client.url === targetUrl && 'focus' in client) {
+        if (client.url === absoluteTarget && 'focus' in client) {
           return client.focus();
         }
       }
+      for (const client of windowClients) {
+        if (new URL(client.url).pathname.startsWith('${base}/') && 'navigate' in client) {
+          return client.navigate(absoluteTarget).then((navigated) => navigated && navigated.focus());
+        }
+      }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        return clients.openWindow(absoluteTarget);
       }
       return undefined;
     }),
