@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
+import { installGuideState } from '@/features/install-guide';
 import { getIdToken, getSession, getSignedInUser, hydrateNativeAuth } from '@/infra/auth';
 import { services } from '@/infra/services';
 import { GoogleSignInButton } from '@/ui/GoogleSignInButton';
@@ -16,6 +17,8 @@ export default function SignInScreen() {
   const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [notMember, setNotMember] = useState(false);
+  const [installGuide] = useState(installGuideState);
+  const [guideDismissed, setGuideDismissed] = useState(false);
   // From the account menu: Switch account or Sign out.
   const { reason } = useLocalSearchParams<{ reason?: string }>();
   const hint = reason === 'switch' ? t('signInSwitchHint') : reason === 'signedOut' ? t('signInSignedOutHint') : null;
@@ -68,6 +71,22 @@ export default function SignInScreen() {
           ) : (
             <>
               {hint && <Text style={styles.note}>{hint}</Text>}
+              {installGuide.show && !guideDismissed && (
+                <View style={styles.card}>
+                  <Text style={styles.note}>{t('installGuideTitle')}</Text>
+                  <Text style={styles.note}>{t('installGuideSteps')}</Text>
+                  <Text style={styles.note}>{t('installGuideWhy')}</Text>
+                  <Pressable
+                    style={styles.textLinkButton}
+                    onPress={() => {
+                      installGuide.dismiss();
+                      setGuideDismissed(true);
+                    }}
+                  >
+                    <Text style={styles.textLink}>{t('installGuideDismiss')}</Text>
+                  </Pressable>
+                </View>
+              )}
               <GoogleSignInButton onSignedIn={onSignedIn} />
             </>
           )}

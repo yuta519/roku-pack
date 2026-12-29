@@ -19,6 +19,11 @@ export const EN = {
 
   // Sign in & Sync
   signInWithGoogle: 'Sign in with Google',
+  installGuideTitle: 'First, add Roku Pack to your Home Screen',
+  installGuideSteps:
+    '1. Tap the Share button in Safari\n2. Tap "Add to Home Screen"\n3. Open Roku Pack from the new icon and sign in there',
+  installGuideWhy: 'Signing in here first does not carry over to the installed app, so install before signing in.',
+  installGuideDismiss: 'Continue in the browser instead',
   signInSwitchHint: 'Pick the account to use.',
   signInSignedOutHint: 'Signed out.',
   signInFailed: 'Sign-in failed. Please try again.',
@@ -477,6 +482,12 @@ export const JA: Record<I18nKey, string> = {
 
   // Sign in & Sync
   signInWithGoogle: 'Googleでログイン',
+  installGuideTitle: 'まずホーム画面に追加してください',
+  installGuideSteps:
+    '1. Safariの共有ボタンをタップ\n2.「ホーム画面に追加」をタップ\n3. 追加されたアイコンから開いて、そこでログイン',
+  installGuideWhy:
+    'ここで先にログインしても、インストールしたアプリには引き継がれません。先に追加するのがおすすめです。',
+  installGuideDismiss: 'ブラウザのまま続ける',
   signInSwitchHint: '使用するアカウントを選択してください。',
   signInSignedOutHint: 'ログアウトしました。',
   signInFailed: 'ログインに失敗しました。もう一度お試しください。',
