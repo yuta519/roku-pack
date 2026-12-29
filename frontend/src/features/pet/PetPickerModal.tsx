@@ -177,7 +177,7 @@ export function PetPickerModal(props: {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
               {skinSaving ? <ActivityIndicator size="small" /> : null}
-            </View>             
+            </View>
             <View style={styles.petSkinRow} accessibilityRole="radiogroup">
               {PARTNER_SKIN_CATALOG.filter((skinMeta) => hasSkinArt(species, skinMeta.id)).map((skinMeta) => {
                 const unlocked = isSkinUnlocked(skinMeta.id, selectedXp);
