@@ -58,7 +58,9 @@ const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
 // Interim results stay on: iOS may never deliver a final without them.
 const isIOS = () => {
   const nav = globalThis.navigator as { userAgent?: string; platform?: string; maxTouchPoints?: number } | undefined;
-  return /iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
+  return (
+    /iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1)
+  );
 };
 
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
