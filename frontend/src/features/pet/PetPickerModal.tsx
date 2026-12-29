@@ -72,7 +72,7 @@ export function PetPickerModal(props: {
   const [name, setName] = useState(initialPet?.name ?? PET_STARTERS.shiba.defaultName);
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingSkin, setPendingSkin] = useState<PartnerSkinId | null>(null);
-  
+
   useEffect(() => {
     if (!visible) return;
     const nextSpecies = initialPet?.species ?? 'shiba';
@@ -83,7 +83,7 @@ export function PetPickerModal(props: {
   useEffect(() => {
     if (!skinSaving) setPendingSkin(null);
   }, [skinSaving]);
-  
+
   function selectSpecies(next: PetSpecies) {
     const prevDefault = PET_STARTERS[species].defaultName;
     setSpecies(next);
