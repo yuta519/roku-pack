@@ -27,7 +27,13 @@ describe('badges and companion evolution', () => {
     const summary = computeBadgesAndCollection([], now);
     expect(summary.unlockedBadgeCount).toBe(0);
     expect(summary.badges).toHaveLength(BADGE_DEFINITIONS.length);
-    expect(summary.badges.every((b) => !b.unlocked && b.progress === 0 && b.progressPct === 0)).toBe(true);
+    expect(
+      summary.badges.every((b) =>
+        b.id.startsWith('level_')
+          ? !b.unlocked && b.progress === 1
+          : !b.unlocked && b.progress === 0 && b.progressPct === 0,
+      ),
+    ).toBe(true);
     expect(summary.unlockedCompanionCount).toBe(3); // 3 starters only
     expect(summary.evolution.currentStage).toBe('baby');
     expect(summary.evolution.nextStage).toBe('rookie');
@@ -138,5 +144,37 @@ describe('badges and companion evolution', () => {
     expect(summary.unlockedCompanionCount).toBe(4); // 3 starters + fox
     expect(fox?.unlocked).toBe(true);
     expect(fox?.unlockedAt).toBe('2026-12-21T10:00:00.000Z');
+  });
+
+  test('defines localized user level milestone badges and tracks evolution.level progress', () => {
+    const levelIds = ['level_5', 'level_10', 'level_15', 'level_20', 'level_30', 'level_50'] as const;
+    for (const id of levelIds) {
+      const def = BADGE_DEFINITIONS.find((b) => b.id === id);
+      expect(def).toBeDefined();
+      expect(def?.titleJa?.trim().length).toBeGreaterThan(0);
+      expect(def?.descriptionJa?.trim().length).toBeGreaterThan(0);
+    }
+
+    // 5 maxed workouts (200 XP each = 1000 XP) -> User Level 5+ and below Level 10
+    const workouts = Array.from({ length: 5 }, (_, i) =>
+      makeWorkout(
+        `2026-12-${String(10 + i).padStart(2, '0')}`,
+        Array.from({ length: 30 }, () => ({ category: 'legs', reps: 5, weight_kg: 50 })),
+      ),
+    );
+    const summary = computeBadgesAndCollection(workouts, now);
+    expect(summary.evolution.level).toBeGreaterThanOrEqual(5);
+    expect(summary.evolution.level).toBeLessThan(10);
+
+    const level5 = summary.badges.find((b) => b.id === 'level_5');
+    expect(level5?.unlocked).toBe(true);
+    expect(level5?.progress).toBe(5);
+    expect(level5?.progressPct).toBe(100);
+
+    for (const id of ['level_10', 'level_15', 'level_20', 'level_30', 'level_50'] as const) {
+      const badge = summary.badges.find((b) => b.id === id);
+      expect(badge?.unlocked).toBe(false);
+      expect(badge?.progress).toBe(summary.evolution.level);
+    }
   });
 });
