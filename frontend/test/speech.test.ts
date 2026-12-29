@@ -81,7 +81,7 @@ test('listens continuously in the chosen language while held', () => {
   expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: true, started: 1 });
 });
 
-test('on iOS, uses single-utterance rounds without interim results', () => {
+test('on iOS, uses single-utterance rounds with interim results', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {
     value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15' },
@@ -89,7 +89,7 @@ test('on iOS, uses single-utterance rounds without interim results', () => {
   });
   try {
     hold('ja-JP');
-    expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: false, interimResults: false, started: 1 });
+    expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: false, interimResults: true, started: 1 });
   } finally {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
   }

@@ -53,8 +53,9 @@ const STOP_TIMEOUT_MS = 2000;
 // Android Chrome in continuous mode can repeat earlier words in a new final.
 const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
 
-// iOS Safari recognition with continuous/interim on often ends at once with no
-// results ("Didn't catch that"); single-utterance rounds restarted while held work.
+// iOS Safari recognition in continuous mode often ends at once with no results
+// ("Didn't catch that"); single-utterance rounds restarted while held work.
+// Interim results stay on: iOS may never deliver a final without them.
 const isIOS = () => {
   const nav = globalThis.navigator as { userAgent?: string; platform?: string; maxTouchPoints?: number } | undefined;
   return /iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
@@ -136,7 +137,7 @@ export function startHoldToTalk(
       recognition = new Recognition();
       recognition.lang = language;
       recognition.continuous = !isIOS();
-      recognition.interimResults = !isIOS();
+      recognition.interimResults = true;
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
