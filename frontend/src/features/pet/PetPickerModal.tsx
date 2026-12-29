@@ -174,14 +174,16 @@ export function PetPickerModal(props: {
               })}
             </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>{skinSaving ? <ActivityIndicator size="small" /> : null}</View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
+              {skinSaving ? <ActivityIndicator size="small" /> : null}
+            </View>             
             <View style={styles.petSkinRow} accessibilityRole="radiogroup">
               {PARTNER_SKIN_CATALOG.filter((skinMeta) => hasSkinArt(species, skinMeta.id)).map((skinMeta) => {
                 const unlocked = isSkinUnlocked(skinMeta.id, selectedXp);
                 const equipped = selectedSkin === skinMeta.id;
-               const isPending = Boolean(skinSaving && pendingSkin === skinMeta.id);
-      const thumb = partnerAvatar(species, skinMeta.id);
+                const isPending = Boolean(skinSaving && pendingSkin === skinMeta.id);
+                const thumb = partnerAvatar(species, skinMeta.id);
                 return (
                   <Pressable
                     key={skinMeta.id}
@@ -200,7 +202,7 @@ export function PetPickerModal(props: {
                       void onSelectSkin(species, skinMeta.id);
                     }}
                   >
-                   {isPending ? <ActivityIndicator size="small" /> : null}
+                    {isPending ? <ActivityIndicator size="small" /> : null}
                     {thumb ? (
                       <Image
                         source={thumb}
