@@ -115,7 +115,9 @@ function startRecordedHold(
   const finish = async () => {
     const mimeType = (recorder?.mimeType || 'audio/mp4').split(';')[0];
     const blob = new Blob(chunks, { type: mimeType });
-    stream?.getTracks().forEach((track) => track.stop());
+    stream?.getTracks().forEach((track) => {
+      track.stop();
+    });
     if (cancelled) return;
     if (blob.size === 0) {
       handlers.onDone('');
@@ -139,7 +141,9 @@ function startRecordedHold(
     .then((mediaStream) => {
       stream = mediaStream;
       if (cancelled) {
-        stream.getTracks().forEach((track) => track.stop());
+        stream.getTracks().forEach((track) => {
+          track.stop();
+        });
         return;
       }
       const mimeType = ['audio/mp4', 'audio/webm', 'audio/ogg'].find((type) => MediaRecorder.isTypeSupported(type));
@@ -163,7 +167,9 @@ function startRecordedHold(
     cancel() {
       cancelled = true;
       if (recorder && recorder.state !== 'inactive') recorder.stop();
-      stream?.getTracks().forEach((track) => track.stop());
+      stream?.getTracks().forEach((track) => {
+        track.stop();
+      });
     },
   };
 }
@@ -173,7 +179,12 @@ export function startHoldToTalk(
   handlers: { onDone(text: string): void; onError(error: SpeechError): void },
   transcribe?: TranscribeAudio,
 ): HoldSession {
-  if (transcribe && isIOS27Plus() && typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+  if (
+    transcribe &&
+    isIOS27Plus() &&
+    typeof MediaRecorder !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  ) {
     return startRecordedHold(language, handlers, transcribe);
   }
   const Recognition = recognitionClass()!;
