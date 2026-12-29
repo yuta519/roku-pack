@@ -63,6 +63,22 @@ const isIOS = () => {
   );
 };
 
+// On iOS, a fresh Recognition per round/hold works once after a page load, then
+// silently returns nothing; reusing one instance across holds stays working.
+let sharedIOSRecognition: { cls: new () => Recognition; instance: Recognition } | null = null;
+
+export function resetSharedRecognitionForTests() {
+  sharedIOSRecognition = null;
+}
+
+function recognitionInstance(Recognition: new () => Recognition): Recognition {
+  if (!isIOS()) return new Recognition();
+  if (!sharedIOSRecognition || sharedIOSRecognition.cls !== Recognition) {
+    sharedIOSRecognition = { cls: Recognition, instance: new Recognition() };
+  }
+  return sharedIOSRecognition.instance;
+}
+
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
 // it restarts after a moment. Results that arrive after release, before the browser ends, are kept.
 // If an error ends the hold, words already heard are still passed to onDone, then onError.
@@ -136,7 +152,7 @@ export function startHoldToTalk(
     rounds.push(round);
     roundStartedAt = Date.now();
     try {
-      recognition = new Recognition();
+      recognition = recognitionInstance(Recognition);
       recognition.lang = language;
       recognition.continuous = !isIOS();
       recognition.interimResults = true;
