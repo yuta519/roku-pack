@@ -51,7 +51,7 @@ export function hasSkinArt(species: PetSpecies, skinId: PartnerSkinId): boolean 
       species === 'otter' ||
       species === 'owl'
     );
-  if (skinId === 'hoodie') return species === 'shiba';
+  if (skinId === 'hoodie') return species === 'shiba' || species === 'bear' || species === 'cat';
   return false;
 }
 

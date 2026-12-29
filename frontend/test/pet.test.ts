@@ -26,12 +26,20 @@ describe('pet domain', () => {
     expect(PET_STARTERS.shiba).toMatchObject({ species: 'shiba', defaultName: 'Roku', emoji: '🐕' });
     expect(PET_STARTERS.bear).toMatchObject({ species: 'bear', defaultName: 'Kuma', emoji: '🐻' });
     expect(PET_STARTERS.cat).toMatchObject({ species: 'cat', defaultName: 'Mochi', emoji: '🐱' });
+    expect(PET_STARTERS.tanuki).toMatchObject({ species: 'tanuki', defaultName: 'Ponta', emoji: '🦝' });
+    expect(PET_STARTERS.shima_enaga).toMatchObject({ species: 'shima_enaga', defaultName: 'Yuki', emoji: '🐦' });
+    expect(PET_STARTERS.snow_monkey).toMatchObject({ species: 'snow_monkey', defaultName: 'Kuri', emoji: '🐒' });
   });
 
   test('isPetSpecies accepts valid starter species and rejects missing/unknown values', () => {
     expect(isPetSpecies('shiba')).toBe(true);
     expect(isPetSpecies('bear')).toBe(true);
     expect(isPetSpecies('cat')).toBe(true);
+    expect(isPetSpecies('capybara')).toBe(true);
+    expect(isPetSpecies('red_panda')).toBe(true);
+    expect(isPetSpecies('tanuki')).toBe(true);
+    expect(isPetSpecies('shima_enaga')).toBe(true);
+    expect(isPetSpecies('snow_monkey')).toBe(true);
     expect(isPetSpecies(undefined)).toBe(false);
     expect(isPetSpecies('')).toBe(false);
     expect(isPetSpecies('dragon')).toBe(false);
