@@ -32,6 +32,23 @@ export function duplicateSetAt(
   return [...drafts.slice(0, index + 1), copy, ...drafts.slice(index + 1)];
 }
 
+export function replaceSetExerciseAt(drafts: EditableSet[], index: number, exercise: Exercise): EditableSet[] {
+  if (index < 0 || index >= drafts.length) {
+    return drafts;
+  }
+  return drafts.map((item, i) =>
+    i === index
+      ? {
+          ...item,
+          exercise_id: exercise.id,
+          exercise: exercise.name,
+          exercise_ja: exercise.name_ja,
+        }
+      : item,
+  );
+}
+
+
 export function removeSetAt(drafts: EditableSet[], index: number): EditableSet[] {
   if (index < 0 || index >= drafts.length) {
     return drafts;
