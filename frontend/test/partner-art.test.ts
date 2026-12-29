@@ -1,4 +1,4 @@
-import { PARTNER_AVATARS, PARTNER_SUIT_AVATARS, partnerAvatar } from '@/ui/partner-art';
+import { PARTNER_AVATARS, PARTNER_SUIT_AVATARS, PARTNER_HOODIE_AVATARS, partnerAvatar } from '@/ui/partner-art';
 
 describe('partnerAvatar', () => {
   test('returns image sources for shiba, bear, and cat', () => {
@@ -43,5 +43,23 @@ describe('partnerAvatar', () => {
     expect(partnerAvatar('dragon')).toBeNull();
     expect(partnerAvatar('')).toBeNull();
     expect(partnerAvatar(undefined)).toBeNull();
+  });
+
+  test('returns image sources for tanuki, shima_enaga, and snow_monkey', () => {
+    expect(partnerAvatar('tanuki')).toBe(PARTNER_AVATARS.tanuki);
+    expect(partnerAvatar('shima_enaga')).toBe(PARTNER_AVATARS.shima_enaga);
+    expect(partnerAvatar('snow_monkey')).toBe(PARTNER_AVATARS.snow_monkey);
+    expect(PARTNER_AVATARS.tanuki).toBeDefined();
+    expect(PARTNER_AVATARS.shima_enaga).toBeDefined();
+    expect(PARTNER_AVATARS.snow_monkey).toBeDefined();
+  });
+
+  test('returns hoodie image sources for shiba, bear, and cat and falls back for tanuki', () => {
+    expect(partnerAvatar('shiba', 'hoodie')).toBe(PARTNER_HOODIE_AVATARS.shiba);
+    expect(partnerAvatar('bear', 'hoodie')).toBe(PARTNER_HOODIE_AVATARS.bear);
+    expect(partnerAvatar('cat', 'hoodie')).toBe(PARTNER_HOODIE_AVATARS.cat);
+    expect(PARTNER_HOODIE_AVATARS.bear).toBeDefined();
+    expect(PARTNER_HOODIE_AVATARS.cat).toBeDefined();
+    expect(partnerAvatar('tanuki', 'hoodie')).toBe(PARTNER_AVATARS.tanuki);
   });
 });
