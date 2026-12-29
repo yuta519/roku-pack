@@ -1,5 +1,10 @@
 import { speechErrorMessage } from '@/features/log/speech-messages';
-import { isSpeechAvailable, speechLanguageFor, startHoldToTalk } from '@/infra/web/speech';
+import {
+  isSpeechAvailable,
+  resetSharedRecognitionForTests,
+  speechLanguageFor,
+  startHoldToTalk,
+} from '@/infra/web/speech';
 
 // A fake browser recognizer. Each start() makes a new session; tests drive its events.
 class FakeRecognition {
@@ -49,6 +54,7 @@ function hold(language: 'ja-JP' | 'en-US' = 'en-US') {
 beforeEach(() => {
   jest.useFakeTimers();
   FakeRecognition.all = [];
+  resetSharedRecognitionForTests();
   (globalThis as any).SpeechRecognition = FakeRecognition;
 });
 
@@ -88,8 +94,15 @@ test('on iOS, uses single-utterance rounds with interim results', () => {
     configurable: true,
   });
   try {
-    hold('ja-JP');
+    const first = hold('ja-JP');
     expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: false, interimResults: true, started: 1 });
+    FakeRecognition.last.say('ベンチプレス');
+    first.session.release();
+    FakeRecognition.last.end();
+    // A second hold reuses the same instance (fresh ones go silent on iOS).
+    hold('ja-JP');
+    expect(FakeRecognition.all).toHaveLength(1);
+    expect(FakeRecognition.last.started).toBe(2);
   } finally {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
   }
