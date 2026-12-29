@@ -590,6 +590,47 @@ var ACTIONS = new Map([
     },
   ],
   [
+    'transcribeVoice',
+    function (body, caller, deps) {
+      // iOS 27 WebKit bug 326069 kills web SpeechRecognition after one use;
+      // the client records instead and sends the clip here for Gemini.
+      var mimeTypes = ['audio/mp4', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/mpeg'];
+      if (
+        typeof body.audioBase64 !== 'string' ||
+        body.audioBase64.length === 0 ||
+        body.audioBase64.length > 2800000 ||
+        mimeTypes.indexOf(body.mimeType) === -1 ||
+        (body.language !== 'ja-JP' && body.language !== 'en-US')
+      ) {
+        return fail('bad_request');
+      }
+      if (!deps.geminiApiKey || !deps.fetchGeminiAudio) return fail('transcription_unavailable');
+      var prompt =
+        'Transcribe this short gym workout voice note exactly as spoken in ' +
+        (body.language === 'ja-JP' ? 'Japanese' : 'English') +
+        '. Reply with the transcript only, no quotes or explanation.';
+      var response = deps.fetchGeminiAudio(prompt, body.audioBase64, body.mimeType, deps.geminiApiKey);
+      if (!response || response.status !== 200) {
+        logVoiceIssue('transcribe', response ? summarizeGeminiError(response) : { reason: 'empty_response' });
+        return fail('transcription_failed');
+      }
+      try {
+        var parsed = JSON.parse(response.body);
+        var text =
+          parsed &&
+          parsed.candidates &&
+          parsed.candidates[0] &&
+          parsed.candidates[0].content &&
+          parsed.candidates[0].content.parts &&
+          parsed.candidates[0].content.parts[0] &&
+          parsed.candidates[0].content.parts[0].text;
+        return ok({ text: typeof text === 'string' ? text.trim() : '' });
+      } catch (e) {
+        return fail('transcription_failed');
+      }
+    },
+  ],
+  [
     'deleteWorkout',
     function (body, caller, deps) {
       if (typeof body.workoutId !== 'string' || !UUID.test(body.workoutId)) return fail('bad_request');
@@ -2633,6 +2674,20 @@ function realDeps() {
         payload: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+        }),
+      });
+      return { status: response.getResponseCode(), body: response.getContentText() };
+    },
+    fetchGeminiAudio: function (prompt, audioBase64, mimeType, apiKey) {
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel) + ':generateContent';
+      var response = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { 'x-goog-api-key': apiKey },
+        muteHttpExceptions: true,
+        payload: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: mimeType, data: audioBase64 } }] }],
+          generationConfig: { temperature: 0 },
         }),
       });
       return { status: response.getResponseCode(), body: response.getContentText() };

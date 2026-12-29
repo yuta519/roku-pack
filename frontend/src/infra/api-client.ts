@@ -11,7 +11,7 @@ import type { CommunityState, GroupSession, GymGroup, RsvpStatus } from '@/domai
 import type { EditableMemberProfile, VisibleProfileSnapshot } from '@/domain/editable-profile';
 import type { CreatedMcpToken, McpScope, McpTokenRecord } from '@/domain/mcp-tokens';
 import { PET_SPECIES_LIST, type PetProfile, type PetSpecies } from '@/domain/pet/pet';
-import type { PartnerProgressMap, PartnerSkinId } from '@/domain/pet/skins';
+import { isPartnerSkinId, type PartnerProgressMap, type PartnerSkinId } from '@/domain/pet/skins';
 import type { CreateTrainingPlanInput, TrainingPlan, UpdateTrainingPlanInput } from '@/domain/training-plans';
 import type {
   AuthorPet,
@@ -109,6 +109,10 @@ export type ApiClient = {
   addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
   saveWorkout(workout: Workout, idToken?: string): Promise<void>;
   convertVoiceNotes(workoutId: string, idToken?: string): Promise<{ converted: number }>;
+  transcribeVoice(
+    input: { audioBase64: string; mimeType: string; language: string },
+    idToken?: string,
+  ): Promise<string>;
   deleteWorkout(workoutId: string, idToken?: string): Promise<void>;
   updateWorkoutSets(workoutId: string, sets: WorkoutSet[], idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
@@ -267,6 +271,10 @@ export function createApiClient(options: {
       const data = await call('convertVoiceNotes', { workoutId }, idToken);
       return { converted: typeof data.converted === 'number' ? data.converted : 0 };
     },
+    async transcribeVoice(input, idToken) {
+      const data = await call('transcribeVoice', input, idToken);
+      return typeof data.text === 'string' ? data.text : '';
+    },
     async deleteWorkout(workoutId, idToken) {
       await call('deleteWorkout', { workoutId }, idToken);
     },
@@ -359,10 +367,11 @@ export function createApiClient(options: {
       for (const sp of PET_SPECIES_LIST) {
         const entry = raw[sp];
         if (entry && typeof entry === 'object') {
+          const rawSkin = entry.active_skin ?? entry.activeSkin;
           out[sp] = {
             species: sp,
             xp: typeof entry.xp === 'number' && Number.isFinite(entry.xp) ? Math.max(0, Math.floor(entry.xp)) : 0,
-            activeSkin: entry.active_skin === 'suit' || entry.activeSkin === 'suit' ? 'suit' : 'classic',
+            activeSkin: isPartnerSkinId(rawSkin) ? rawSkin : 'classic',
           };
         }
       }
@@ -373,7 +382,7 @@ export function createApiClient(options: {
       return {
         species,
         xp: typeof data.xp === 'number' && Number.isFinite(data.xp) ? Math.max(0, Math.floor(data.xp)) : 0,
-        activeSkin: data.active_skin === 'suit' ? 'suit' : 'classic',
+        activeSkin: isPartnerSkinId(data.active_skin) ? data.active_skin : 'classic',
       };
     },
     async createMcpToken(label, scopes, idToken) {

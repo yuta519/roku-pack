@@ -17,9 +17,16 @@ export const speechLanguageFor = (browserLanguage: string | undefined): SpeechLa
 
 export const phoneSpeechLanguage = (): SpeechLanguage => 'en-US';
 
+export type TranscribeAudio = (input: {
+  audioBase64: string;
+  mimeType: string;
+  language: SpeechLanguage;
+}) => Promise<string>;
+
 export function startHoldToTalk(
   _language: SpeechLanguage,
   handlers: { onDone(text: string): void; onError(error: SpeechError): void },
+  _transcribe?: TranscribeAudio,
 ): HoldSession {
   handlers.onError('failed');
   return {

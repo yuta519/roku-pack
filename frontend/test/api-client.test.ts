@@ -293,3 +293,37 @@ test('MCP token methods send expected actions, payloads, and validate responses'
   await expect(badApi.createMcpToken('Bad', 'read')).rejects.toMatchObject({ code: 'bad_response' });
   expect(await badApi.listMcpTokens()).toEqual([]);
 });
+
+test('getPartnerProgress and setPartnerSkin preserve hoodie and fall back to classic on unknown skins', async () => {
+  const replies: Record<string, unknown> = {
+    getPartnerProgress: {
+      ok: true,
+      progress: {
+        bear: { xp: 10, active_skin: 'hoodie' },
+        fox: { xp: 20, activeSkin: 'hoodie' },
+        owl: { xp: 30, active_skin: 'mystery' },
+      },
+    },
+  };
+  let setSkinReply: Record<string, unknown> = { ok: true, xp: 40, active_skin: 'hoodie' };
+  const { fetchFn, calls } = fakeFetch((body) => ({
+    json: body.action === 'setPartnerSkin' ? setSkinReply : replies[body.action],
+  }));
+  const api = createApiClient({ url: URL, getIdToken: () => 'id-token', fetchFn });
+
+  expect(await api.getPartnerProgress()).toEqual({
+    bear: { species: 'bear', xp: 10, activeSkin: 'hoodie' },
+    fox: { species: 'fox', xp: 20, activeSkin: 'hoodie' },
+    owl: { species: 'owl', xp: 30, activeSkin: 'classic' },
+  });
+  expect(await api.setPartnerSkin('bear', 'hoodie')).toEqual({ species: 'bear', xp: 40, activeSkin: 'hoodie' });
+
+  setSkinReply = { ok: true, xp: 50, active_skin: 'mystery' };
+  expect(await api.setPartnerSkin('bear', 'hoodie')).toEqual({ species: 'bear', xp: 50, activeSkin: 'classic' });
+
+  expect(calls.map((c) => c.body)).toEqual([
+    { action: 'getPartnerProgress', idToken: 'id-token' },
+    { action: 'setPartnerSkin', idToken: 'id-token', species: 'bear', skin: 'hoodie' },
+    { action: 'setPartnerSkin', idToken: 'id-token', species: 'bear', skin: 'hoodie' },
+  ]);
+});

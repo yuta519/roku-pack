@@ -93,10 +93,100 @@ function recognitionInstance(Recognition: new () => Recognition): Recognition {
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
 // it restarts after a moment. Results that arrive after release, before the browser ends, are kept.
 // If an error ends the hold, words already heard are still passed to onDone, then onError.
+export type TranscribeAudio = (input: {
+  audioBase64: string;
+  mimeType: string;
+  language: SpeechLanguage;
+}) => Promise<string>;
+
+// iOS 27 (WebKit bug 326069): web recognition dies after one use, so record
+// the hold and let the backend transcribe it instead.
+function startRecordedHold(
+  language: SpeechLanguage,
+  handlers: { onDone(text: string): void; onError(error: SpeechError): void },
+  transcribe: TranscribeAudio,
+): HoldSession {
+  let cancelled = false;
+  let released = false;
+  let recorder: MediaRecorder | null = null;
+  let stream: MediaStream | null = null;
+  const chunks: Blob[] = [];
+
+  const finish = async () => {
+    const mimeType = (recorder?.mimeType || 'audio/mp4').split(';')[0];
+    const blob = new Blob(chunks, { type: mimeType });
+    stream?.getTracks().forEach((track) => {
+      track.stop();
+    });
+    if (cancelled) return;
+    if (blob.size === 0) {
+      handlers.onDone('');
+      return;
+    }
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = '';
+      bytes.forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      const text = await transcribe({ audioBase64: btoa(binary), mimeType, language });
+      if (!cancelled) handlers.onDone(text.trim());
+    } catch {
+      if (!cancelled) handlers.onError('failed');
+    }
+  };
+
+  navigator.mediaDevices
+    .getUserMedia({ audio: true })
+    .then((mediaStream) => {
+      stream = mediaStream;
+      if (cancelled) {
+        stream.getTracks().forEach((track) => {
+          track.stop();
+        });
+        return;
+      }
+      const mimeType = ['audio/mp4', 'audio/webm', 'audio/ogg'].find((type) => MediaRecorder.isTypeSupported(type));
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = () => void finish();
+      recorder.start();
+      if (released) recorder.stop();
+    })
+    .catch(() => {
+      if (!cancelled) handlers.onError('denied');
+    });
+
+  return {
+    release() {
+      released = true;
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+    },
+    cancel() {
+      cancelled = true;
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach((track) => {
+        track.stop();
+      });
+    },
+  };
+}
+
 export function startHoldToTalk(
   language: SpeechLanguage,
   handlers: { onDone(text: string): void; onError(error: SpeechError): void },
+  transcribe?: TranscribeAudio,
 ): HoldSession {
+  if (
+    transcribe &&
+    isIOS27Plus() &&
+    typeof MediaRecorder !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  ) {
+    return startRecordedHold(language, handlers, transcribe);
+  }
   const Recognition = recognitionClass()!;
   // Japanese is written without spaces between phrases.
   const separator = language === 'ja-JP' ? '' : ' ';
