@@ -53,6 +53,13 @@ const STOP_TIMEOUT_MS = 2000;
 // Android Chrome in continuous mode can repeat earlier words in a new final.
 const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
 
+// iOS Safari recognition with continuous/interim on often ends at once with no
+// results ("Didn't catch that"); single-utterance rounds restarted while held work.
+const isIOS = () => {
+  const nav = globalThis.navigator as { userAgent?: string; platform?: string; maxTouchPoints?: number } | undefined;
+  return /iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
+};
+
 // Listens while the mic is held. Pauses do not stop it: if the browser ends recognition while held,
 // it restarts after a moment. Results that arrive after release, before the browser ends, are kept.
 // If an error ends the hold, words already heard are still passed to onDone, then onError.
@@ -128,8 +135,8 @@ export function startHoldToTalk(
     try {
       recognition = new Recognition();
       recognition.lang = language;
-      recognition.continuous = true;
-      recognition.interimResults = true;
+      recognition.continuous = !isIOS();
+      recognition.interimResults = !isIOS();
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
