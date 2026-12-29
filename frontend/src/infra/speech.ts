@@ -7,4 +7,5 @@ export {
   type SpeechLanguage,
   speechLanguageFor,
   startHoldToTalk,
+  type TranscribeAudio,
 } from './platform';
