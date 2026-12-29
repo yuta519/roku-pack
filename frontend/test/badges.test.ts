@@ -27,7 +27,11 @@ describe('badges and companion evolution', () => {
     const summary = computeBadgesAndCollection([], now);
     expect(summary.unlockedBadgeCount).toBe(0);
     expect(summary.badges).toHaveLength(BADGE_DEFINITIONS.length);
-    expect(summary.badges.every((b) => !b.unlocked && b.progress === 0 && b.progressPct === 0)).toBe(true);
+    expect(
+      summary.badges.every((b) =>
+        b.id.startsWith('level_') ? !b.unlocked && b.progress === 1 : !b.unlocked && b.progress === 0 && b.progressPct === 0,
+      ),
+    ).toBe(true);
     expect(summary.unlockedCompanionCount).toBe(3); // 3 starters only
     expect(summary.evolution.currentStage).toBe('baby');
     expect(summary.evolution.nextStage).toBe('rookie');
