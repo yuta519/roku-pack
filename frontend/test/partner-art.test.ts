@@ -1,4 +1,4 @@
-import { PARTNER_AVATARS, PARTNER_SUIT_AVATARS, PARTNER_HOODIE_AVATARS, partnerAvatar } from '@/ui/partner-art';
+import { PARTNER_AVATARS, PARTNER_HOODIE_AVATARS, PARTNER_SUIT_AVATARS, partnerAvatar } from '@/ui/partner-art';
 
 describe('partnerAvatar', () => {
   test('returns image sources for shiba, bear, and cat', () => {
