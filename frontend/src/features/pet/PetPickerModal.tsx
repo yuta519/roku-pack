@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import {
   levelFromXp,
@@ -71,6 +71,7 @@ export function PetPickerModal(props: {
   const [species, setSpecies] = useState<PetSpecies>(initialPet?.species ?? 'shiba');
   const [name, setName] = useState(initialPet?.name ?? PET_STARTERS.shiba.defaultName);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [pendingSkin, setPendingSkin] = useState<PartnerSkinId | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -79,6 +80,9 @@ export function PetPickerModal(props: {
     setName(initialPet?.name ?? PET_STARTERS[nextSpecies].defaultName);
     setLocalError(null);
   }, [visible, initialPet]);
+  useEffect(() => {
+    if (!skinSaving) setPendingSkin(null);
+  }, [skinSaving]);
 
   function selectSpecies(next: PetSpecies) {
     const prevDefault = PET_STARTERS[species].defaultName;
@@ -170,11 +174,15 @@ export function PetPickerModal(props: {
               })}
             </View>
 
-            <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.notifSectionTitle}>{t('partnerSkins')}</Text>
+              {skinSaving ? <ActivityIndicator size="small" /> : null}
+            </View>
             <View style={styles.petSkinRow} accessibilityRole="radiogroup">
               {PARTNER_SKIN_CATALOG.filter((skinMeta) => hasSkinArt(species, skinMeta.id)).map((skinMeta) => {
                 const unlocked = isSkinUnlocked(skinMeta.id, selectedXp);
                 const equipped = selectedSkin === skinMeta.id;
+                const isPending = Boolean(skinSaving && pendingSkin === skinMeta.id);
                 const thumb = partnerAvatar(species, skinMeta.id);
                 return (
                   <Pressable
@@ -185,13 +193,16 @@ export function PetPickerModal(props: {
                     style={[
                       styles.petSkinOption,
                       equipped && styles.petSkinOptionSelected,
+                      skinSaving && !isPending && { opacity: 0.6 },
                       !unlocked && styles.petSkinOptionLocked,
                     ]}
                     onPress={() => {
                       if (!unlocked || equipped || skinSaving) return;
+                      setPendingSkin(skinMeta.id);
                       void onSelectSkin(species, skinMeta.id);
                     }}
                   >
+                    {isPending ? <ActivityIndicator size="small" /> : null}
                     {thumb ? (
                       <Image
                         source={thumb}
