@@ -1,5 +1,6 @@
 import {
   activeSkinForSpecies,
+  hasSkinArt,
   isPartnerSkinId,
   isSkinUnlocked,
   PARTNER_SKIN_CATALOG,
@@ -45,5 +46,15 @@ describe('partner skins domain (#138)', () => {
     expect(activeSkinForSpecies(progress, 'shiba')).toBe('suit');
     expect(activeSkinForSpecies(progress, 'bear')).toBe('classic');
     expect(activeSkinForSpecies(progress, 'cat')).toBe('classic');
+  });
+
+  test('hasSkinArt reports hoodie art availability by species', () => {
+    expect(hasSkinArt('shiba', 'hoodie')).toBe(true);
+    expect(hasSkinArt('bear', 'hoodie')).toBe(true);
+    expect(hasSkinArt('cat', 'hoodie')).toBe(true);
+    expect(hasSkinArt('fox', 'hoodie')).toBe(false);
+    expect(hasSkinArt('tanuki', 'hoodie')).toBe(false);
+    expect(hasSkinArt('shima_enaga', 'hoodie')).toBe(false);
+    expect(hasSkinArt('snow_monkey', 'hoodie')).toBe(false);
   });
 });
