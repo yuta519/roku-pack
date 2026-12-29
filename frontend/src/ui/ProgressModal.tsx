@@ -71,8 +71,8 @@ export function ProgressModal(props: { visible: boolean; onClose: () => void }) 
   );
 
   function skinLabel(skinId: PartnerSkinId): string {
-    if (skinId === 'suit') return isJa ? 'スーツ' : 'Suit';
-    return isJa ? 'クラシック' : 'Classic';
+    const meta = PARTNER_SKIN_CATALOG.find((skin) => skin.id === skinId);
+    return t(meta ? meta.nameKey : 'skinClassic');
   }
 
   return (
