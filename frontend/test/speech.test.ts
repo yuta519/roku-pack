@@ -87,7 +87,7 @@ test('listens continuously in the chosen language while held', () => {
   expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: true, started: 1 });
 });
 
-test('on iOS, uses single-utterance rounds with interim results', () => {
+test('on iOS, one continuous round per hold, instance reused, no timer restart', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {
     value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15' },
@@ -95,10 +95,14 @@ test('on iOS, uses single-utterance rounds with interim results', () => {
   });
   try {
     const first = hold('ja-JP');
-    expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: false, interimResults: true, started: 1 });
+    expect(FakeRecognition.last).toMatchObject({ lang: 'ja-JP', continuous: true, interimResults: true, started: 1 });
     FakeRecognition.last.say('ベンチプレス');
-    first.session.release();
+    // iOS ends the round itself while still held: no timer restart, words delivered.
     FakeRecognition.last.end();
+    jest.advanceTimersByTime(1000);
+    expect(FakeRecognition.last.started).toBe(1);
+    expect(first.onDone).toHaveBeenCalledWith('ベンチプレス');
+    first.session.release();
     // A second hold reuses the same instance (fresh ones go silent on iOS).
     hold('ja-JP');
     expect(FakeRecognition.all).toHaveLength(1);

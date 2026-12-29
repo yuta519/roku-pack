@@ -53,8 +53,8 @@ const STOP_TIMEOUT_MS = 2000;
 // Android Chrome in continuous mode can repeat earlier words in a new final.
 const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
 
-// iOS Safari recognition in continuous mode often ends at once with no results
-// ("Didn't catch that"); single-utterance rounds restarted while held work.
+// iOS Safari: restarting recognition from a timer (no user gesture) goes silent
+// after the first round, so keep one continuous round per hold instead.
 // Interim results stay on: iOS may never deliver a final without them.
 const isIOS = () => {
   const nav = globalThis.navigator as { userAgent?: string; platform?: string; maxTouchPoints?: number } | undefined;
@@ -154,7 +154,7 @@ export function startHoldToTalk(
     try {
       recognition = recognitionInstance(Recognition);
       recognition.lang = language;
-      recognition.continuous = !isIOS();
+      recognition.continuous = true;
       recognition.interimResults = true;
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -175,6 +175,12 @@ export function startHoldToTalk(
       recognition.onend = () => {
         if (finished) return;
         if (!held) {
+          done();
+          return;
+        }
+        // iOS: a timer restart has no user gesture and goes silent; end the hold
+        // with whatever was heard instead of restarting.
+        if (isIOS()) {
           done();
           return;
         }
