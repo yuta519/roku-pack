@@ -1,7 +1,7 @@
 // Speech recognition for the web. The native app will swap this file (like connectivity.ts).
 
 export type SpeechLanguage = 'ja-JP' | 'en-US';
-export type SpeechError = 'denied' | 'noSpeech' | 'offline' | 'failed';
+export type SpeechError = 'denied' | 'noSpeech' | 'offline' | 'failed' | 'stuck';
 
 type Recognition = {
   lang: string;
@@ -14,6 +14,8 @@ type Recognition = {
       }) => void)
     | null;
   onerror: ((event: { error: string }) => void) | null;
+  onaudiostart: (() => void) | null;
+  onspeechstart: (() => void) | null;
   onend: (() => void) | null;
   start(): void;
   stop(): void;
@@ -49,6 +51,9 @@ const MAX_QUICK_EMPTY_ENDS = 5;
 const QUICK_END_MS = 1000;
 // If the browser never ends after stop(), finish anyway.
 const STOP_TIMEOUT_MS = 2000;
+// iOS bug 326069: audiostart fires but speechstart never does. Give up and
+// point at keyboard dictation instead of hanging silently.
+const STUCK_TIMEOUT_MS = 5500;
 
 // Android Chrome in continuous mode can repeat earlier words in a new final.
 const isAndroid = () => /Android/i.test(globalThis.navigator?.userAgent ?? '');
@@ -62,6 +67,12 @@ const isIOS = () => {
     /iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1)
   );
 };
+
+// iOS 27 WebKit regression (bug 326069): recognition works once per tab, then
+// receives silence. The OS token in the UA is frozen (e.g. "iPhone OS 18_7"),
+// so read the Safari Version token instead, which tracks the iOS major.
+export const isIOS27Plus = (userAgent: string = globalThis.navigator?.userAgent ?? ''): boolean =>
+  /iPhone|iPad|iPod/i.test(userAgent) && Number(userAgent.match(/Version\/(\d+)/)?.[1] ?? 0) >= 27;
 
 // On iOS, a fresh Recognition per round/hold works once after a page load, then
 // silently returns nothing; reusing one instance across holds stays working.
@@ -98,6 +109,7 @@ export function startHoldToTalk(
   let recognition: Recognition | null = null;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
   let stopTimer: ReturnType<typeof setTimeout> | null = null;
+  let stuckTimer: ReturnType<typeof setTimeout> | null = null;
   const androidRepeats = isAndroid();
   let roundStartedAt = 0;
   let quickEmptyEnds = 0;
@@ -111,8 +123,10 @@ export function startHoldToTalk(
   function stopRestart() {
     if (restartTimer !== null) clearTimeout(restartTimer);
     if (stopTimer !== null) clearTimeout(stopTimer);
+    if (stuckTimer !== null) clearTimeout(stuckTimer);
     restartTimer = null;
     stopTimer = null;
+    stuckTimer = null;
   }
 
   function done() {
@@ -156,7 +170,25 @@ export function startHoldToTalk(
       recognition.lang = language;
       recognition.continuous = true;
       recognition.interimResults = true;
+      recognition.onaudiostart = () => {
+        if (!isIOS() || stuckTimer !== null) return;
+        stuckTimer = setTimeout(() => {
+          stuckTimer = null;
+          try {
+            recognition?.abort();
+          } catch {
+            // Already closed.
+          }
+          fail('stuck');
+        }, STUCK_TIMEOUT_MS);
+      };
+      recognition.onspeechstart = () => {
+        if (stuckTimer !== null) clearTimeout(stuckTimer);
+        stuckTimer = null;
+      };
       recognition.onresult = (event) => {
+        if (stuckTimer !== null) clearTimeout(stuckTimer);
+        stuckTimer = null;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
           const text = result?.[0]?.transcript.trim();

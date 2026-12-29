@@ -1,7 +1,7 @@
 // React Native speech shell (issue 162).
 
 export type SpeechLanguage = 'ja-JP' | 'en-US';
-export type SpeechError = 'denied' | 'noSpeech' | 'offline' | 'failed';
+export type SpeechError = 'denied' | 'noSpeech' | 'offline' | 'failed' | 'stuck';
 
 export type HoldSession = {
   release(): void;
@@ -9,6 +9,8 @@ export type HoldSession = {
 };
 
 export const isSpeechAvailable = () => false;
+
+export const isIOS27Plus = (_userAgent?: string): boolean => false;
 
 export const speechLanguageFor = (browserLanguage: string | undefined): SpeechLanguage =>
   browserLanguage?.toLowerCase().startsWith('ja') ? 'ja-JP' : 'en-US';
