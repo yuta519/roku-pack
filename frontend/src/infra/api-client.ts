@@ -109,6 +109,10 @@ export type ApiClient = {
   addExercise(exercise: Exercise, idToken?: string): Promise<Exercise>;
   saveWorkout(workout: Workout, idToken?: string): Promise<void>;
   convertVoiceNotes(workoutId: string, idToken?: string): Promise<{ converted: number }>;
+  transcribeVoice(
+    input: { audioBase64: string; mimeType: string; language: string },
+    idToken?: string,
+  ): Promise<string>;
   deleteWorkout(workoutId: string, idToken?: string): Promise<void>;
   updateWorkoutSets(workoutId: string, sets: WorkoutSet[], idToken?: string): Promise<void>;
   history(idToken?: string): Promise<History>;
@@ -266,6 +270,10 @@ export function createApiClient(options: {
     async convertVoiceNotes(workoutId, idToken) {
       const data = await call('convertVoiceNotes', { workoutId }, idToken);
       return { converted: typeof data.converted === 'number' ? data.converted : 0 };
+    },
+    async transcribeVoice(input, idToken) {
+      const data = await call('transcribeVoice', input, idToken);
+      return typeof data.text === 'string' ? data.text : '';
     },
     async deleteWorkout(workoutId, idToken) {
       await call('deleteWorkout', { workoutId }, idToken);

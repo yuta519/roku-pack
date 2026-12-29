@@ -7,6 +7,7 @@ import { type DraftHandle, MAX_NOTE_LENGTH, type SaveNote } from '@/features/log
 import { TextNoteInput } from '@/features/log/TextNoteInput';
 import { duplicateLine, joinLines, newLine, removeSubmittedLines, type VoiceLine } from '@/features/log/voice-lines';
 import { attachHoldPress } from '@/infra/platform';
+import { services } from '@/infra/services';
 import { isIOS27Plus, isSpeechAvailable, type SpeechLanguage, startHoldToTalk } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
@@ -51,7 +52,8 @@ export function VoiceInput(props: {
   latest.current = { language, onEdit };
   const mic = useRef<ReturnType<typeof createMicHold> | null>(null);
   mic.current ??= createMicHold({
-    start: (handlers) => startHoldToTalk(latest.current.language, handlers),
+    start: (handlers) =>
+      startHoldToTalk(latest.current.language, handlers, (input) => services.api.transcribeVoice(input)),
     now: () => Date.now(),
     addLine: (text) => {
       setLines((current) => [...current, newLine(text)]);
