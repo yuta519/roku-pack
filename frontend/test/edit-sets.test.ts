@@ -1,4 +1,11 @@
-import { appendExerciseSet, buildUpdatedSets, duplicateSetAt, removeSetAt, toEditableSets } from '@/domain/edit-sets';
+import {
+  appendExerciseSet,
+  buildUpdatedSets,
+  duplicateSetAt,
+  removeSetAt,
+  replaceSetExerciseAt,
+  toEditableSets,
+} from '@/domain/edit-sets';
 import { WORKOUT_LIMITS } from '@/domain/limits';
 
 test('toEditableSets sorts by position and formats reps/kg as strings', () => {
@@ -159,6 +166,35 @@ test('buildUpdatedSets re-indexes positions cleanly after add and delete', () =>
       { exercise_id: 'ex1', position: 1, reps: 10, weight_kg: 270 },
       { exercise_id: 'ex1', position: 2, reps: 10, weight_kg: 270 },
       { exercise_id: 'ex3', position: 3, reps: 15, weight_kg: 40 },
+    ],
+  });
+});
+
+test('replaceSetExerciseAt updates exercise metadata while preserving kg and reps', () => {
+  const original = [
+    { exercise_id: 'ex1', exercise: 'Bench press', exercise_ja: 'ベンチプレス', reps: '8', kg: '80' },
+    { exercise_id: 'ex2', exercise: 'Squat', reps: '5', kg: '100' },
+  ];
+  const nextEx = { id: 'ex3', name: 'Incline press', name_ja: 'インクラインプレス', category: 'chest' as const };
+
+  const updated = replaceSetExerciseAt(original, 0, nextEx);
+
+  expect(updated[0]).toEqual({
+    exercise_id: 'ex3',
+    exercise: 'Incline press',
+    exercise_ja: 'インクラインプレス',
+    reps: '8',
+    kg: '80',
+  });
+  expect(updated[1]).toEqual(original[1]);
+  expect(original[0].exercise_id).toBe('ex1');
+  expect(replaceSetExerciseAt(original, -1, nextEx)).toBe(original);
+  expect(replaceSetExerciseAt(original, 5, nextEx)).toBe(original);
+  expect(buildUpdatedSets(updated, 'en-US', 'kg')).toEqual({
+    ok: true,
+    sets: [
+      { exercise_id: 'ex3', position: 1, reps: 8, weight_kg: 80 },
+      { exercise_id: 'ex2', position: 2, reps: 5, weight_kg: 100 },
     ],
   });
 });
