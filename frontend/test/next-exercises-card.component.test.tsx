@@ -76,7 +76,9 @@ function makeHistory(reps: [number, number, number]): WorkoutCard[] {
     date: iso.slice(0, 10),
     started_at: iso,
     finished_at: iso,
-    sets: [{ exercise_id: 'bench', exercise: 'Bench Press', category: 'chest', position: 1, weight_kg: 80, reps: reps[i] }],
+    sets: [
+      { exercise_id: 'bench', exercise: 'Bench Press', category: 'chest', position: 1, weight_kg: 80, reps: reps[i] },
+    ],
     voice_notes: [],
   }));
 }
