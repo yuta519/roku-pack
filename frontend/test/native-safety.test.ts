@@ -97,9 +97,12 @@ describe('native runtime safety (no browser globals)', () => {
   ] as const)('%s platform barrel provides safe native implementations', async (_name, platform) => {
     expect(platform.isOnline()).toBe(true);
     expect(() => platform.onOnline(() => {})()).not.toThrow();
-    expect(await platform.copyText('hello')).toBe(false);
+    expect(await platform.copyText('hello')).toBe(true);
     expect(platform.isSpeechAvailable()).toBe(false);
     expect(platform.phoneSpeechLanguage()).toBe('en-US');
+    await expect(platform.hapticSetSaved()).resolves.toBeUndefined();
+    await expect(platform.hapticPersonalRecord()).resolves.toBeUndefined();
+    await expect(platform.hapticRestDone()).resolves.toBeUndefined();
     expect(platform.isWebPushSupported()).toBe(false);
     expect(await platform.subscribeToWebPush()).toBeNull();
     expect(await platform.unsubscribeFromWebPush()).toBeNull();
