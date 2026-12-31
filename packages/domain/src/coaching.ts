@@ -264,3 +264,52 @@ export function evaluateExerciseProgression(
     easeWeightDisplay: null,
   };
 }
+export type RepRange = {
+  minReps: number;
+  maxReps: number;
+};
+
+export type RepRangeMap = Record<string, RepRange>;
+
+export const DEFAULT_REP_RANGE: RepRange = { minReps: 8, maxReps: 12 };
+
+export const REP_RANGE_PRESETS: readonly RepRange[] = [
+  { minReps: 5, maxReps: 8 },
+  { minReps: 6, maxReps: 10 },
+  { minReps: 8, maxReps: 12 },
+  { minReps: 10, maxReps: 15 },
+];
+
+export function sanitizeRepRange(raw: unknown): RepRange | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const minRaw = (raw as { minReps?: unknown }).minReps;
+  const maxRaw = (raw as { maxReps?: unknown }).maxReps;
+  if (typeof minRaw !== 'number' || typeof maxRaw !== 'number') return null;
+  if (!Number.isFinite(minRaw) || !Number.isFinite(maxRaw)) return null;
+  const minReps = Math.floor(minRaw);
+  const maxReps = Math.floor(maxRaw);
+  if (minReps < 1 || maxReps > 50 || minReps > maxReps) return null;
+  return { minReps, maxReps };
+}
+
+export function sanitizeRepRangeMap(raw: unknown): RepRangeMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: RepRangeMap = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = key.trim();
+    if (!cleanKey) continue;
+    const cleanRange = sanitizeRepRange(value);
+    if (cleanRange) result[cleanKey] = cleanRange;
+  }
+  return result;
+}
+
+export function resolveRepRange(
+  exerciseId: string,
+  overrides?: RepRangeMap,
+  aliases: Record<string, string> = {},
+): RepRange {
+  if (!overrides) return DEFAULT_REP_RANGE;
+  const cid = canonicalId(exerciseId, aliases);
+  return overrides[cid] ?? overrides[exerciseId] ?? DEFAULT_REP_RANGE;
+}
