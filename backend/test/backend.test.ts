@@ -1691,6 +1691,54 @@ describe('community_graph', () => { test('getCommunityState auto-creates tabs an
     expect(t.db.tabs.group_members.slice(1)).toEqual([]);
     expect(t.db.tabs.group_sessions.slice(1)).toEqual([]);
   });
+
+  test('scheduleGroupSession notifies other group members and skips creator and opted-out users', () => {
+    const t = setup();
+    t.call({ action: 'getCommunityState', idToken: TOKENS.a });
+    t.call({ action: 'getCommunityState', idToken: TOKENS.b });
+    const aId = String(t.userIdOf('member-a@example.com'));
+    const bId = String(t.userIdOf('member-b@example.com'));
+
+    t.call({ action: 'toggleFollow', idToken: TOKENS.a, targetUserId: bId });
+    t.call({ action: 'toggleFollow', idToken: TOKENS.b, targetUserId: aId });
+    const grpRes = t.call({ action: 'createGymGroup', idToken: TOKENS.a, name: 'TEST', memberIds: [bId] });
+    expect(grpRes.ok).toBe(true);
+
+    // Clear prior follow notifications so assertions check only the session invite.
+    t.db.tabs.notifications = [backend.TABS.notifications];
+
+    const sesRes = t.call({
+      action: 'scheduleGroupSession',
+      idToken: TOKENS.a,
+      groupId: grpRes.group.id,
+      title: 'Leg Day',
+      date: '2027-01-05',
+      time: '19:00',
+      location: 'Downtown Gym',
+    });
+    expect(sesRes.ok).toBe(true);
+
+    const aNotifs = t.call({ action: 'listNotifications', idToken: TOKENS.a });
+    const bNotifs = t.call({ action: 'listNotifications', idToken: TOKENS.b });
+    expect(aNotifs.notifications).toHaveLength(0);
+    expect(bNotifs.notifications).toHaveLength(1);
+    expect(bNotifs.notifications[0].type).toBe('group_session_invited');
+    expect(bNotifs.notifications[0].actor_id).toBe(aId);
+    expect(bNotifs.notifications[0].message).toContain('Leg Day');
+    expect(bNotifs.notifications[0].message).toContain('TEST');
+
+    // Opt out of friend_activity and verify a second session does not notify member B.
+    t.call({ action: 'updateNotificationPrefs', idToken: TOKENS.b, enabled: true, friend_activity: false, kudos: true, comments: true });
+    t.call({
+      action: 'scheduleGroupSession',
+      idToken: TOKENS.a,
+      groupId: grpRes.group.id,
+      title: 'Push Day',
+      date: '2027-01-06',
+      time: '18:00',
+    });
+    expect(t.call({ action: 'listNotifications', idToken: TOKENS.b }).notifications).toHaveLength(1);
+  });
 });
 describe('open_communities', () => {
   test('getCommunitiesState auto-creates communities and community_events tabs and returns empty arrays', () => {
