@@ -35,7 +35,14 @@ function makeCard(id: string, daysAgo: number, sets: CardSet[]): WorkoutCard {
 }
 
 function makeSet(exerciseId: string, weightKg: number, reps: number): CardSet {
-  return { exercise_id: exerciseId, exercise: 'Bench Press', category: 'chest', position: 1, weight_kg: weightKg, reps };
+  return {
+    exercise_id: exerciseId,
+    exercise: 'Bench Press',
+    category: 'chest',
+    position: 1,
+    weight_kg: weightKg,
+    reps,
+  };
 }
 
 describe('per-exercise rep ranges', () => {
