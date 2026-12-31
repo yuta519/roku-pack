@@ -5,6 +5,7 @@ import {
   DEFAULT_COMMUNITY_STATE,
   deleteGymGroup,
   filterFeedByScope,
+  type GroupSession,
   groupNameForSession,
   isFollowing,
   isSessionPast,
@@ -182,7 +183,7 @@ describe('community graph', () => {
       { id: 'g1', name: 'TEST', memberIds: ['Ryo', 'Taiki'], createdAt: '2026-12-01T00:00:00.000Z' },
       { id: 'g2', name: 'Morning Crew', memberIds: ['Alex'], createdAt: '2026-12-02T00:00:00.000Z' },
     ];
-    const sessions = [
+    const sessions: GroupSession[] = [
       {
         id: 's-past-old',
         groupId: 'g1',
