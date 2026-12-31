@@ -55,6 +55,7 @@ jest.mock('@/ui/styles', () => {
 
 jest.mock('react-native', () => ({
   Image: 'Image',
+  Pressable: 'Pressable',
   Text: 'Text',
   View: 'View',
 }));
