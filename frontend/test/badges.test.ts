@@ -1,4 +1,10 @@
-import { BADGE_DEFINITIONS, computeBadgesAndCollection, computeEvolutionProgress } from '@/domain/badges';
+import {
+  BADGE_DEFINITIONS,
+  computeBadgesAndCollection,
+  computeEvolutionProgress,
+  formatBadgeRemainingLabel,
+  groupBadges,
+} from '@/domain/badges';
 import { computePetState } from '@/domain/pet/pet';
 import type { WorkoutCard } from '@/domain/workout/types';
 
@@ -176,5 +182,30 @@ describe('badges and companion evolution', () => {
       expect(badge?.unlocked).toBe(false);
       expect(badge?.progress).toBe(summary.evolution.level);
     }
+  });
+
+  test('tracks distinct long-term training day milestones and groups badges cleanly', () => {
+    // 10 distinct days + 1 duplicate workout on day 1 -> still 10 distinct training days
+    const workouts = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        makeWorkout(`2026-12-${String(i + 1).padStart(2, '0')}`, [{ category: 'chest', reps: 10, weight_kg: 50 }]),
+      ),
+      makeWorkout('2026-12-01', [{ category: 'back', reps: 10, weight_kg: 50 }]),
+    ];
+
+    const summary = computeBadgesAndCollection(workouts, now);
+    expect(summary.totals.trainingDays).toBe(10);
+    expect(summary.badges.find((b) => b.id === 'days_10')?.unlocked).toBe(true);
+    expect(summary.badges.find((b) => b.id === 'days_50')?.unlocked).toBe(false);
+    expect(summary.badges.find((b) => b.id === 'days_1000')?.target).toBe(1000);
+
+    const groups = groupBadges(summary.badges);
+    expect(groups.map((g) => g.id)).toEqual(['training_days', 'levels', 'workouts_sets', 'strength_consistency']);
+    const daysGroup = groups.find((g) => g.id === 'training_days');
+    expect(daysGroup?.unlockedCount).toBe(1);
+    expect(daysGroup?.totalCount).toBe(6);
+
+    expect(formatBadgeRemainingLabel({ progress: 86, target: 100 }, false)).toBe('86 / 100 · 14 to go');
+    expect(formatBadgeRemainingLabel({ progress: 86, target: 100 }, true)).toBe('86 / 100・あと14');
   });
 });

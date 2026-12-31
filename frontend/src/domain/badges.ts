@@ -22,9 +22,26 @@ export type BadgeId =
   | 'level_15'
   | 'level_20'
   | 'level_30'
-  | 'level_50';
+  | 'level_50'
+  | 'days_10'
+  | 'days_50'
+  | 'days_100'
+  | 'days_250'
+  | 'days_500'
+  | 'days_1000';
 
 export type BadgeCategory = 'milestone' | 'streak' | 'variety' | 'volume';
+
+export type BadgeGroupId = 'training_days' | 'levels' | 'workouts_sets' | 'strength_consistency';
+
+export type BadgeGroup = {
+  id: BadgeGroupId;
+  label: string;
+  labelJa: string;
+  badges: BadgeStatus[];
+  unlockedCount: number;
+  totalCount: number;
+};
 
 export type BadgeDefinition = {
   id: BadgeId;
@@ -88,6 +105,7 @@ export type BadgesAndCollectionSummary = {
     volumeKg: number;
     distinctCategories: number;
     weeklyStreak: number;
+    trainingDays: number;
   };
 };
 
@@ -215,6 +233,66 @@ export const BADGE_DEFINITIONS: readonly BadgeDefinition[] = [
     descriptionJa: 'ユーザーレベル50に到達',
     category: 'milestone',
     target: 50,
+  },
+  {
+    id: 'days_10',
+    title: '10 Training Days',
+    titleJa: 'トレーニング10日',
+    emoji: '🗓️',
+    description: 'Train on 10 distinct days',
+    descriptionJa: '10日間トレーニングを記録',
+    category: 'milestone',
+    target: 10,
+  },
+  {
+    id: 'days_50',
+    title: '50 Training Days',
+    titleJa: 'トレーニング50日',
+    emoji: '📆',
+    description: 'Train on 50 distinct days',
+    descriptionJa: '50日間トレーニングを記録',
+    category: 'milestone',
+    target: 50,
+  },
+  {
+    id: 'days_100',
+    title: '100-Day Club',
+    titleJa: '100日クラブ',
+    emoji: '💯',
+    description: 'Train on 100 distinct days',
+    descriptionJa: '100日間トレーニングを記録',
+    category: 'milestone',
+    target: 100,
+  },
+  {
+    id: 'days_250',
+    title: '250 Training Days',
+    titleJa: 'トレーニング250日',
+    emoji: '🔥',
+    description: 'Train on 250 distinct days',
+    descriptionJa: '250日間トレーニングを記録',
+    category: 'milestone',
+    target: 250,
+  },
+  {
+    id: 'days_500',
+    title: '500 Training Days',
+    titleJa: 'トレーニング500日',
+    emoji: '🏅',
+    description: 'Train on 500 distinct days',
+    descriptionJa: '500日間トレーニングを記録',
+    category: 'milestone',
+    target: 500,
+  },
+  {
+    id: 'days_1000',
+    title: '1,000-Day Legend',
+    titleJa: '1000日レジェンド',
+    emoji: '🏆',
+    description: 'Train on 1,000 distinct days',
+    descriptionJa: '1000日間トレーニングを記録',
+    category: 'milestone',
+    target: 1000,
   },
 ] as const;
 
@@ -347,6 +425,12 @@ export function computeBadgesAndCollection(
   const workoutCount = workouts.length;
   const distinctCategories = categories.size;
   const weeklyStreak = petState.weeklyStreak;
+  const trainingDaysSet = new Set<string>();
+  for (const w of workouts) {
+    const day = (w.date || w.started_at.slice(0, 10)).trim();
+    if (day) trainingDaysSet.add(day);
+  }
+  const trainingDays = trainingDaysSet.size;
 
   const progressFor = (id: BadgeId): number => {
     switch (id) {
@@ -370,6 +454,13 @@ export function computeBadgesAndCollection(
       case 'level_30':
       case 'level_50':
         return evolution.level;
+      case 'days_10':
+      case 'days_50':
+      case 'days_100':
+      case 'days_250':
+      case 'days_500':
+      case 'days_1000':
+        return trainingDays;
     }
   };
 
@@ -454,8 +545,48 @@ export function computeBadgesAndCollection(
       volumeKg,
       distinctCategories,
       weeklyStreak,
+      trainingDays,
     },
   };
 
   return persisted ? mergeBadgeUnlocks(summary, persisted) : summary;
+}
+const BADGE_GROUP_META: readonly { id: BadgeGroupId; label: string; labelJa: string }[] = [
+  { id: 'training_days', label: 'Training Days', labelJa: 'トレーニング日数' },
+  { id: 'levels', label: 'Levels', labelJa: 'レベル' },
+  { id: 'workouts_sets', label: 'Workouts & Sets', labelJa: '回数・セット' },
+  { id: 'strength_consistency', label: 'Strength & Consistency', labelJa: '継続・バランス' },
+];
+
+export function badgeGroupFor(id: BadgeId): BadgeGroupId {
+  if (id.startsWith('days_')) return 'training_days';
+  if (id.startsWith('level_')) return 'levels';
+  if (id === 'first_workout' || id.startsWith('workouts_') || id.startsWith('sets_')) return 'workouts_sets';
+  return 'strength_consistency';
+}
+
+export function groupBadges(badges: readonly BadgeStatus[]): BadgeGroup[] {
+  const byGroup = new Map<BadgeGroupId, BadgeStatus[]>();
+  for (const badge of badges) {
+    const gid = badgeGroupFor(badge.id);
+    const list = byGroup.get(gid) ?? [];
+    list.push(badge);
+    byGroup.set(gid, list);
+  }
+  return BADGE_GROUP_META.map((meta) => {
+    const list = byGroup.get(meta.id) ?? [];
+    return {
+      ...meta,
+      badges: list,
+      unlockedCount: list.filter((item) => item.unlocked).length,
+      totalCount: list.length,
+    };
+  }).filter((group) => group.totalCount > 0);
+}
+
+export function formatBadgeRemainingLabel(badge: Pick<BadgeStatus, 'progress' | 'target'>, isJa: boolean): string {
+  const remaining = Math.max(0, Math.round((badge.target - badge.progress) * 10) / 10);
+  return isJa
+    ? `${badge.progress} / ${badge.target}・あと${remaining}`
+    : `${badge.progress} / ${badge.target} · ${remaining} to go`;
 }
