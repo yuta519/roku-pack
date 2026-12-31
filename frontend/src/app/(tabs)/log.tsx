@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Category } from '@/domain/categories';
+import type { RepRangeMap } from '@/domain/coaching';
 import { isStale, minutesSince, type NewSet, type OpenWorkout } from '@/domain/current-workout';
 import { mergeCatalog, recentExercises } from '@/domain/exercises';
 import { DEFAULT_IDLE_MINUTES, evaluateIdleWorkout } from '@/domain/idle-workout';
@@ -51,6 +52,7 @@ import {
   subscribeWeightUnit,
 } from '@/infra/log-preferences';
 import type { FailedItem, OutboxItem } from '@/infra/outbox';
+import { loadExerciseRepRanges, saveExerciseRepRange, subscribeExerciseRepRanges } from '@/infra/rep-ranges-storage';
 import { AccountChangedError, type SyncResult, services } from '@/infra/services';
 import { isSpeechAvailable, type SpeechLanguage } from '@/infra/speech';
 import { formatMinutes, waitingText } from '@/ui/cards';
@@ -102,6 +104,19 @@ export default function LogScreen() {
   const [guideExercise, setGuideExercise] = useState<ExerciseGuideTarget | null>(null);
   const [focusCategory, setFocusCategory] = useState<Category | null>(null);
   const [skippedExerciseIds, setSkippedExerciseIds] = useState<string[]>([]);
+  const [repRanges, setRepRanges] = useState<RepRangeMap>({});
+
+  useEffect(() => {
+    let active = true;
+    loadExerciseRepRanges().then((loaded) => {
+      if (active) setRepRanges(loaded);
+    });
+    const unsub = subscribeExerciseRepRanges(setRepRanges);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [formPrefill, setFormPrefill] = useState<{
     exercise: Exercise;
@@ -616,6 +631,8 @@ export default function LogScreen() {
                 onOpenGuide={setGuideExercise}
                 onResetSkipped={() => setSkippedExerciseIds([])}
                 onSkipToday={() => setSuggestionsDismissed(true)}
+                historyCards={allWorkouts}
+                repRanges={repRanges}
               />
             ) : (
               <Pressable
@@ -668,6 +685,10 @@ export default function LogScreen() {
                 historyCards={allWorkouts}
                 partner={partner.pet}
                 partnerSkin={partner.activePartnerSkin}
+                repRanges={repRanges}
+                onChangeRepRange={(exerciseId, range) => {
+                  void saveExerciseRepRange(exerciseId, range);
+                }}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}
