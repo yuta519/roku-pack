@@ -382,6 +382,7 @@ export function groupNameForSession(session: Pick<GroupSession, 'groupId'>, grou
   const match = groups.find((g) => g.id === session.groupId);
   return match ? match.name : null;
 }
+
 export type SessionRsvpSummary = {
   going: string[];
   maybe: string[];
