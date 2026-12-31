@@ -1,13 +1,13 @@
 let mockTab: 'people' | 'groups' | 'sessions' = 'groups';
 let mockPastExpanded = false;
-let stateCallIdx = 0;
+let mockStateCallIdx = 0;
 
 jest.mock('react', () => {
   const actual = jest.requireActual('react');
   return {
     ...actual,
     useState: (initial: unknown) => {
-      const idx = stateCallIdx++;
+      const idx = mockStateCallIdx++;
       if (idx === 0) return [mockTab, jest.fn()];
       if (idx === 4) return [mockPastExpanded, jest.fn()];
       return [initial, jest.fn()];
@@ -156,7 +156,7 @@ describe('CommunityModal upcoming/past sessions and group previews', () => {
   };
 
   beforeEach(() => {
-    stateCallIdx = 0;
+    mockStateCallIdx = 0;
     mockTab = 'groups';
     mockPastExpanded = false;
   });
