@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { evaluateExerciseProgression } from '@/domain/coaching';
+import { evaluateExerciseProgression, type RepRangeMap, resolveRepRange } from '@/domain/coaching';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { formatShortDate } from '@/domain/last-time';
 import type { PetProfile } from '@/domain/pet/pet';
@@ -9,6 +9,7 @@ import { computeExerciseProgress, listHistoryExercises } from '@/domain/progress
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import { CoachingTipCard } from '@/features/pet/CoachingTipCard';
 import type { WorkoutCard as Card } from '@/infra/api-client';
+import { loadExerciseRepRanges, saveExerciseRepRange, subscribeExerciseRepRanges } from '@/infra/rep-ranges-storage';
 import type { SpeechLanguage } from '@/infra/speech';
 import { ExerciseGuideModal } from '@/ui/ExerciseGuideModal';
 import { exerciseIcon } from '@/ui/exercise-icons';
@@ -27,6 +28,19 @@ export function ProgressView(props: {
   const styles = useStyles();
   const { t } = useI18n();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [repRanges, setRepRanges] = useState<RepRangeMap>({});
+
+  useEffect(() => {
+    let active = true;
+    loadExerciseRepRanges().then((loaded) => {
+      if (active) setRepRanges(loaded);
+    });
+    const unsub = subscribeExerciseRepRanges(setRepRanges);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   const exercises = useMemo(() => listHistoryExercises(cards, language, aliases), [cards, language, aliases]);
   const [selectedId, setSelectedId] = useState<string | null>(initialExerciseId ?? null);
@@ -51,10 +65,16 @@ export function ProgressView(props: {
     () => (selectedId ? computeExerciseProgress(cards, selectedId, aliases) : null),
     [cards, selectedId, aliases],
   );
-  const coaching = useMemo(
-    () => (selectedId ? evaluateExerciseProgression(cards, selectedId, { unit: weightUnit, aliases }) : null),
-    [cards, selectedId, weightUnit, aliases],
-  );
+  const coaching = useMemo(() => {
+    if (!selectedId) return null;
+    const range = resolveRepRange(selectedId, repRanges, aliases);
+    return evaluateExerciseProgression(cards, selectedId, {
+      unit: weightUnit,
+      aliases,
+      targetMinReps: range.minReps,
+      targetMaxReps: range.maxReps,
+    });
+  }, [cards, selectedId, weightUnit, aliases, repRanges]);
 
   if (exercises.length === 0) {
     return (
@@ -150,7 +170,19 @@ export function ProgressView(props: {
             </View>
           </View>
 
-          <CoachingTipCard coaching={coaching} partner={partner} skin={partner?.skin} />
+          <CoachingTipCard
+            coaching={coaching}
+            partner={partner}
+            skin={partner?.skin}
+            onChangeRepRange={
+              selectedId
+                ? (range) => {
+                    const cid = aliases[selectedId] ?? selectedId;
+                    void saveExerciseRepRange(cid, range);
+                  }
+                : undefined
+            }
+          />
 
           <View style={styles.card}>
             <Text style={styles.dayTitle}>{t('progression')}</Text>
