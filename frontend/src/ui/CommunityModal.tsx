@@ -354,15 +354,15 @@ export function CommunityModal(props: {
                             >
                               <Text style={styles.chipText}>{t('friendsScheduleForGroup')}</Text>
                             </Pressable>
-                          {g.createdByIsYou !== false && (
-                            <Pressable
-                              accessibilityRole="button"
-                              style={styles.chip}
-                              onPress={() => void handleDeleteGroup(g.id)}
-                            >
-                              <Text style={styles.chipText}>{t('delete')}</Text>
-                            </Pressable>
-                          )}
+                            {g.createdByIsYou !== false && (
+                              <Pressable
+                                accessibilityRole="button"
+                                style={styles.chip}
+                                onPress={() => void handleDeleteGroup(g.id)}
+                              >
+                                <Text style={styles.chipText}>{t('delete')}</Text>
+                              </Pressable>
+                            )}
                           </View>
                         </View>
                       );
