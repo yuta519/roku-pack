@@ -294,3 +294,91 @@ export function setSessionRsvp(
     sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, rsvps: { ...s.rsvps, [memberId]: status } } : s)),
   };
 }
+
+export function parseSessionTimestamp(session: Pick<GroupSession, 'date' | 'time'>): number | null {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(session.date.trim());
+  if (!dateMatch) return null;
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+
+  let hour = 23;
+  let minute = 59;
+  const timeRaw = session.time.trim();
+  if (timeRaw) {
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(timeRaw);
+    if (timeMatch) {
+      const h = Number(timeMatch[1]);
+      const m = Number(timeMatch[2]);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        hour = h;
+        minute = m;
+      }
+    }
+  }
+
+  const d = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+    return null;
+  }
+  return d.getTime();
+}
+
+export function isSessionPast(session: Pick<GroupSession, 'date' | 'time'>, now: Date = new Date()): boolean {
+  const ts = parseSessionTimestamp(session);
+  if (ts === null) return false;
+  return ts < now.getTime();
+}
+
+export function splitSessionsByTime(
+  sessions: GroupSession[],
+  now: Date = new Date(),
+): { upcoming: GroupSession[]; past: GroupSession[] } {
+  const nowMs = now.getTime();
+  const upcoming: { s: GroupSession; ts: number | null }[] = [];
+  const past: { s: GroupSession; ts: number }[] = [];
+
+  for (const s of sessions) {
+    const ts = parseSessionTimestamp(s);
+    if (ts !== null && ts < nowMs) {
+      past.push({ s, ts });
+    } else {
+      upcoming.push({ s, ts });
+    }
+  }
+
+  upcoming.sort((a, b) => {
+    if (a.ts === null && b.ts === null) return a.s.createdAt.localeCompare(b.s.createdAt);
+    if (a.ts === null) return 1;
+    if (b.ts === null) return -1;
+    if (a.ts !== b.ts) return a.ts - b.ts;
+    return a.s.createdAt.localeCompare(b.s.createdAt);
+  });
+
+  past.sort((a, b) => {
+    if (a.ts !== b.ts) return b.ts - a.ts;
+    return b.s.createdAt.localeCompare(a.s.createdAt);
+  });
+
+  return {
+    upcoming: upcoming.map((item) => item.s),
+    past: past.map((item) => item.s),
+  };
+}
+
+export function nextUpcomingSessionForGroup(
+  sessions: GroupSession[],
+  groupId: string,
+  now: Date = new Date(),
+): GroupSession | null {
+  const { upcoming } = splitSessionsByTime(
+    sessions.filter((s) => s.groupId === groupId),
+    now,
+  );
+  return upcoming[0] ?? null;
+}
+
+export function groupNameForSession(session: Pick<GroupSession, 'groupId'>, groups: GymGroup[]): string | null {
+  const match = groups.find((g) => g.id === session.groupId);
+  return match ? match.name : null;
+}

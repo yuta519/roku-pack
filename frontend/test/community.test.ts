@@ -5,11 +5,17 @@ import {
   DEFAULT_COMMUNITY_STATE,
   deleteGymGroup,
   filterFeedByScope,
+  type GroupSession,
+  groupNameForSession,
   isFollowing,
+  isSessionPast,
+  nextUpcomingSessionForGroup,
+  parseSessionTimestamp,
   removeGroupMember,
   sanitizeCommunityState,
   scheduleGroupSession,
   setSessionRsvp,
+  splitSessionsByTime,
   toggleFollow,
 } from '@/domain/community';
 import type { FeedItem } from '@/domain/workout/types';
@@ -156,5 +162,77 @@ describe('community graph', () => {
     });
     expect(clean).not.toHaveProperty('email');
     expect(clean).not.toHaveProperty('google_sub');
+  });
+
+  test('parses session timestamps and identifies past vs upcoming sessions', () => {
+    const now = new Date(2026, 11, 31, 12, 0, 0, 0);
+    expect(parseSessionTimestamp({ date: '2026-12-28', time: '19:00' })).not.toBeNull();
+    expect(parseSessionTimestamp({ date: '2026-02-31', time: '10:00' })).toBeNull();
+    expect(parseSessionTimestamp({ date: 'invalid', time: '10:00' })).toBeNull();
+
+    expect(isSessionPast({ date: '2026-12-28', time: '19:00' }, now)).toBe(true);
+    expect(isSessionPast({ date: '2026-12-31', time: '11:59' }, now)).toBe(true);
+    expect(isSessionPast({ date: '2026-12-31', time: '12:00' }, now)).toBe(false);
+    expect(isSessionPast({ date: '2027-01-03', time: '09:00' }, now)).toBe(false);
+    expect(isSessionPast({ date: 'tbd', time: '' }, now)).toBe(false);
+  });
+
+  test('splits sessions into sorted upcoming and past arrays and finds next group session', () => {
+    const now = new Date(2026, 11, 31, 12, 0, 0, 0);
+    const groups = [
+      { id: 'g1', name: 'TEST', memberIds: ['Ryo', 'Taiki'], createdAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'g2', name: 'Morning Crew', memberIds: ['Alex'], createdAt: '2026-12-02T00:00:00.000Z' },
+    ];
+    const sessions: GroupSession[] = [
+      {
+        id: 's-past-old',
+        groupId: 'g1',
+        title: 'Old Bench',
+        date: '2026-12-20',
+        time: '18:00',
+        location: '',
+        rsvps: { You: 'going' as const },
+        createdAt: '2026-12-10T00:00:00.000Z',
+      },
+      {
+        id: 's-past-new',
+        groupId: 'g1',
+        title: 'Last Squats',
+        date: '2026-12-28',
+        time: '19:00',
+        location: '',
+        rsvps: { You: 'maybe' as const },
+        createdAt: '2026-12-20T00:00:00.000Z',
+      },
+      {
+        id: 's-up-late',
+        groupId: 'g1',
+        title: 'Later Pull',
+        date: '2027-01-10',
+        time: '19:00',
+        location: '',
+        rsvps: {},
+        createdAt: '2026-12-21T00:00:00.000Z',
+      },
+      {
+        id: 's-up-soon',
+        groupId: 'g1',
+        title: 'Next Push',
+        date: '2027-01-02',
+        time: '08:30',
+        location: 'Downtown Gym',
+        rsvps: { You: 'going' as const },
+        createdAt: '2026-12-22T00:00:00.000Z',
+      },
+    ];
+
+    const split = splitSessionsByTime(sessions, now);
+    expect(split.upcoming.map((s) => s.id)).toEqual(['s-up-soon', 's-up-late']);
+    expect(split.past.map((s) => s.id)).toEqual(['s-past-new', 's-past-old']);
+
+    expect(nextUpcomingSessionForGroup(sessions, 'g1', now)?.id).toBe('s-up-soon');
+    expect(nextUpcomingSessionForGroup(sessions, 'g2', now)).toBeNull();
+    expect(groupNameForSession(sessions[0], groups)).toBe('TEST');
+    expect(groupNameForSession({ groupId: 'missing' }, groups)).toBeNull();
   });
 });
