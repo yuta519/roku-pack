@@ -472,6 +472,20 @@ export const EN = {
   guideFormSteps: 'Form steps',
   guidePartnerTips: 'Coaching tips',
   guideYourStats: 'Your stats',
+
+  // Partner Coaching
+  coachingPartnerFallback: 'Partner',
+  coachingBadgeBump: 'Ready to bump',
+  coachingBadgeBuild: 'Keep building',
+  coachingBadgeHold: 'Hold or ease',
+  coachingBumpTitle: 'Try {weight} {unit} × {reps}',
+  coachingBumpHint: 'Top of range locked in across recent sessions.',
+  coachingBuildTitle: 'Beat {reps} reps at {weight} {unit}',
+  coachingBuildHint: '+{delta} rep to push forward next session.',
+  coachingHoldTitle: 'Hold {weight} {unit} · ease {ease} {unit}',
+  coachingHoldHint: 'Reps stalled recently — recover cleanly.',
+  coachingChartLabel: 'Recent 3-session rep climb',
+  repsShort: 'reps',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -939,6 +953,20 @@ export const JA: Record<I18nKey, string> = {
   guideFormSteps: 'フォーム手順',
   guidePartnerTips: 'コツ・注意点',
   guideYourStats: 'あなたの記録',
+
+  // Partner Coaching
+  coachingPartnerFallback: 'パートナー',
+  coachingBadgeBump: '増量OK',
+  coachingBadgeBuild: '継続アップ',
+  coachingBadgeHold: '据え置き・軽減',
+  coachingBumpTitle: '次は {weight} {unit} × {reps}',
+  coachingBumpHint: '目標回数にしっかり届きました。',
+  coachingBuildTitle: '{weight} {unit} で {reps} 回を目指そう',
+  coachingBuildHint: 'あと +{delta} 回で一歩前進です。',
+  coachingHoldTitle: '{weight} {unit} 維持 · 軽減 {ease} {unit}',
+  coachingHoldHint: '直近で伸びが止まっています。無理せず整えましょう。',
+  coachingChartLabel: '直近3回のレップ推移',
+  repsShort: '回',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {

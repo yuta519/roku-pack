@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { evaluateExerciseProgression } from '@/domain/coaching';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { formatShortDate } from '@/domain/last-time';
 import type { PetProfile } from '@/domain/pet/pet';
 import { computeExerciseProgress, listHistoryExercises } from '@/domain/progress';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
+import { CoachingTipCard } from '@/features/pet/CoachingTipCard';
 import type { WorkoutCard as Card } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { ExerciseGuideModal } from '@/ui/ExerciseGuideModal';
@@ -48,6 +50,10 @@ export function ProgressView(props: {
   const progress = useMemo(
     () => (selectedId ? computeExerciseProgress(cards, selectedId, aliases) : null),
     [cards, selectedId, aliases],
+  );
+  const coaching = useMemo(
+    () => (selectedId ? evaluateExerciseProgression(cards, selectedId, { unit: weightUnit, aliases }) : null),
+    [cards, selectedId, weightUnit, aliases],
   );
 
   if (exercises.length === 0) {
@@ -143,6 +149,8 @@ export function ProgressView(props: {
               </View>
             </View>
           </View>
+
+          <CoachingTipCard coaching={coaching} partner={partner} skin={partner?.skin} />
 
           <View style={styles.card}>
             <Text style={styles.dayTitle}>{t('progression')}</Text>
