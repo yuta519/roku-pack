@@ -1,4 +1,5 @@
 export * from './categories';
+export * from './coaching';
 export * from './exercises';
 export * from './limits';
 export * from './pet/pet';
