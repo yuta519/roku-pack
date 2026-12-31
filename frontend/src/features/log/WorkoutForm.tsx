@@ -1,7 +1,7 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { categoryName } from '@/domain/categories';
-import { evaluateExerciseProgression } from '@/domain/coaching';
+import { evaluateExerciseProgression, type RepRange, type RepRangeMap, resolveRepRange } from '@/domain/coaching';
 import type { NewSet } from '@/domain/current-workout';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { formatPastSet, formatShortDate, type LastTime, lastSetNumbered } from '@/domain/last-time';
@@ -54,6 +54,8 @@ export function WorkoutForm(props: {
   historyCards?: WorkoutCard[];
   partner?: PetProfile | null;
   partnerSkin?: PartnerSkinId;
+  repRanges?: RepRangeMap;
+  onChangeRepRange?: (exerciseId: string, range: RepRange) => void;
 }) {
   const {
     catalog,
@@ -74,6 +76,8 @@ export function WorkoutForm(props: {
     historyCards = [],
     partner,
     partnerSkin,
+    repRanges,
+    onChangeRepRange,
   } = props;
   const styles = useStyles();
   const theme = useTheme();
@@ -224,7 +228,15 @@ export function WorkoutForm(props: {
         const last = picked ? lastTime.get(aliases[picked.id] ?? picked.id) : undefined;
         const coaching =
           picked && historyCards.length > 0
-            ? evaluateExerciseProgression(historyCards, picked.id, { unit: weightUnit, aliases })
+            ? (() => {
+                const range = resolveRepRange(picked.id, repRanges, aliases);
+                return evaluateExerciseProgression(historyCards, picked.id, {
+                  unit: weightUnit,
+                  aliases,
+                  targetMinReps: range.minReps,
+                  targetMaxReps: range.maxReps,
+                });
+              })()
             : null;
         return (
           <View key={exercise.id} style={styles.card}>
@@ -289,7 +301,18 @@ export function WorkoutForm(props: {
                 onAdd={onAddExercise}
               />
             )}
-            {coaching && <CoachingTipCard coaching={coaching} partner={partner} skin={partnerSkin} />}
+            {coaching && (
+              <CoachingTipCard
+                coaching={coaching}
+                partner={partner}
+                skin={partnerSkin}
+                onChangeRepRange={
+                  picked && onChangeRepRange
+                    ? (range) => onChangeRepRange(aliases[picked.id] ?? picked.id, range)
+                    : undefined
+                }
+              />
+            )}
             {last && (
               <View style={styles.lastTimeBox}>
                 <View style={styles.lastTimeHeader}>
