@@ -5,8 +5,8 @@ import {
   type RepRangeMap,
   resolveRepRange,
 } from '@/domain/coaching';
-import type { WeightUnit } from '@/domain/weight-unit';
 import type { WorkoutItem } from '@/domain/current-workout';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { Exercise, WorkoutCard } from '@/infra/api-client';
 
 export const SUGGESTION_CATEGORIES: readonly Category[] = [
