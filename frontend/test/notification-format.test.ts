@@ -1,4 +1,4 @@
-import { formatNotificationMessage } from '@/domain/notification-format';
+import { formatNotificationMessage, notificationTarget } from '@/domain/notification-format';
 
 describe('formatNotificationMessage', () => {
   test('formats workout_logged in EN and JA', () => {
@@ -74,5 +74,54 @@ describe('formatNotificationMessage', () => {
     expect(
       formatNotificationMessage({ type: 'system_alert', actor_name: 'Ryo', message: 'Custom raw text' }, 'ja-JP'),
     ).toBe('Custom raw text');
+  });
+});
+describe('notificationTarget', () => {
+  test('routes reactions, kudos, and comments to /history with optional workoutId', () => {
+    expect(notificationTarget({ type: 'kudos', workout_id: 'w1', actor_id: 'u2', message: 'Ryo reacted 🔥' })).toEqual({
+      pathname: '/history',
+      workoutId: 'w1',
+    });
+    expect(notificationTarget({ type: 'reaction', message: 'Ryo reacted' })).toEqual({
+      pathname: '/history',
+    });
+    expect(notificationTarget({ type: 'comments', workout_id: 'w2', message: 'Taiki commented: nice' })).toEqual({
+      pathname: '/history',
+      workoutId: 'w2',
+    });
+    expect(notificationTarget({ type: 'comment', workout_id: '  ', message: 'Taiki commented' })).toEqual({
+      pathname: '/history',
+    });
+  });
+
+  test('routes friend workout and follow notifications to /activity', () => {
+    expect(
+      notificationTarget({
+        type: 'friend_activity',
+        workout_id: 'w9',
+        actor_id: 'u3',
+        message: 'Ryo logged a workout',
+      }),
+    ).toEqual({
+      pathname: '/activity',
+      workoutId: 'w9',
+      actorId: 'u3',
+    });
+    expect(notificationTarget({ type: 'workout_logged', message: 'Taiki logged a workout' })).toEqual({
+      pathname: '/activity',
+    });
+    expect(
+      notificationTarget({ type: 'friend_activity', actor_id: 'u4', message: 'Ryo started following you' }),
+    ).toEqual({
+      pathname: '/activity',
+      actorId: 'u4',
+    });
+    expect(notificationTarget({ type: 'friend_activity', message: 'Something else' })).toEqual({
+      pathname: '/activity',
+    });
+  });
+
+  test('returns null for unknown notification types', () => {
+    expect(notificationTarget({ type: 'system_alert', message: 'Custom raw text' })).toBeNull();
   });
 });

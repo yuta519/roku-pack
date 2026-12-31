@@ -50,3 +50,38 @@ export function formatNotificationMessage(
       return n.message;
   }
 }
+
+export type NotificationTarget =
+  { pathname: '/history'; workoutId?: string } | { pathname: '/activity'; workoutId?: string; actorId?: string } | null;
+
+export function notificationTarget(n: {
+  type: string;
+  workout_id?: string;
+  actor_id?: string;
+  message: string;
+}): NotificationTarget {
+  const workoutId = n.workout_id?.trim() || undefined;
+  const actorId = n.actor_id?.trim() || undefined;
+
+  switch (n.type) {
+    case 'reaction':
+    case 'kudos':
+    case 'comment':
+    case 'comments':
+      return { pathname: '/history', ...(workoutId ? { workoutId } : {}) };
+    case 'workout_logged':
+      return { pathname: '/activity', ...(workoutId ? { workoutId } : {}), ...(actorId ? { actorId } : {}) };
+    case 'follow':
+      return { pathname: '/activity', ...(actorId ? { actorId } : {}) };
+    case 'friend_activity':
+      if (/started following you/i.test(n.message)) {
+        return { pathname: '/activity', ...(actorId ? { actorId } : {}) };
+      }
+      if (/logged a workout/i.test(n.message)) {
+        return { pathname: '/activity', ...(workoutId ? { workoutId } : {}), ...(actorId ? { actorId } : {}) };
+      }
+      return { pathname: '/activity' };
+    default:
+      return null;
+  }
+}
