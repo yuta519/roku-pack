@@ -1,4 +1,10 @@
-import { BADGE_DEFINITIONS, computeBadgesAndCollection, computeEvolutionProgress, formatBadgeRemainingLabel, groupBadges } from '@/domain/badges';
+import {
+  BADGE_DEFINITIONS,
+  computeBadgesAndCollection,
+  computeEvolutionProgress,
+  formatBadgeRemainingLabel,
+  groupBadges,
+} from '@/domain/badges';
 import { computePetState } from '@/domain/pet/pet';
 import type { WorkoutCard } from '@/domain/workout/types';
 
