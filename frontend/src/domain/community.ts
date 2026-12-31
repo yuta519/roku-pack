@@ -382,3 +382,47 @@ export function groupNameForSession(session: Pick<GroupSession, 'groupId'>, grou
   const match = groups.find((g) => g.id === session.groupId);
   return match ? match.name : null;
 }
+export type SessionRsvpSummary = {
+  going: string[];
+  maybe: string[];
+  declined: string[];
+  pending: string[];
+};
+
+export function summarizeSessionRsvps(
+  session: Pick<GroupSession, 'groupId' | 'rsvps'>,
+  groups: GymGroup[],
+  viewerHandle?: string,
+): SessionRsvpSummary {
+  const group = groups.find((g) => g.id === session.groupId);
+  const rosterSet = new Set<string>();
+  if (group) {
+    for (const id of group.memberIds) {
+      const cleaned = cleanHandle(id);
+      if (cleaned) rosterSet.add(cleaned);
+    }
+  }
+  for (const id of Object.keys(session.rsvps)) {
+    const cleaned = cleanHandle(id);
+    if (cleaned) rosterSet.add(cleaned);
+  }
+  const viewer = cleanHandle(viewerHandle ?? '');
+  if (viewer && group) {
+    rosterSet.add(viewer);
+  }
+
+  const going: string[] = [];
+  const maybe: string[] = [];
+  const declined: string[] = [];
+  const pending: string[] = [];
+
+  for (const id of Array.from(rosterSet).sort((a, b) => a.localeCompare(b))) {
+    const status = session.rsvps[id];
+    if (status === 'going') going.push(id);
+    else if (status === 'maybe') maybe.push(id);
+    else if (status === 'declined') declined.push(id);
+    else pending.push(id);
+  }
+
+  return { going, maybe, declined, pending };
+}
