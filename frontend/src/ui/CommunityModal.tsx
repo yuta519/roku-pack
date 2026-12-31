@@ -484,4 +484,4 @@ export function CommunityModal(props: {
       </View>
     </Modal>
   );
-      }
+}
