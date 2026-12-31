@@ -4,7 +4,7 @@ import { createHookHarness } from './component-harness';
 const mockHooks = createHookHarness();
 const mockPush = jest.fn();
 const mockLoadNotifications = jest.fn();
-const mockMarkNotificationsRead = jest.fn(async () => ({ result: 'done' }));
+const mockMarkNotificationsRead = jest.fn(async (_payload: unknown) => ({ result: 'done' }));
 
 jest.mock('expo-router', () => ({
   router: { push: (target: unknown) => mockPush(target) },
