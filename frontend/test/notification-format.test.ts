@@ -125,17 +125,17 @@ describe('notificationTarget', () => {
     expect(notificationTarget({ type: 'system_alert', message: 'Custom raw text' })).toBeNull();
   });
 
-test('formats and routes group_session_invited notifications in EN and JA', () => {
-const sample = {
-type: 'group_session_invited',
-actor_id: 'u-ryo',
-actor_name: 'Ryo',
-message: 'Ryo scheduled "Leg Day" for TEST (2027-01-05 19:00) — tap to RSVP',
-};
-expect(formatNotificationMessage(sample, 'en-US')).toBe(sample.message);
-expect(formatNotificationMessage(sample, 'ja-JP')).toBe(
-'Ryoさんが「TEST」の合トレ「Leg Day」（2027-01-05 19:00）を予定しました。出欠を回答してください。',
-);
-expect(notificationTarget(sample)).toEqual({ pathname: '/activity', actorId: 'u-ryo' });
-});
+  test('formats and routes group_session_invited notifications in EN and JA', () => {
+    const sample = {
+      type: 'group_session_invited',
+      actor_id: 'u-ryo',
+      actor_name: 'Ryo',
+      message: 'Ryo scheduled "Leg Day" for TEST (2027-01-05 19:00) — tap to RSVP',
+    };
+    expect(formatNotificationMessage(sample, 'en-US')).toBe(sample.message);
+    expect(formatNotificationMessage(sample, 'ja-JP')).toBe(
+      'Ryoさんが「TEST」の合トレ「Leg Day」（2027-01-05 19:00）を予定しました。出欠を回答してください。',
+    );
+    expect(notificationTarget(sample)).toEqual({ pathname: '/activity', actorId: 'u-ryo' });
+  });
 });
