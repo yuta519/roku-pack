@@ -1,3 +1,9 @@
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => undefined),
+  removeItem: jest.fn(async () => undefined),
+}));
+
 let mockTab: 'people' | 'groups' | 'sessions' = 'groups';
 let mockPastExpanded = false;
 let mockStateCallIdx = 0;
