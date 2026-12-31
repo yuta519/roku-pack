@@ -1,9 +1,12 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { categoryName } from '@/domain/categories';
+import { evaluateExerciseProgression } from '@/domain/coaching';
 import type { NewSet } from '@/domain/current-workout';
 import { exerciseDisplayName } from '@/domain/exercises';
 import { formatPastSet, formatShortDate, type LastTime, lastSetNumbered } from '@/domain/last-time';
+import type { PetProfile } from '@/domain/pet/pet';
+import type { PartnerSkinId } from '@/domain/pet/skins';
 import { toDisplayWeight, type WeightUnit } from '@/domain/weight-unit';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseFormDraft, serializeFormDraft, useDraftAutosave } from '@/features/log/draft-storage';
@@ -23,7 +26,8 @@ import {
   undoAfterChange,
   undoLastTime,
 } from '@/features/log/workout-form';
-import type { Exercise } from '@/infra/api-client';
+import { CoachingTipCard } from '@/features/pet/CoachingTipCard';
+import type { Exercise, WorkoutCard } from '@/infra/api-client';
 import type { SpeechLanguage } from '@/infra/speech';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
@@ -47,6 +51,9 @@ export function WorkoutForm(props: {
   draftKey?: string;
   prefillRequest?: { exercise: Exercise; token: number; overrideWeightKg?: number; overrideReps?: number } | null;
   repeatTemplate?: { token: number; exercises: FormExercise[] } | null;
+  historyCards?: WorkoutCard[];
+  partner?: PetProfile | null;
+  partnerSkin?: PartnerSkinId;
 }) {
   const {
     catalog,
@@ -64,6 +71,9 @@ export function WorkoutForm(props: {
     draftKey,
     prefillRequest,
     repeatTemplate,
+    historyCards = [],
+    partner,
+    partnerSkin,
   } = props;
   const styles = useStyles();
   const theme = useTheme();
@@ -212,6 +222,10 @@ export function WorkoutForm(props: {
       {exercises.map((exercise, exerciseIndex) => {
         const picked = exercise.exercise;
         const last = picked ? lastTime.get(aliases[picked.id] ?? picked.id) : undefined;
+        const coaching =
+          picked && historyCards.length > 0
+            ? evaluateExerciseProgression(historyCards, picked.id, { unit: weightUnit, aliases })
+            : null;
         return (
           <View key={exercise.id} style={styles.card}>
             <View style={styles.exerciseRow}>
@@ -275,6 +289,7 @@ export function WorkoutForm(props: {
                 onAdd={onAddExercise}
               />
             )}
+            {coaching && <CoachingTipCard coaching={coaching} partner={partner} skin={partnerSkin} />}
             {last && (
               <View style={styles.lastTimeBox}>
                 <View style={styles.lastTimeHeader}>
