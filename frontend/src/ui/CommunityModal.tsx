@@ -6,10 +6,14 @@ import {
   computeMutualFriends,
   createGymGroup,
   deleteGymGroup,
+  type GroupSession,
+  groupNameForSession,
   isFollowing,
+  nextUpcomingSessionForGroup,
   type RsvpStatus,
   scheduleGroupSession,
   setSessionRsvp,
+  splitSessionsByTime,
   toggleFollow,
 } from '@/domain/community';
 import { Avatar } from '@/ui/Avatar';
@@ -25,6 +29,7 @@ export function CommunityModal(props: {
   memberHandles: string[];
   viewerHandle: string;
   state: CommunityState;
+  now?: Date;
   onChange: (next: CommunityState) => void;
   onToggleFollow?: (handle: string) => void;
   onCreateGroup?: (input: { name: string; memberIds: string[] }) => Promise<boolean> | boolean;
@@ -44,6 +49,7 @@ export function CommunityModal(props: {
     memberHandles,
     viewerHandle,
     state,
+    now,
     onChange,
     onToggleFollow,
     onCreateGroup,
@@ -64,6 +70,7 @@ export function CommunityModal(props: {
   const [groupName, setGroupName] = useState('');
   const [selectedMutuals, setSelectedMutuals] = useState<string[]>([]);
   const [friendsDropdownOpen, setFriendsDropdownOpen] = useState(false);
+  const [pastExpanded, setPastExpanded] = useState(false);
   const [sessionTitle, setSessionTitle] = useState('');
   const [sessionDate, setSessionDate] = useState('');
   const [sessionTime, setSessionTime] = useState('');
@@ -71,6 +78,8 @@ export function CommunityModal(props: {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
 
+  const currentNow = now ?? new Date();
+  const { upcoming: upcomingSessions, past: pastSessions } = splitSessionsByTime(state.sessions, currentNow);
   const mutuals = computeMutualFriends(state.followingIds, state.followerIds);
   const mutualSet = new Set(mutuals);
   const friendsSummary =
@@ -88,6 +97,73 @@ export function CommunityModal(props: {
     paddingVertical: 8,
     fontSize: 14,
   };
+
+  function rsvpLabel(status?: RsvpStatus): string {
+    if (status === 'going') return t('clubsRsvpGoing');
+    if (status === 'maybe') return t('clubsRsvpMaybe');
+    if (status === 'declined') return t('clubsRsvpDeclined');
+    return t('friendsRsvpNone');
+  }
+
+  function renderSessionCard(s: GroupSession, isPast: boolean) {
+    const myRsvp = s.rsvps[viewerHandle];
+    const groupNameLabel = groupNameForSession(s, state.groups);
+    return (
+      <View
+        key={s.id}
+        style={[
+          styles.notifRow,
+          { flexDirection: 'column', alignItems: 'stretch', gap: 6 },
+          isPast && styles.sessionCardPast,
+        ]}
+      >
+        <View style={styles.sessionCardHeader}>
+          <Text style={[styles.notifMessage, { flex: 1 }]} numberOfLines={2}>
+            {s.title}
+          </Text>
+          <View style={[styles.sessionStatusBadge, isPast ? styles.sessionStatusPast : styles.sessionStatusUpcoming]}>
+            <Text style={[styles.sessionStatusText, { color: isPast ? theme.muted : theme.accent }]}>
+              {isPast ? t('friendsStatusPast') : t('friendsStatusUpcoming')}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.sessionMetaRow}>
+          {groupNameLabel ? (
+            <View style={styles.sessionGroupBadge}>
+              <Text style={styles.sessionGroupBadgeText}>{groupNameLabel}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.notifMeta}>
+            {s.date} {s.time}
+            {s.location ? ` · ${s.location}` : ''}
+          </Text>
+        </View>
+        {isPast ? (
+          <View style={styles.sessionMetaRow}>
+            <View style={[styles.sessionStatusBadge, styles.sessionStatusPast]}>
+              <Text style={[styles.sessionStatusText, { color: theme.muted }]}>{rsvpLabel(myRsvp)}</Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.chips}>
+            {(['going', 'maybe', 'declined'] as RsvpStatus[]).map((status) => (
+              <Pressable
+                key={status}
+                accessibilityRole="button"
+                style={[styles.chip, myRsvp === status && styles.chipSelected]}
+                onPress={() => {
+                  if (onRsvpSession) void onRsvpSession(s.id, status);
+                  else onChange(setSessionRsvp(state, s.id, viewerHandle, status));
+                }}
+              >
+                <Text style={[styles.chipText, myRsvp === status && styles.chipTextSelected]}>{rsvpLabel(status)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  }
 
   async function handleCreateGroup() {
     if (creatingGroup) return;
@@ -223,23 +299,37 @@ export function CommunityModal(props: {
                   {state.groups.length === 0 ? (
                     <Text style={styles.notifMeta}>{t('friendsNoGroups')}</Text>
                   ) : (
-                    state.groups.map((g) => (
-                      <View key={g.id} style={styles.notifRow}>
-                        <View style={styles.notifBody}>
-                          <Text style={styles.notifMessage}>{g.name}</Text>
-                          <Text style={styles.notifMeta}>{g.memberIds.join(', ')}</Text>
+                    state.groups.map((g) => {
+                      const nextSession = nextUpcomingSessionForGroup(state.sessions, g.id, currentNow);
+                      return (
+                        <View key={g.id} style={styles.notifRow}>
+                          <View style={styles.notifBody}>
+                            <Text style={styles.notifMessage}>{g.name}</Text>
+                            <Text style={styles.notifMeta}>{g.memberIds.join(', ')}</Text>
+                            {nextSession ? (
+                              <Text style={styles.sessionPreviewText} numberOfLines={1}>
+                                {t('friendsNextSessionPreview', {
+                                  title: nextSession.title,
+                                  date: nextSession.date,
+                                  time: nextSession.time,
+                                })}
+                              </Text>
+                            ) : (
+                              <Text style={styles.notifMeta}>{t('friendsNoUpcomingSession')}</Text>
+                            )}
+                          </View>
+                          {g.createdByIsYou !== false && (
+                            <Pressable
+                              accessibilityRole="button"
+                              style={styles.chip}
+                              onPress={() => void handleDeleteGroup(g.id)}
+                            >
+                              <Text style={styles.chipText}>{t('delete')}</Text>
+                            </Pressable>
+                          )}
                         </View>
-                        {g.createdByIsYou !== false && (
-                          <Pressable
-                            accessibilityRole="button"
-                            style={styles.chip}
-                            onPress={() => void handleDeleteGroup(g.id)}
-                          >
-                            <Text style={styles.chipText}>{t('delete')}</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    ))
+                      );
+                    })
                   )}
                 </View>
 
@@ -325,48 +415,31 @@ export function CommunityModal(props: {
               <View style={{ gap: 12 }}>
                 <View style={styles.notifSection}>
                   <Text style={styles.notifSectionTitle}>
-                    {t('friendsUpcomingSessions', { count: state.sessions.length })}
+                    {t('friendsUpcomingSessions', { count: upcomingSessions.length })}
                   </Text>
-                  {state.sessions.length === 0 ? (
-                    <Text style={styles.notifMeta}>{t('friendsNoSessions')}</Text>
+                  {upcomingSessions.length === 0 ? (
+                    <Text style={styles.notifMeta}>{t('friendsNoUpcomingSessions')}</Text>
                   ) : (
-                    state.sessions.map((s) => {
-                      const myRsvp = s.rsvps[viewerHandle];
-                      return (
-                        <View
-                          key={s.id}
-                          style={[styles.notifRow, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}
-                        >
-                          <Text style={styles.notifMessage}>{s.title}</Text>
-                          <Text style={styles.notifMeta}>
-                            {s.date} {s.time}
-                            {s.location ? ` · ${s.location}` : ''}
-                          </Text>
-                          <View style={styles.chips}>
-                            {(['going', 'maybe', 'declined'] as RsvpStatus[]).map((status) => (
-                              <Pressable
-                                key={status}
-                                style={[styles.chip, myRsvp === status && styles.chipSelected]}
-                                onPress={() => {
-                                  if (onRsvpSession) void onRsvpSession(s.id, status);
-                                  else onChange(setSessionRsvp(state, s.id, viewerHandle, status));
-                                }}
-                              >
-                                <Text style={[styles.chipText, myRsvp === status && styles.chipTextSelected]}>
-                                  {status === 'going'
-                                    ? t('clubsRsvpGoing')
-                                    : status === 'maybe'
-                                      ? t('clubsRsvpMaybe')
-                                      : t('clubsRsvpDeclined')}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        </View>
-                      );
-                    })
+                    upcomingSessions.map((s) => renderSessionCard(s, false))
                   )}
                 </View>
+
+                {pastSessions.length > 0 && (
+                  <View style={styles.notifSection}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: pastExpanded }}
+                      style={styles.sessionPastToggle}
+                      onPress={() => setPastExpanded((open) => !open)}
+                    >
+                      <Text style={styles.notifSectionTitle}>
+                        {t('friendsPastSessions', { count: pastSessions.length })}
+                      </Text>
+                      <Text style={styles.dropdownChevron}>{pastExpanded ? '▴' : '▾'}</Text>
+                    </Pressable>
+                    {pastExpanded && pastSessions.map((s) => renderSessionCard(s, true))}
+                  </View>
+                )}
 
                 {state.groups.length > 0 && (
                   <View style={{ gap: 8 }}>
@@ -411,4 +484,4 @@ export function CommunityModal(props: {
       </View>
     </Modal>
   );
-}
+      }
