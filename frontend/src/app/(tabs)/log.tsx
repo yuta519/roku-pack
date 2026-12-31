@@ -40,6 +40,7 @@ import { useOnOnline } from '@/hooks/useOnOnline';
 import type { Exercise, History, WorkoutCard } from '@/infra/api-client';
 import { getIdToken, getSession, getSignedInUser, renewSignIn } from '@/infra/auth';
 import { isOnline } from '@/infra/connectivity';
+import { hapticSetSaved } from '@/infra/haptics';
 import {
   type LogMode,
   loadLogPreferences,
@@ -337,8 +338,16 @@ export default function LogScreen() {
     plans.selectPlanToStart(planId);
     void start();
   };
-  const addVoice = (note: NoteToSave) => change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
-  const addSets = (sets: NewSet[]) => change(() => services.addSets(sets), t('addedToWorkout'));
+  const addVoice = async (note: NoteToSave) => {
+    const ok = await change(() => services.addVoiceNotes(note.rawTexts), t('addedToWorkout'));
+    if (ok) void hapticSetSaved();
+    return ok;
+  };
+  const addSets = async (sets: NewSet[]) => {
+    const ok = await change(() => services.addSets(sets), t('addedToWorkout'));
+    if (ok) void hapticSetSaved();
+    return ok;
+  };
   const remove = (itemId: string) =>
     change(async () => {
       const left = await services.removeWorkoutItem(itemId);
