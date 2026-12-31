@@ -665,6 +665,9 @@ export default function LogScreen() {
                 draftKey={sessionSub ? draftStorageKey(sessionSub, workout.id, 'form') : undefined}
                 prefillRequest={formPrefill}
                 repeatTemplate={repeatTemplate}
+                historyCards={allWorkouts}
+                partner={partner.pet}
+                partnerSkin={partner.activePartnerSkin}
               />
             </View>
             {message && <Text style={styles.status}>{message}</Text>}
