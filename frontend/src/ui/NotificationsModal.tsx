@@ -1,7 +1,8 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { formatNotificationMessage } from '@/domain/notification-format';
+import { formatNotificationMessage, notificationTarget } from '@/domain/notification-format';
 import type { AppNotification } from '@/infra/api-client';
 import { services } from '@/infra/services';
 import { formatCardTime } from '@/ui/cards';
@@ -92,6 +93,21 @@ export function NotificationsModal(props: {
     }
   }
 
+  function handlePress(n: AppNotification) {
+    void markOneRead(n);
+    const target = notificationTarget(n);
+    if (!target) return;
+    onClose();
+    if (target.pathname === '/history') {
+      router.push(target.workoutId ? { pathname: '/history', params: { workoutId: target.workoutId } } : '/history');
+      return;
+    }
+    const params: Record<string, string> = {};
+    if (target.workoutId) params.workoutId = target.workoutId;
+    if (target.actorId) params.actorId = target.actorId;
+    router.push(Object.keys(params).length > 0 ? { pathname: '/activity', params } : '/activity');
+  }
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
@@ -120,20 +136,28 @@ export function NotificationsModal(props: {
               {items.length === 0 ? (
                 <Text style={styles.notifMeta}>{t('noNotifications')}</Text>
               ) : (
-                items.map((n) => (
+                items.map((n) => {
+                  const target = notificationTarget(n);
+                  return (
                   <Pressable
                     key={n.id}
                     accessibilityRole="button"
-                    style={[styles.notifRow, !n.read && styles.notifRowUnread]}
-                    onPress={() => markOneRead(n)}
+                    style={({ pressed }) => [
+                        styles.notifRow,
+                        !n.read && styles.notifRowUnread,
+                        pressed && styles.notifRowPressed,
+                      ]}
+                    onPress={() => handlePress(n)}
                   >
                     {!n.read ? <View style={styles.notifDot} /> : null}
                     <View style={styles.notifBody}>
                       <Text style={styles.notifMessage}>{formatNotificationMessage(n, language)}</Text>
                       <Text style={styles.notifMeta}>{formatCardTime(n.created_at, new Date())}</Text>
                     </View>
+                      {target ? <Text style={styles.notifChevron}>›</Text> : null}
                   </Pressable>
-                ))
+                );
+                  })
               )}
             </ScrollView>
           )}
