@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import {
@@ -11,6 +11,7 @@ import {
   startRestTimer,
   tickRestTimer,
 } from '@/domain/rest-timer';
+import { hapticRestDone } from '@/infra/haptics';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
@@ -19,6 +20,14 @@ export function RestTimer() {
   const { t } = useI18n();
   const [timer, setTimer] = useState(() => createRestTimer(90));
   const [expanded, setExpanded] = useState(false);
+  const prevStatusRef = useRef(timer.status);
+
+  useEffect(() => {
+    if (prevStatusRef.current === 'running' && timer.status === 'done') {
+      void hapticRestDone();
+    }
+    prevStatusRef.current = timer.status;
+  }, [timer.status]);
 
   useEffect(() => {
     if (timer.status !== 'running') return;

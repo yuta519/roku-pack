@@ -26,7 +26,14 @@
     },
     "plugins": [
       "expo-router",
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Roku Pack to use the microphone for voice workout logging.",
+          "speechRecognitionPermission": "Allow Roku Pack to transcribe your voice workout notes."
+        }
+      ]
     ],
     "scheme": "rokupack",
     "experiments": {
