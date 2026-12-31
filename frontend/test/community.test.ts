@@ -239,23 +239,19 @@ describe('community graph', () => {
 
   test('summarizes per-member RSVPs including pending members and legacy orphan sessions', () => {
     const groups = [{ id: 'g1', name: 'TEST', memberIds: ['Ryo', 'Taiki'], createdAt: '2026-12-01T00:00:00.000Z' }];
-    expect(
-  summarizeSessionRsvps({ groupId: 'g1', rsvps: { You: 'going', Ryo: 'maybe' } }, groups, 'You'),
-).toEqual({
-  going: ['You'],
-  maybe: ['Ryo'],
-  declined: [],
-  pending: ['Taiki'],
-});
-    
-// Legacy session with missing group still summarizes recorded RSVPs gracefully
-expect(
-  summarizeSessionRsvps({ groupId: 'deleted-group', rsvps: { Ryo: 'declined' } }, groups, 'You'),
-).toEqual({
-  going: [],
-  maybe: [],
-  declined: ['Ryo'],
-  pending: [],
-});
-});
+    expect(summarizeSessionRsvps({ groupId: 'g1', rsvps: { You: 'going', Ryo: 'maybe' } }, groups, 'You')).toEqual({
+      going: ['You'],
+      maybe: ['Ryo'],
+      declined: [],
+      pending: ['Taiki'],
+    });
+
+    // Legacy session with missing group still summarizes recorded RSVPs gracefully
+    expect(summarizeSessionRsvps({ groupId: 'deleted-group', rsvps: { Ryo: 'declined' } }, groups, 'You')).toEqual({
+      going: [],
+      maybe: [],
+      declined: ['Ryo'],
+      pending: [],
+    });
+  });
 });
