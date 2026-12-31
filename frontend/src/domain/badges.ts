@@ -545,7 +545,7 @@ export function computeBadgesAndCollection(
       volumeKg,
       distinctCategories,
       weeklyStreak,
-    trainingDays,
+      trainingDays,
     },
   };
 
