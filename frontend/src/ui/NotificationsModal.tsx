@@ -139,25 +139,25 @@ export function NotificationsModal(props: {
                 items.map((n) => {
                   const target = notificationTarget(n);
                   return (
-                  <Pressable
-                    key={n.id}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [
+                    <Pressable
+                      key={n.id}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
                         styles.notifRow,
                         !n.read && styles.notifRowUnread,
                         pressed && styles.notifRowPressed,
                       ]}
-                    onPress={() => handlePress(n)}
-                  >
-                    {!n.read ? <View style={styles.notifDot} /> : null}
-                    <View style={styles.notifBody}>
-                      <Text style={styles.notifMessage}>{formatNotificationMessage(n, language)}</Text>
-                      <Text style={styles.notifMeta}>{formatCardTime(n.created_at, new Date())}</Text>
-                    </View>
+                      onPress={() => handlePress(n)}
+                    >
+                      {!n.read ? <View style={styles.notifDot} /> : null}
+                      <View style={styles.notifBody}>
+                        <Text style={styles.notifMessage}>{formatNotificationMessage(n, language)}</Text>
+                        <Text style={styles.notifMeta}>{formatCardTime(n.created_at, new Date())}</Text>
+                      </View>
                       {target ? <Text style={styles.notifChevron}>›</Text> : null}
-                  </Pressable>
-                );
-                  })
+                    </Pressable>
+                  );
+                })
               )}
             </ScrollView>
           )}
