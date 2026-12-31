@@ -46,10 +46,10 @@ jest.mock('@/ui/i18n', () => ({
         clubsRsvpMaybe: 'Maybe',
         clubsRsvpDeclined: 'Not going',
         friendsRsvpNone: 'No RSVP',
-friendsRsvpPending: 'No response',
-friendsSelectGroupLabel: 'Group',
-friendsScheduleForGroup: 'Schedule',
-friendsRsvpSummaryRow: '{label} ({count}): {names}',
+        friendsRsvpPending: 'No response',
+        friendsSelectGroupLabel: 'Group',
+        friendsScheduleForGroup: 'Schedule',
+        friendsRsvpSummaryRow: '{label} ({count}): {names}',
         friendsScheduleSessionTitle: 'Schedule session',
         friendsSessionTitlePlaceholder: 'Session title',
         clubsEventDatePlaceholder: 'Date',
@@ -186,7 +186,7 @@ describe('CommunityModal upcoming/past sessions and group previews', () => {
     expect(text).toContain('Next: New Year Push · 2027-01-02 09:00');
     expect(text).toContain('Solo Crew');
     expect(text).toContain('No upcoming sessions');
-expect(text).toContain('Schedule');
+    expect(text).toContain('Schedule');
   });
 
   test('splits upcoming and past sessions with collapsed past section by default', () => {
@@ -204,9 +204,9 @@ expect(text).toContain('Schedule');
     const text = collectText(tree).join(' ');
     expect(text).toContain('Upcoming sessions (1)');
     expect(text).toContain('New Year Push');
-expect(text).toContain('Going (1): You');
-expect(text).toContain('No response (2): Ryo, Taiki');
-expect(text).toContain('Group');
+    expect(text).toContain('Going (1): You');
+    expect(text).toContain('No response (2): Ryo, Taiki');
+    expect(text).toContain('Group');
     expect(text).toContain('TEST');
     expect(text).toContain('Upcoming');
     expect(text).toContain('Past / Done (1)');
