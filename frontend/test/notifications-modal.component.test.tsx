@@ -110,7 +110,8 @@ describe('NotificationsModal navigation', () => {
 
     const reactionRow = findElements(
       tree,
-      (el) => el.type === Pressable && collectText(el).includes('Ryoさんがあなたのワークアウトに🔥リアクションしました'),
+      (el) =>
+        el.type === Pressable && collectText(el).includes('Ryoさんがあなたのワークアウトに🔥リアクションしました'),
     )[0];
     expect(reactionRow).toBeDefined();
     expect(collectText(reactionRow)).toContain('›');
