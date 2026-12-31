@@ -1,5 +1,12 @@
 import type { Category } from '@/domain/categories';
+import {
+  type ExerciseCoachingResult,
+  evaluateExerciseProgression,
+  type RepRangeMap,
+  resolveRepRange,
+} from '@/domain/coaching';
 import type { WorkoutItem } from '@/domain/current-workout';
+import type { WeightUnit } from '@/domain/weight-unit';
 import type { Exercise, WorkoutCard } from '@/infra/api-client';
 
 export const SUGGESTION_CATEGORIES: readonly Category[] = [
@@ -121,4 +128,23 @@ export function suggestNextExercises(opts: {
   });
 
   return ranked.slice(0, Math.max(0, limit)).map((entry) => entry.exercise);
+}
+export function coachingCueForExercise(opts: {
+  exerciseId: string;
+  history: WorkoutCard[];
+  unit: WeightUnit;
+  aliases?: Record<string, string>;
+  repRanges?: RepRangeMap;
+  nowMs?: number;
+}): ExerciseCoachingResult | null {
+  const { exerciseId, history, unit, aliases = {}, repRanges, nowMs } = opts;
+  if (history.length === 0) return null;
+  const range = resolveRepRange(exerciseId, repRanges, aliases);
+  return evaluateExerciseProgression(history, exerciseId, {
+    unit,
+    aliases,
+    targetMinReps: range.minReps,
+    targetMaxReps: range.maxReps,
+    nowMs,
+  });
 }

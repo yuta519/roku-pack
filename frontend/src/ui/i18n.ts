@@ -486,6 +486,10 @@ export const EN = {
   coachingHoldHint: 'Reps stalled recently — recover cleanly.',
   coachingChartLabel: 'Recent 3-session rep climb',
   repsShort: 'reps',
+  coachingEditRepRange: 'Change rep range',
+  nextExCueBump: 'Coach: {weight} {unit} × {reps} (bump)',
+  nextExCueBuild: 'Coach: {weight} {unit} × {reps} (+{delta})',
+  nextExCueHold: 'Coach: hold {weight} {unit} (ease {ease})',
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -967,6 +971,10 @@ export const JA: Record<I18nKey, string> = {
   coachingHoldHint: '直近で伸びが止まっています。無理せず整えましょう。',
   coachingChartLabel: '直近3回のレップ推移',
   repsShort: '回',
+  coachingEditRepRange: '目標レップ範囲を変更',
+  nextExCueBump: '提案: {weight} {unit} × {reps} (増量)',
+  nextExCueBuild: '提案: {weight} {unit} × {reps} (+{delta})',
+  nextExCueHold: '提案: {weight} {unit} 維持 (軽減 {ease})',
 };
 
 export function t(locale: AppLocale, key: I18nKey, params?: Record<string, string | number>): string {

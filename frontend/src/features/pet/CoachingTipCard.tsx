@@ -1,6 +1,7 @@
-import { Image, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, Text, View } from 'react-native';
 
-import type { ExerciseCoachingResult } from '@/domain/coaching';
+import { type ExerciseCoachingResult, REP_RANGE_PRESETS, type RepRange } from '@/domain/coaching';
 import type { PetProfile } from '@/domain/pet/pet';
 import type { PartnerSkinId } from '@/domain/pet/skins';
 import { type I18nKey, useI18n } from '@/ui/i18n';
@@ -14,16 +15,18 @@ const BADGE_KEYS: Record<ExerciseCoachingResult['status'], I18nKey> = {
   hold_or_ease: 'coachingBadgeHold',
 };
 
-// Compact partner coaching tip card with a 3-session rep climb visual (issue 215).
+// Compact partner coaching tip card with a 3-session rep climb visual (issue 215, issue 216).
 export function CoachingTipCard(props: {
   coaching: ExerciseCoachingResult | null | undefined;
   partner?: PetProfile | null;
   skin?: PartnerSkinId;
+  onChangeRepRange?: (range: RepRange) => void;
 }) {
-  const { coaching, partner, skin } = props;
+  const { coaching, partner, skin, onChangeRepRange } = props;
   const styles = useStyles();
   const theme = useTheme();
   const { t } = useI18n();
+  const [editingRange, setEditingRange] = useState(false);
 
   if (!coaching) return null;
 
@@ -85,9 +88,21 @@ export function CoachingTipCard(props: {
             <View style={[styles.coachingBadge, badgeStyle]}>
               <Text style={[styles.coachingBadgeText, badgeTextStyle]}>{t(BADGE_KEYS[status])}</Text>
             </View>
-            <Text style={styles.coachingRangeLabel}>
-              {coaching.targetMinReps}–{coaching.targetMaxReps} {t('repsShort')}
-            </Text>
+            {onChangeRepRange ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('coachingEditRepRange')}
+                onPress={() => setEditingRange((prev) => !prev)}
+              >
+                <Text style={styles.coachingRangeLabel}>
+                  {coaching.targetMinReps}–{coaching.targetMaxReps} {t('repsShort')} ▾
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.coachingRangeLabel}>
+                {coaching.targetMinReps}–{coaching.targetMaxReps} {t('repsShort')}
+              </Text>
+            )}
           </View>
           <Text style={styles.coachingTitle}>{title}</Text>
           <Text style={styles.coachingHint}>{hint}</Text>
@@ -126,6 +141,30 @@ export function CoachingTipCard(props: {
           </View>
         )}
       </View>
+
+      {editingRange && onChangeRepRange && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {REP_RANGE_PRESETS.map((preset) => {
+            const selected = preset.minReps === coaching.targetMinReps && preset.maxReps === coaching.targetMaxReps;
+            return (
+              <Pressable
+                key={`${preset.minReps}-${preset.maxReps}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                style={[styles.chip, selected && styles.chipSelected]}
+                onPress={() => {
+                  onChangeRepRange(preset);
+                  setEditingRange(false);
+                }}
+              >
+                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                  {preset.minReps}–{preset.maxReps}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
