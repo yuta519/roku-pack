@@ -566,6 +566,8 @@ function makeStyles(t: Theme) {
     },
     sessionCardPast: { opacity: 0.8 },
     sessionPreviewText: { fontSize: 12, fontWeight: '600', color: t.accent, marginTop: 2 },
+    sessionRsvpSummary: { gap: 2, paddingTop: 2 },
+    sessionRsvpSummaryText: { fontSize: 12, color: t.muted },
     prefRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
     prefLabel: { fontSize: 15, color: t.text },
     notifBadge: {
