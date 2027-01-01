@@ -16,6 +16,7 @@ import {
   scheduleGroupSession,
   setSessionRsvp,
   splitSessionsByTime,
+  summarizeSessionRsvps,
   toggleFollow,
 } from '@/domain/community';
 import type { FeedItem } from '@/domain/workout/types';
@@ -234,5 +235,23 @@ describe('community graph', () => {
     expect(nextUpcomingSessionForGroup(sessions, 'g2', now)).toBeNull();
     expect(groupNameForSession(sessions[0], groups)).toBe('TEST');
     expect(groupNameForSession({ groupId: 'missing' }, groups)).toBeNull();
+  });
+
+  test('summarizes per-member RSVPs including pending members and legacy orphan sessions', () => {
+    const groups = [{ id: 'g1', name: 'TEST', memberIds: ['Ryo', 'Taiki'], createdAt: '2026-12-01T00:00:00.000Z' }];
+    expect(summarizeSessionRsvps({ groupId: 'g1', rsvps: { You: 'going', Ryo: 'maybe' } }, groups, 'You')).toEqual({
+      going: ['You'],
+      maybe: ['Ryo'],
+      declined: [],
+      pending: ['Taiki'],
+    });
+
+    // Legacy session with missing group still summarizes recorded RSVPs gracefully
+    expect(summarizeSessionRsvps({ groupId: 'deleted-group', rsvps: { Ryo: 'declined' } }, groups, 'You')).toEqual({
+      going: [],
+      maybe: [],
+      declined: ['Ryo'],
+      pending: [],
+    });
   });
 });

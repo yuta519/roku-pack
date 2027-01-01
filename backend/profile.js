@@ -29,6 +29,17 @@ function formatLocalizedPushBody(kind, lang, params) {
   if (kind === 'partner_nudge') {
     return isJa ? partnerName + 'が一緒にトレーニングしたがってるよ！💪' : partnerName + ' misses lifting with you! 💪';
   }
+  if (kind === 'group_session_invited') {
+    var title = params && typeof params.title === 'string' ? params.title : '';
+    var groupName = params && typeof params.groupName === 'string' ? params.groupName : '';
+    var date = params && typeof params.date === 'string' ? params.date : '';
+    var time = params && typeof params.time === 'string' ? params.time : '';
+    var when = [date, time].filter(Boolean).join(' ');
+    if (isJa) {
+      return actor + 'さんが「' + groupName + '」の合トレ「' + title + '」' + (when ? '（' + when + '）' : '') + 'を予定しました。出欠を回答してください';
+    }
+    return actor + ' scheduled "' + title + '" for ' + groupName + (when ? ' (' + when + ')' : '') + ' — tap to RSVP';
+  }
   return '';
 }
 
@@ -65,7 +76,8 @@ function readNotificationPrefs(db, memberId) {
 
 function shouldNotify(db, recipientId, type) {
   var prefs = readNotificationPrefs(db, recipientId);
-  return Boolean(prefs.enabled && prefs[type]);
+  var prefKey = type === 'group_session_invited' ? 'friend_activity' : type;
+  return Boolean(prefs.enabled && prefs[prefKey]);
 }
 
 function recordNotification(deps, recipientId, actorId, type, workoutId, message) {

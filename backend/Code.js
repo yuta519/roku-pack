@@ -1450,24 +1450,61 @@ var ACTIONS = new Map([
     var location = typeof body.location === 'string' ? body.location.trim().slice(0, COMMUNITY_LIMITS.sessionLocationChars) : '';
     if (!groupId || !title || !date || !time) return fail('bad_request');
     var memberByUserId = activeMemberMap(caller.members);
-    return deps.lock.withLock(function () {
+      var actorName = caller.me.name || caller.me.userId;
+    var schedResult = deps.lock.withLock(function () {
       var state = readCommunityStateForUser(deps.db, caller.me.userId);
-      var found = false;
+      var targetGroup = null;
       for (var i = 0; i < state.groups.length; i++) {
-        if (state.groups[i].id === groupId) { found = true; break; }
+        if (state.groups[i].id === groupId) { targetGroup = state.groups[i]; break; }
       }
-      if (!found) return fail('not_found');
+      if (!targetGroup) return { response: fail('not_found'), notifiedIds: [], groupName: '', message: '' };
       deps.db.ensureTab('group_sessions', TABS.group_sessions);
       var nowIso = new Date(deps.nowMs()).toISOString();
       var sessionId = 'ses-' + deps.nowMs() + '-' + (deps.db.readRows('group_sessions').length + 1);
       var rsvps = {};
       rsvps[caller.me.userId] = 'going';
       var rsvpNames = {};
-      rsvpNames[caller.me.name || caller.me.userId] = 'going';
+      rsvpNames[actorName] = 'going';
       appendWithRoom(deps.db, 'group_sessions', [[ asText(sessionId), asText(groupId), asText(title), asText(date), asText(time), asText(location), asText(caller.me.userId), asText(JSON.stringify(rsvps)), asText(nowIso) ]]);
+      var message = actorName + ' scheduled "' + title + '" for ' + targetGroup.name + ' (' + date + ' ' + time + ') — tap to RSVP';
+      var recipients = {};
+      if (targetGroup.createdBy) recipients[targetGroup.createdBy] = true;
+      for (var m = 0; m < targetGroup.memberIds.length; m++) {
+        if (targetGroup.memberIds[m]) recipients[targetGroup.memberIds[m]] = true;
+      }
+      var notifiedIds = [];
+      Object.keys(recipients).forEach(function (uid) {
+        if (uid && uid !== caller.me.userId) {
+          if (recordNotification(deps, uid, caller.me.userId, 'group_session_invited', '', message)) {
+            notifiedIds.push(uid);
+          }
+        }
+      });
       deps.flush();
-      return ok({ session: { id: sessionId, groupId: groupId, title: title, date: date, time: time, location: location, createdBy: caller.me.userId, rsvps: rsvps, rsvpNames: rsvpNames, createdAt: nowIso } });
+      return {
+        notifiedIds: notifiedIds,
+        groupName: targetGroup.name,
+        message: message,
+        response: ok({ session: { id: sessionId, groupId: groupId, title: title, date: date, time: time, location: location, createdBy: caller.me.userId, rsvps: rsvps, rsvpNames: rsvpNames, createdAt: nowIso } }),
+      };
     });
+    if (schedResult.notifiedIds && schedResult.notifiedIds.length > 0) {
+      dispatchWebPushNotifications(deps, schedResult.notifiedIds, {
+        title: 'Roku Pack',
+        body: schedResult.message,
+        url: '/activity',
+        type: 'group_session_invited',
+        localization: {
+          kind: 'group_session_invited',
+          actor: actorName,
+          title: title,
+          groupName: schedResult.groupName,
+          date: date,
+          time: time,
+        },
+      });
+    }
+    return schedResult.response;
   }],
   ['setSessionRsvp', function (body, caller, deps) {
     var sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';

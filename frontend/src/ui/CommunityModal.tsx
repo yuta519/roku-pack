@@ -14,6 +14,7 @@ import {
   scheduleGroupSession,
   setSessionRsvp,
   splitSessionsByTime,
+  summarizeSessionRsvps,
   toggleFollow,
 } from '@/domain/community';
 import { Avatar } from '@/ui/Avatar';
@@ -77,9 +78,13 @@ export function CommunityModal(props: {
   const [sessionLocation, setSessionLocation] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
 
   const currentNow = now ?? new Date();
   const { upcoming: upcomingSessions, past: pastSessions } = splitSessionsByTime(state.sessions, currentNow);
+  const effectiveGroupId = state.groups.some((g) => g.id === selectedGroupId)
+    ? selectedGroupId
+    : (state.groups[0]?.id ?? '');
   const mutuals = computeMutualFriends(state.followingIds, state.followerIds);
   const mutualSet = new Set(mutuals);
   const friendsSummary =
@@ -108,6 +113,13 @@ export function CommunityModal(props: {
   function renderSessionCard(s: GroupSession, isPast: boolean) {
     const myRsvp = s.rsvps[viewerHandle];
     const groupNameLabel = groupNameForSession(s, state.groups);
+    const rsvpSummary = summarizeSessionRsvps(s, state.groups, viewerHandle);
+    const summaryBuckets: { label: string; names: string[] }[] = [
+      { label: t('clubsRsvpGoing'), names: rsvpSummary.going },
+      { label: t('clubsRsvpMaybe'), names: rsvpSummary.maybe },
+      { label: t('clubsRsvpDeclined'), names: rsvpSummary.declined },
+      { label: t('friendsRsvpPending'), names: rsvpSummary.pending },
+    ].filter((bucket) => bucket.names.length > 0);
     return (
       <View
         key={s.id}
@@ -161,6 +173,19 @@ export function CommunityModal(props: {
             ))}
           </View>
         )}
+        {summaryBuckets.length > 0 && (
+          <View style={styles.sessionRsvpSummary}>
+            {summaryBuckets.map((bucket) => (
+              <Text key={bucket.label} style={styles.sessionRsvpSummaryText}>
+                {t('friendsRsvpSummaryRow', {
+                  label: bucket.label,
+                  count: bucket.names.length,
+                  names: bucket.names.join(', '),
+                })}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
     );
   }
@@ -204,7 +229,7 @@ export function CommunityModal(props: {
 
   async function handleScheduleSession() {
     setFeedback(null);
-    const groupId = state.groups[0]?.id;
+    const groupId = effectiveGroupId;
     if (!groupId) {
       setFeedback(t('friendsCreateGroupFirst'));
       return;
@@ -318,15 +343,27 @@ export function CommunityModal(props: {
                               <Text style={styles.notifMeta}>{t('friendsNoUpcomingSession')}</Text>
                             )}
                           </View>
-                          {g.createdByIsYou !== false && (
+                          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                             <Pressable
                               accessibilityRole="button"
                               style={styles.chip}
-                              onPress={() => void handleDeleteGroup(g.id)}
+                              onPress={() => {
+                                setSelectedGroupId(g.id);
+                                setTab('sessions');
+                              }}
                             >
-                              <Text style={styles.chipText}>{t('delete')}</Text>
+                              <Text style={styles.chipText}>{t('friendsScheduleForGroup')}</Text>
                             </Pressable>
-                          )}
+                            {g.createdByIsYou !== false && (
+                              <Pressable
+                                accessibilityRole="button"
+                                style={styles.chip}
+                                onPress={() => void handleDeleteGroup(g.id)}
+                              >
+                                <Text style={styles.chipText}>{t('delete')}</Text>
+                              </Pressable>
+                            )}
+                          </View>
                         </View>
                       );
                     })
@@ -444,6 +481,24 @@ export function CommunityModal(props: {
                 {state.groups.length > 0 && (
                   <View style={{ gap: 8 }}>
                     <Text style={styles.notifSectionTitle}>{t('friendsScheduleSessionTitle')}</Text>
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.notifMeta}>{t('friendsSelectGroupLabel')}</Text>
+                      <View style={styles.chips}>
+                        {state.groups.map((g) => {
+                          const selected = effectiveGroupId === g.id;
+                          return (
+                            <Pressable
+                              key={g.id}
+                              accessibilityRole="button"
+                              style={[styles.chip, selected && styles.chipSelected]}
+                              onPress={() => setSelectedGroupId(g.id)}
+                            >
+                              <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{g.name}</Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
                     <TextInput
                       style={inputStyle}
                       value={sessionTitle}
