@@ -449,7 +449,7 @@ export function createApiClient(options: {
         : Array.isArray(raw.followerIds)
           ? (raw.followerIds as string[])
           : [];
-     const memberDisplayMap: Record<string, string> = {};
+      const memberDisplayMap: Record<string, string> = {};
       const groups = Array.isArray(raw.groups)
         ? raw.groups.map((g) => {
             if (!g || typeof g !== 'object') return g;
@@ -537,25 +537,25 @@ export function createApiClient(options: {
       const data = await call('scheduleGroupSession', input, idToken);
       if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
       const raw = data.session as Record<string, unknown>;
-     const rsvpsByUserId =
-      raw.rsvps && typeof raw.rsvps === 'object' ? (raw.rsvps as Record<string, RsvpStatus>) : undefined;
-    const rsvps =
-      raw.rsvpNames && typeof raw.rsvpNames === 'object'
-        ? (raw.rsvpNames as Record<string, RsvpStatus>)
-        : (rsvpsByUserId ?? {});
-    return { ...raw, rsvps, ...(rsvpsByUserId ? { rsvpsByUserId } : {}) } as GroupSession;
+      const rsvpsByUserId =
+        raw.rsvps && typeof raw.rsvps === 'object' ? (raw.rsvps as Record<string, RsvpStatus>) : undefined;
+      const rsvps =
+        raw.rsvpNames && typeof raw.rsvpNames === 'object'
+          ? (raw.rsvpNames as Record<string, RsvpStatus>)
+          : (rsvpsByUserId ?? {});
+      return { ...raw, rsvps, ...(rsvpsByUserId ? { rsvpsByUserId } : {}) } as GroupSession;
     },
     async setSessionRsvp(sessionId, status, idToken) {
       const data = await call('setSessionRsvp', { sessionId, status }, idToken);
       if (!data.session || typeof data.session !== 'object') throw new ApiError('bad_response');
       const raw = data.session as Record<string, unknown>;
-     const rsvpsByUserId =
-      raw.rsvps && typeof raw.rsvps === 'object' ? (raw.rsvps as Record<string, RsvpStatus>) : undefined;
-    const rsvps =
-      raw.rsvpNames && typeof raw.rsvpNames === 'object'
-        ? (raw.rsvpNames as Record<string, RsvpStatus>)
-        : (rsvpsByUserId ?? {});
-    return { ...raw, rsvps, ...(rsvpsByUserId ? { rsvpsByUserId } : {}) } as GroupSession;
+      const rsvpsByUserId =
+        raw.rsvps && typeof raw.rsvps === 'object' ? (raw.rsvps as Record<string, RsvpStatus>) : undefined;
+      const rsvps =
+        raw.rsvpNames && typeof raw.rsvpNames === 'object'
+          ? (raw.rsvpNames as Record<string, RsvpStatus>)
+          : (rsvpsByUserId ?? {});
+      return { ...raw, rsvps, ...(rsvpsByUserId ? { rsvpsByUserId } : {}) } as GroupSession;
     },
     async getCommunitiesState(idToken) {
       const data = await call('getCommunitiesState', {}, idToken);
