@@ -17,6 +17,7 @@ import {
   summarizeSessionRsvps,
   toggleFollow,
 } from '@/domain/community';
+import { getSessionDatePresets, SESSION_TIME_PRESETS, type SessionDatePresetKey } from '@/domain/session-presets';
 import { Avatar } from '@/ui/Avatar';
 import { useI18n } from '@/ui/i18n';
 import { Segmented } from '@/ui/Segmented';
@@ -61,7 +62,7 @@ export function CommunityModal(props: {
   } = props;
   const styles = useStyles();
   const theme = useTheme();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const tabOptions: { value: TabKey; label: string }[] = [
     { value: 'people', label: t('friendsTabPeople') },
     { value: 'groups', label: t('friendsTabGroups') },
@@ -81,6 +82,7 @@ export function CommunityModal(props: {
   const [selectedGroupId, setSelectedGroupId] = useState('');
 
   const currentNow = now ?? new Date();
+  const datePresets = getSessionDatePresets(currentNow, locale);
   const { upcoming: upcomingSessions, past: pastSessions } = splitSessionsByTime(state.sessions, currentNow);
   const effectiveGroupId = state.groups.some((g) => g.id === selectedGroupId)
     ? selectedGroupId
@@ -102,6 +104,13 @@ export function CommunityModal(props: {
     paddingVertical: 8,
     fontSize: 14,
   };
+
+  function datePresetLabel(key: SessionDatePresetKey): string {
+    if (key === 'today') return t('friendsDatePresetToday');
+    if (key === 'tomorrow') return t('friendsDatePresetTomorrow');
+    if (key === 'thisSat') return t('friendsDatePresetThisSat');
+    return t('friendsDatePresetThisSun');
+  }
 
   function rsvpLabel(status?: RsvpStatus): string {
     if (status === 'going') return t('clubsRsvpGoing');
@@ -346,13 +355,14 @@ export function CommunityModal(props: {
                           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                             <Pressable
                               accessibilityRole="button"
-                              style={styles.chip}
+                              accessibilityLabel={t('friendsQuickSchedule')}
+                              style={styles.quickScheduleButton}
                               onPress={() => {
                                 setSelectedGroupId(g.id);
                                 setTab('sessions');
                               }}
                             >
-                              <Text style={styles.chipText}>{t('friendsScheduleForGroup')}</Text>
+                              <Text style={styles.quickScheduleButtonText}>{t('friendsQuickSchedule')}</Text>
                             </Pressable>
                             {g.createdByIsYou !== false && (
                               <Pressable
@@ -506,20 +516,62 @@ export function CommunityModal(props: {
                       placeholder={t('friendsSessionTitlePlaceholder')}
                       placeholderTextColor={theme.placeholder}
                     />
-                    <TextInput
-                      style={inputStyle}
-                      value={sessionDate}
-                      onChangeText={setSessionDate}
-                      placeholder={t('clubsEventDatePlaceholder')}
-                      placeholderTextColor={theme.placeholder}
-                    />
-                    <TextInput
-                      style={inputStyle}
-                      value={sessionTime}
-                      onChangeText={setSessionTime}
-                      placeholder={t('clubsEventTimePlaceholder')}
-                      placeholderTextColor={theme.placeholder}
-                    />
+                    <View style={styles.presetSection}>
+                      <Text style={styles.notifMeta}>{t('friendsQuickDateLabel')}</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                        {datePresets.map((preset) => {
+                          const selected = sessionDate === preset.date;
+                          return (
+                            <Pressable
+                              key={preset.key}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected }}
+                              style={[styles.presetChip, selected && styles.presetChipSelected]}
+                              onPress={() => setSessionDate(preset.date)}
+                            >
+                              <Text style={[styles.presetChipText, selected && styles.presetChipTextSelected]}>
+                                {`${datePresetLabel(preset.key)} (${preset.shortDate})`}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                      <TextInput
+                        style={inputStyle}
+                        value={sessionDate}
+                        onChangeText={setSessionDate}
+                        placeholder={t('clubsEventDatePlaceholder')}
+                        placeholderTextColor={theme.placeholder}
+                      />
+                    </View>
+                    <View style={styles.presetSection}>
+                      <Text style={styles.notifMeta}>{t('friendsQuickTimeLabel')}</Text>
+                      <View style={styles.presetRow}>
+                        {SESSION_TIME_PRESETS.map((time) => {
+                          const selected = sessionTime === time;
+                          return (
+                            <Pressable
+                              key={time}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected }}
+                              style={[styles.presetChip, selected && styles.presetChipSelected]}
+                              onPress={() => setSessionTime(time)}
+                            >
+                              <Text style={[styles.presetChipText, selected && styles.presetChipTextSelected]}>
+                                {time}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                      <TextInput
+                        style={inputStyle}
+                        value={sessionTime}
+                        onChangeText={setSessionTime}
+                        placeholder={t('clubsEventTimePlaceholder')}
+                        placeholderTextColor={theme.placeholder}
+                      />
+                    </View>
                     <TextInput
                       style={inputStyle}
                       value={sessionLocation}
