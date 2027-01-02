@@ -1072,6 +1072,39 @@ function makeStyles(t: Theme) {
     coachingBar: { width: '100%', borderRadius: 3 },
     coachingBarLabels: { width: '100%', flexDirection: 'row', justifyContent: 'space-between' },
     coachingBarLabel: { flex: 1, textAlign: 'center', fontSize: 10, color: t.muted, fontWeight: '600' },
+    presetSection: { gap: 4 },
+    presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    presetChip: {
+      backgroundColor: t.field,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    presetChipSelected: {
+      backgroundColor: t.accent,
+      borderColor: t.accent,
+    },
+    presetChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: t.text,
+    },
+    presetChipTextSelected: {
+      color: t.onAccent,
+    },
+    quickScheduleButton: {
+      backgroundColor: t.accentSoft,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    quickScheduleButtonText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: t.accent,
+    },
   });
 }
 
