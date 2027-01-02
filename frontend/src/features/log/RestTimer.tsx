@@ -12,6 +12,7 @@ import {
   tickRestTimer,
 } from '@/domain/rest-timer';
 import { hapticRestDone } from '@/infra/haptics';
+import { cancelRestTimerNotification, scheduleRestTimerNotification } from '@/infra/platform';
 import { useI18n } from '@/ui/i18n';
 import { useStyles } from '@/ui/styles';
 
@@ -25,9 +26,16 @@ export function RestTimer() {
   useEffect(() => {
     if (prevStatusRef.current === 'running' && timer.status === 'done') {
       void hapticRestDone();
+      void cancelRestTimerNotification();
     }
     prevStatusRef.current = timer.status;
   }, [timer.status]);
+
+  useEffect(() => {
+    return () => {
+      void cancelRestTimerNotification();
+    };
+  }, []);
 
   useEffect(() => {
     if (timer.status !== 'running') return;
@@ -50,9 +58,14 @@ export function RestTimer() {
 
   const handlePrimary = () => {
     const nowMs = Date.now();
-    setTimer((current) =>
-      current.status === 'running' ? pauseRestTimer(current, nowMs) : startRestTimer(current, nowMs),
-    );
+    if (timer.status === 'running') {
+      void cancelRestTimerNotification();
+      setTimer((current) => pauseRestTimer(current, nowMs));
+    } else {
+      const next = startRestTimer(timer, nowMs);
+      setTimer(next);
+      void scheduleRestTimerNotification(next.remainingSec, 'Roku Pack', t('restDoneNotifBody'));
+    }
   };
 
   return (
@@ -88,7 +101,10 @@ export function RestTimer() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   style={[styles.restPresetChip, selected && styles.restPresetChipSelected]}
-                  onPress={() => setTimer((current) => resetRestTimer(current, sec))}
+                  onPress={() => {
+                    void cancelRestTimerNotification();
+                    setTimer((current) => resetRestTimer(current, sec));
+                  }}
                 >
                   <Text style={[styles.restPresetText, selected && styles.restPresetTextSelected]}>
                     {formatPresetLabel(sec)}
@@ -110,7 +126,10 @@ export function RestTimer() {
               accessibilityRole="button"
               disabled={timer.status === 'idle'}
               style={[styles.softButton, styles.buttonInRow, timer.status === 'idle' && styles.buttonDisabled]}
-              onPress={() => setTimer((current) => resetRestTimer(current))}
+              onPress={() => {
+                void cancelRestTimerNotification();
+                setTimer((current) => resetRestTimer(current));
+              }}
             >
               <Text style={styles.softButtonText}>{t('restReset')}</Text>
             </Pressable>

@@ -96,3 +96,13 @@ export async function unsubscribeFromWebPush(): Promise<string | null> {
     return null;
   }
 }
+
+export async function scheduleRestTimerNotification(
+  _seconds: number,
+  _title: string,
+  _body: string,
+): Promise<string | null> {
+  return null;
+}
+
+export async function cancelRestTimerNotification(): Promise<void> {}

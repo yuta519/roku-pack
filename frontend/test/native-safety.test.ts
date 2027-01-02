@@ -103,9 +103,13 @@ describe('native runtime safety (no browser globals)', () => {
     await expect(platform.hapticSetSaved()).resolves.toBeUndefined();
     await expect(platform.hapticPersonalRecord()).resolves.toBeUndefined();
     await expect(platform.hapticRestDone()).resolves.toBeUndefined();
-    expect(platform.isWebPushSupported()).toBe(false);
-    expect(await platform.subscribeToWebPush()).toBeNull();
-    expect(await platform.unsubscribeFromWebPush()).toBeNull();
+    expect(platform.isWebPushSupported()).toBe(true);
+    expect(await platform.subscribeToWebPush()).toMatchObject({
+      endpoint: 'ExponentPushToken[mock-token]',
+      p256dh: 'expo',
+      auth: 'expo',
+    });
+    expect(await platform.unsubscribeFromWebPush()).toBe('ExponentPushToken[mock-token]');
     await expect(platform.loadGoogleIdentity()).rejects.toBeInstanceOf(platform.SignInNotSetUpError);
     expect(() => platform.clearIdToken()).not.toThrow();
     expect(() => platform.forgetSignedInUser()).not.toThrow();

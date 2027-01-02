@@ -48,3 +48,28 @@ jest.mock('expo-speech-recognition', () => ({
     abort: jest.fn(),
   },
 }));
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: {} } },
+}));
+
+jest.mock('expo-device', () => ({
+  isDevice: true,
+}));
+
+jest.mock('expo-notifications', () => ({
+  AndroidImportance: { DEFAULT: 3, HIGH: 4, MAX: 5 },
+  SchedulableTriggerInputTypes: { TIME_INTERVAL: 'timeInterval' },
+  setNotificationHandler: jest.fn(),
+  setNotificationChannelAsync: jest.fn(async () => null),
+  getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[mock-token]' })),
+  scheduleNotificationAsync: jest.fn(async () => 'notif-mock-1'),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+}));
