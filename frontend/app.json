@@ -2,6 +2,7 @@
   "expo": {
     "name": "Roku Pack",
     "slug": "roku-pack",
+    "owner": "yuta519",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -39,6 +40,11 @@
     "scheme": "rokupack",
     "experiments": {
       "baseUrl": "/roku-pack"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fcfcbd90-a012-4644-9af3-f46af609624a"
+      }
     }
   }
 }
