@@ -1,5 +1,5 @@
 import { type ComponentRef, type MutableRefObject, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { createDraftSnapshot } from '@/features/log/draft-snapshot';
 import { parseVoiceDraft, serializeVoiceDraft, useDraftAutosave } from '@/features/log/draft-storage';
 import { createMicHold } from '@/features/log/mic-hold';
@@ -64,9 +64,15 @@ export function VoiceInput(props: {
   });
 
   useEffect(() => {
-    const element = micButton.current as unknown as Parameters<typeof attachHoldPress>[0] | null;
-    if (!element?.addEventListener) return;
-    return attachHoldPress(element, { onStart: () => mic.current!.press(), onEnd: () => mic.current!.letGo() });
+    if (Platform.OS === 'web') {
+      const element = micButton.current as unknown as Parameters<typeof attachHoldPress>[0] | null;
+      if (!element?.addEventListener) return;
+      return attachHoldPress(element, { onStart: () => mic.current!.press(), onEnd: () => mic.current!.letGo() });
+    }
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') mic.current?.letGo();
+    });
+    return () => sub.remove();
   }, []);
 
   // Drop the hold when the language changes, Form is shown, or the screen closes.
@@ -116,24 +122,41 @@ export function VoiceInput(props: {
   if (handle) handle.current = { hasDraft: draft.hasDraft, submit: save, listening: () => mic.current!.isBusy() };
 
   const filledLines = lines.filter((line) => line.text.trim()).length;
+  const micContent = (
+    <>
+      <Text selectable={false} style={styles.micIcon}>
+        🎙️
+      </Text>
+      <Text selectable={false} style={[styles.micText, listening && styles.micTextListening]}>
+        {listening ? t('listeningRelease') : t('holdToTalk')}
+      </Text>
+    </>
+  );
 
   return (
     <>
       <View style={styles.micArea}>
         <View style={styles.micRing}>
-          <View
-            ref={micButton}
-            role="button"
-            aria-label={t('holdToTalk')}
-            style={[styles.micButton, listening && styles.micButtonListening]}
-          >
-            <Text selectable={false} style={styles.micIcon}>
-              🎙️
-            </Text>
-            <Text selectable={false} style={[styles.micText, listening && styles.micTextListening]}>
-              {listening ? t('listeningRelease') : t('holdToTalk')}
-            </Text>
-          </View>
+          {Platform.OS === 'web' ? (
+            <View
+              ref={micButton}
+              role="button"
+              aria-label={t('holdToTalk')}
+              style={[styles.micButton, listening && styles.micButtonListening]}
+            >
+              {micContent}
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('holdToTalk')}
+              style={[styles.micButton, listening && styles.micButtonListening]}
+              onPressIn={() => mic.current?.press()}
+              onPressOut={() => mic.current?.letGo()}
+            >
+              {micContent}
+            </Pressable>
+          )}
         </View>
         <Text selectable={false} style={styles.micHint}>
           {t('micHint')}
