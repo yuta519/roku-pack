@@ -98,12 +98,23 @@ function recordNotification(deps, recipientId, actorId, type, workoutId, message
     // Notification errors must never break core writes.
     return false; }
 }
+function isExpoPushToken(value) {
+  if (typeof value !== 'string') return false;
+  var trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /\s/.test(trimmed)) return false;
+  return (
+    (trimmed.indexOf('ExponentPushToken[') === 0 || trimmed.indexOf('ExpoPushToken[') === 0) &&
+    trimmed.charAt(trimmed.length - 1) === ']'
+  );
+}
+
 function isValidPushEndpoint(value) {
   if (typeof value !== 'string') return false;
   var trimmed = value.trim();
   if (!trimmed || trimmed.length > 2048) return false;
-  if (trimmed.indexOf('https://') !== 0) return false;
   if (/\s/.test(trimmed)) return false;
+  if (isExpoPushToken(trimmed)) return true;
+  if (trimmed.indexOf('https://') !== 0) return false;
   return true;
 }
 

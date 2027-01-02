@@ -2310,6 +2310,52 @@ describe('web push subscriptions', () => {
       endpoint: endpointA,
     })).toEqual({ ok: true, removed: 1, subscribed: false, count: 0 });
   });
+
+  test('saves, dispatches, and removes ExponentPushToken[...] subscriptions (#190)', () => {
+    const t = setup();
+    const expoToken = 'ExponentPushToken[native-device-123]';
+    const saveRes = t.call({
+      action: 'savePushSubscription',
+      idToken: TOKENS.b,
+      endpoint: expoToken,
+      p256dh: 'expo',
+      auth: 'expo',
+      user_agent: 'native-ios',
+    });
+    expect(saveRes).toEqual({ ok: true, subscribed: true, count: 1 });
+
+    // Rejects malformed Expo tokens
+    expect(
+      t.call({
+        action: 'savePushSubscription',
+        idToken: TOKENS.b,
+        endpoint: 'ExponentPushToken[bad token',
+        p256dh: 'expo',
+        auth: 'expo',
+      }),
+    ).toEqual({ ok: false, error: 'bad_request' });
+
+    const calls: Array<{ url: string; body: any }> = [];
+    const fetchPush = (url: string, _secret: string, body: any) => {
+      calls.push({ url, body });
+      return { status: 200, body: JSON.stringify({ ok: true, sent: 1, goneEndpoints: [] }) };
+    };
+    const saveWorkoutRes = t.call(
+      { action: 'saveWorkout', idToken: TOKENS.a, workout: workout(ID.a1) },
+      { pushWorkerUrl: 'https://push.example', pushDispatchSecret: 'sec', fetchPush },
+    );
+    expect(saveWorkoutRes).toEqual({ ok: true, saved: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.subscriptions).toEqual([{ endpoint: expoToken, p256dh: 'expo', auth: 'expo' }]);
+
+    expect(
+      t.call({
+        action: 'removePushSubscription',
+        idToken: TOKENS.b,
+        endpoint: expoToken,
+      }),
+    ).toEqual({ ok: true, removed: 1, subscribed: false, count: 0 });
+  });
 });
 
 describe('web push dispatch', () => {

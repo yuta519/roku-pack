@@ -234,6 +234,7 @@ export const EN = {
   // Rest Timer
   restTimer: 'Rest timer',
   restDone: 'Rest done!',
+  restDoneNotifBody: 'Rest complete! Time for your next set 💪',
   restStart: 'Start',
   restPause: 'Pause',
   restResume: 'Resume',
@@ -730,6 +731,7 @@ export const JA: Record<I18nKey, string> = {
   // Rest Timer
   restTimer: '休憩タイマー',
   restDone: '休憩終了！',
+  restDoneNotifBody: '休憩終了！次のセットへいきましょう 💪',
   restStart: '開始',
   restPause: '一時停止',
   restResume: '再開',

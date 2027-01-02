@@ -138,6 +138,15 @@ export async function encryptWebPushPayload(
   return concatBytes(header, ciphertext);
 }
 
+export function isExpoPushToken(endpoint: string): boolean {
+  if (typeof endpoint !== 'string') return false;
+  const trimmed = endpoint.trim();
+  if (!trimmed || trimmed.length > 256 || /\s/.test(trimmed)) return false;
+  return (trimmed.startsWith('ExponentPushToken[') || trimmed.startsWith('ExpoPushToken[')) && trimmed.endsWith(']');
+}
+
+const EXPO_PUSH_API_URL = 'https://exp.host/--/api/v2/push/send';
+
 export function isValidHttpsEndpoint(endpoint: string): boolean {
   if (typeof endpoint !== 'string') return false;
   const trimmed = endpoint.trim();
@@ -257,6 +266,56 @@ export async function dispatchPushRequest(
     const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
     const p256dh = typeof sub?.p256dh === 'string' ? sub.p256dh.trim() : '';
     const authKey = typeof sub?.auth === 'string' ? sub.auth.trim() : '';
+
+    if (isExpoPushToken(endpoint)) {
+      try {
+        const res = await fetchFn(EXPO_PUSH_API_URL, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            to: endpoint,
+            title: safePayload.title,
+            body: safePayload.body,
+            data: {
+              url: safePayload.url ?? '/',
+              ...(safePayload.type ? { type: safePayload.type } : {}),
+            },
+            sound: 'default',
+            priority: 'high',
+          }),
+        });
+        let ticket: { status?: string; details?: { error?: string } } | null = null;
+        try {
+          const parsed = (await res.json()) as { data?: { status?: string; details?: { error?: string } } };
+          ticket = parsed?.data ?? null;
+        } catch {
+          ticket = null;
+        }
+        const ticketError = ticket?.details?.error;
+        const gone = res.status === 404 || res.status === 410 || ticketError === 'DeviceNotRegistered';
+        if (gone) goneEndpoints.push(endpoint);
+        if (res.ok && ticket?.status !== 'error') {
+          sent++;
+          results.push({ endpoint, ok: true, status: res.status, gone: false });
+        } else {
+          failed++;
+          results.push({
+            endpoint,
+            ok: false,
+            status: res.status,
+            gone,
+            ...(ticketError ? { error: ticketError } : {}),
+          });
+        }
+      } catch {
+        failed++;
+        results.push({ endpoint, ok: false, status: 0, gone: false, error: 'fetch_error' });
+      }
+      continue;
+    }
 
     if (!isValidHttpsEndpoint(endpoint) || !p256dh || !authKey) {
       failed++;

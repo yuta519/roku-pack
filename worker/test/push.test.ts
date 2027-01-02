@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { Env } from '../src/env.js';
 import worker from '../src/index.js';
-import { dispatchPushRequest, encryptWebPushPayload, isValidHttpsEndpoint } from '../src/push.js';
+import { dispatchPushRequest, encryptWebPushPayload, isExpoPushToken, isValidHttpsEndpoint } from '../src/push.js';
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -246,5 +246,83 @@ describe('POST /push', () => {
       error: 'invalid_subscription',
     });
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('isExpoPushToken validates Expo push tokens strictly', () => {
+    expect(isExpoPushToken('ExponentPushToken[abc123]')).toBe(true);
+    expect(isExpoPushToken('ExpoPushToken[xyz-789]')).toBe(true);
+    expect(isExpoPushToken('ExponentPushToken[bad token]')).toBe(false);
+    expect(isExpoPushToken('https://fcm.googleapis.com/fcm/send/abc')).toBe(false);
+    expect(isExpoPushToken('ExponentPushToken[missing-bracket')).toBe(false);
+  });
+
+  test('dispatches Expo push tokens, marks DeviceNotRegistered as gone, and handles mixed batches', async () => {
+    const keys = await generateTestVapidKeys();
+    const webSub = await generateTestSubscription();
+    const env: Env = {
+      PUSH_DISPATCH_SECRET: 'dispatch-secret',
+      VAPID_PUBLIC_KEY: keys.publicKey,
+      VAPID_PRIVATE_KEY: keys.privateKey,
+      VAPID_SUBJECT: keys.subject,
+    };
+
+    const expoOk = 'ExponentPushToken[ok-device]';
+    const expoGone = 'ExponentPushToken[unregistered-device]';
+    const webEndpoint = 'https://push.example/web-ok';
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://exp.host/--/api/v2/push/send') {
+        const body = JSON.parse(String(init?.body)) as { to: string };
+        if (body.to === expoGone) {
+          return new Response(
+            JSON.stringify({ data: { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ data: { status: 'ok', id: 'ticket-1' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('', { status: 201 });
+    });
+
+    const req = new Request('https://relay.example/push', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer dispatch-secret', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscriptions: [
+          { endpoint: expoOk, p256dh: 'expo', auth: 'expo' },
+          { endpoint: expoGone, p256dh: 'expo', auth: 'expo' },
+          { endpoint: webEndpoint, p256dh: webSub.p256dh, auth: webSub.auth },
+        ],
+        payload: { title: 'Roku Pack', body: 'Nice lift!', type: 'kudos', url: '/activity' },
+      }),
+    });
+
+    const res = await dispatchPushRequest(req, env, mockFetch as unknown as typeof fetch);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      ok: boolean;
+      sent: number;
+      failed: number;
+      goneEndpoints: string[];
+    };
+    expect(data.ok).toBe(true);
+    expect(data.sent).toBe(2);
+    expect(data.failed).toBe(1);
+    expect(data.goneEndpoints).toEqual([expoGone]);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+
+    const firstExpoBody = JSON.parse(String((mockFetch.mock.calls[0][1] as RequestInit).body));
+    expect(firstExpoBody).toEqual({
+      to: expoOk,
+      title: 'Roku Pack',
+      body: 'Nice lift!',
+      data: { url: '/activity', type: 'kudos' },
+      sound: 'default',
+      priority: 'high',
+    });
   });
 });
