@@ -30,6 +30,8 @@ export function CommunityModal(props: {
   visible: boolean;
   memberHandles: string[];
   viewerHandle: string;
+  viewerId?: string | null;
+  memberDisplayMap?: Record<string, string>;
   state: CommunityState;
   now?: Date;
   onChange: (next: CommunityState) => void;
@@ -50,6 +52,8 @@ export function CommunityModal(props: {
     visible,
     memberHandles,
     viewerHandle,
+    viewerId,
+    memberDisplayMap,
     state,
     now,
     onChange,
@@ -120,9 +124,12 @@ export function CommunityModal(props: {
   }
 
   function renderSessionCard(s: GroupSession, isPast: boolean) {
-    const myRsvp = s.rsvps[viewerHandle];
+    const myRsvp = viewerId && s.rsvpsByUserId ? s.rsvpsByUserId[viewerId] : s.rsvps[viewerHandle];
     const groupNameLabel = groupNameForSession(s, state.groups);
-    const rsvpSummary = summarizeSessionRsvps(s, state.groups, viewerHandle);
+    const rsvpSummary = summarizeSessionRsvps(s, state.groups, viewerHandle, {
+      viewerId,
+      memberDisplayMap: { ...(state.memberDisplayMap ?? {}), ...(memberDisplayMap ?? {}) },
+    });
     const summaryBuckets: { label: string; names: string[] }[] = [
       { label: t('clubsRsvpGoing'), names: rsvpSummary.going },
       { label: t('clubsRsvpMaybe'), names: rsvpSummary.maybe },

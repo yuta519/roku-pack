@@ -254,4 +254,34 @@ describe('community graph', () => {
       pending: [],
     });
   });
+
+  test('deduplicates a member who updated their display name when keyed by stable user_id', () => {
+    const groups = [
+      {
+        id: 'g1',
+        name: 'タイキ師匠',
+        memberIds: ['Ryo', 'Taiki'],
+        memberUserIds: ['u-ryo', 'u-taiki'],
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    // Backend returns updated display name "Yuta" in rsvps (from rsvpNames) and stable user_id in rsvpsByUserId,
+    // while viewerHandle still holds the stale Google token name "Yuta Kawamura".
+    const summary = summarizeSessionRsvps(
+      {
+        groupId: 'g1',
+        rsvps: { Yuta: 'going' },
+        rsvpsByUserId: { 'u-yuta': 'going' },
+      },
+      groups,
+      'Yuta Kawamura',
+      { viewerId: 'u-yuta' },
+    );
+    expect(summary).toEqual({
+      going: ['Yuta'],
+      maybe: [],
+      declined: [],
+      pending: ['Ryo', 'Taiki'],
+    });
+  });
 });

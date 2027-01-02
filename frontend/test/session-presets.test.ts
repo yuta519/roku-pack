@@ -14,12 +14,11 @@ describe('session-presets (#223)', () => {
     expect(enPresets).toEqual([
       { key: 'today', date: '2027-01-01', shortDate: 'Jan 1' },
       { key: 'tomorrow', date: '2027-01-02', shortDate: 'Jan 2' },
-      { key: 'thisSat', date: '2027-01-02', shortDate: 'Jan 2' },
       { key: 'thisSun', date: '2027-01-03', shortDate: 'Jan 3' },
     ]);
 
     const jaPresets = getSessionDatePresets(friday, 'ja');
-    expect(jaPresets.map((p) => p.shortDate)).toEqual(['1/1', '1/2', '1/2', '1/3']);
+    expect(jaPresets.map((p) => p.shortDate)).toEqual(['1/1', '1/2', '1/3']);
   });
 
   test('computes presets when today IS Saturday (Jan 2, 2027)', () => {
@@ -28,8 +27,6 @@ describe('session-presets (#223)', () => {
     expect(presets).toEqual([
       { key: 'today', date: '2027-01-02', shortDate: 'Jan 2' },
       { key: 'tomorrow', date: '2027-01-03', shortDate: 'Jan 3' },
-      { key: 'thisSat', date: '2027-01-02', shortDate: 'Jan 2' },
-      { key: 'thisSun', date: '2027-01-03', shortDate: 'Jan 3' },
     ]);
   });
 
@@ -40,7 +37,6 @@ describe('session-presets (#223)', () => {
       { key: 'today', date: '2027-01-03', shortDate: 'Jan 3' },
       { key: 'tomorrow', date: '2027-01-04', shortDate: 'Jan 4' },
       { key: 'thisSat', date: '2027-01-09', shortDate: 'Jan 9' },
-      { key: 'thisSun', date: '2027-01-03', shortDate: 'Jan 3' },
     ]);
   });
 

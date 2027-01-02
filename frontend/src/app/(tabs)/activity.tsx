@@ -826,6 +826,8 @@ export default function ActivityScreen() {
           a.localeCompare(b),
         )}
         viewerHandle={communityViewerHandle}
+        viewerId={communitiesViewerId}
+        memberDisplayMap={communityMemberNames}
         state={community}
         onChange={updateCommunity}
         onToggleFollow={handleToggleFollow}

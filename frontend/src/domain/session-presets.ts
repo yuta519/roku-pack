@@ -48,12 +48,18 @@ export function getSessionDatePresets(now: Date = new Date(), locale: 'en' | 'ja
     { key: 'thisSun', offset: sunOffset },
   ];
 
-  return entries.map(({ key, offset }) => {
+  const seenDates = new Set<string>();
+  const presets: SessionDatePreset[] = [];
+  for (const { key, offset } of entries) {
     const target = addLocalDays(now, offset);
-    return {
+    const date = formatYmd(target);
+    if (seenDates.has(date)) continue;
+    seenDates.add(date);
+    presets.push({
       key,
-      date: formatYmd(target),
+      date,
       shortDate: formatShortDate(target, locale),
-    };
-  });
+    });
+  }
+  return presets;
 }

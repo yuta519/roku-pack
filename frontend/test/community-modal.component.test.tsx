@@ -238,4 +238,54 @@ describe('CommunityModal upcoming/past sessions and group previews', () => {
     });
     expect(rsvpButtons).toHaveLength(3);
   });
+
+  test('does not duplicate a viewer whose display name changed when viewerId and rsvpsByUserId match', () => {
+    mockTab = 'sessions';
+    mockPastExpanded = false;
+    const renamedState: CommunityState = {
+      followingIds: ['Ryo', 'Taiki'],
+      followerIds: ['Ryo', 'Taiki'],
+      groups: [
+        {
+          id: 'g1',
+          name: 'タイキ師匠',
+          memberIds: ['Ryo', 'Taiki'],
+          memberUserIds: ['u-ryo', 'u-taiki'],
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      sessions: [
+        {
+          id: 's1',
+          groupId: 'g1',
+          title: 'New Year Session',
+          date: '2027-01-04',
+          time: '19:00',
+          location: 'Planet Fitness College',
+          rsvps: { Yuta: 'going' },
+          rsvpsByUserId: { 'u-yuta': 'going' },
+          createdAt: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+    };
+    const tree = CommunityModal({
+      visible: true,
+      memberHandles: ['Ryo', 'Taiki'],
+      viewerHandle: 'Yuta Kawamura',
+      viewerId: 'u-yuta',
+      state: renamedState,
+      now,
+      onChange: jest.fn(),
+      onClose: jest.fn(),
+    });
+    const text = collectText(tree).join(' ');
+    expect(text).toContain('Going (1): Yuta');
+    expect(text).toContain('No response (2): Ryo, Taiki');
+    expect(text).not.toContain('Yuta Kawamura');
+
+    const goingBtn = collectNodesByType(tree, 'Pressable').find((p) => collectText(p).join('').trim() === 'Going') as
+      | { props?: { style?: unknown[] } }
+      | undefined;
+    expect(goingBtn?.props?.style).toContain('chipSelected');
+  });
 });
