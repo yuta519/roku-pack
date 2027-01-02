@@ -7,6 +7,7 @@ export type GymGroup = {
   id: string;
   name: string;
   memberIds: string[];
+  memberUserIds?: string[];
   createdAt: string;
   createdBy?: string;
   createdByIsYou?: boolean;
@@ -20,6 +21,8 @@ export type GroupSession = {
   time: string;
   location: string;
   rsvps: Record<string, RsvpStatus>;
+  rsvpsByUserId?: Record<string, RsvpStatus>;
+  createdBy?: string;
   createdAt: string;
 };
 
@@ -28,6 +31,7 @@ export type CommunityState = {
   followerIds: string[];
   groups: GymGroup[];
   sessions: GroupSession[];
+  memberDisplayMap?: Record<string, string>;
 };
 
 export const COMMUNITY_STORAGE_KEY = 'roku-pack.communityGraph';
@@ -390,12 +394,93 @@ export type SessionRsvpSummary = {
   pending: string[];
 };
 
+export type SummarizeSessionRsvpsOptions = {
+  viewerId?: string | null;
+  memberDisplayMap?: Record<string, string>;
+};
+
 export function summarizeSessionRsvps(
-  session: Pick<GroupSession, 'groupId' | 'rsvps'>,
+  session: Pick<GroupSession, 'groupId' | 'rsvps' | 'rsvpsByUserId'>,
   groups: GymGroup[],
   viewerHandle?: string,
+  options?: SummarizeSessionRsvpsOptions,
 ): SessionRsvpSummary {
   const group = groups.find((g) => g.id === session.groupId);
+  const rsvpsById = session.rsvpsByUserId;
+
+  // Prefer stable user_id keys when available so display-name updates never duplicate a member.
+  if (rsvpsById && (group?.memberUserIds || options?.viewerId)) {
+    const idRoster = new Set<string>();
+    const displayById: Record<string, string> = { ...(options?.memberDisplayMap ?? {}) };
+
+    if (group?.memberUserIds) {
+      for (let i = 0; i < group.memberUserIds.length; i++) {
+        const uid = cleanHandle(group.memberUserIds[i]);
+        if (!uid) continue;
+        idRoster.add(uid);
+        const mappedName = cleanHandle(group.memberIds[i]);
+        if (mappedName && !displayById[uid]) displayById[uid] = mappedName;
+      }
+    }
+    for (const uidRaw of Object.keys(rsvpsById)) {
+      const uid = cleanHandle(uidRaw);
+      if (uid) idRoster.add(uid);
+    }
+    const viewerId = cleanHandle(options?.viewerId ?? '');
+    if (viewerId && group) {
+      idRoster.add(viewerId);
+    }
+
+    // Match any remaining display name from session.rsvps (backend's authoritative rsvpNames)
+    // when a user_id isn't in memberDisplayMap yet (e.g. session creator who updated display name).
+    const usedNames = new Set(
+      Array.from(idRoster)
+        .map((uid) => displayById[uid])
+        .filter((name): name is string => Boolean(name)),
+    );
+    const unmatchedRsvpNamesByStatus: Record<RsvpStatus, string[]> = { going: [], maybe: [], declined: [] };
+    for (const [nameRaw, status] of Object.entries(session.rsvps)) {
+      const name = cleanHandle(nameRaw);
+      if (name && !usedNames.has(name)) {
+        unmatchedRsvpNamesByStatus[status].push(name);
+      }
+    }
+    for (const uid of idRoster) {
+      if (displayById[uid]) continue;
+      const status = rsvpsById[uid];
+      if (status && unmatchedRsvpNamesByStatus[status].length === 1) {
+        const inferred = unmatchedRsvpNamesByStatus[status].pop();
+        if (inferred) displayById[uid] = inferred;
+      } else if (uid === viewerId && cleanHandle(viewerHandle ?? '')) {
+        displayById[uid] = cleanHandle(viewerHandle ?? '');
+      } else {
+        displayById[uid] = uid;
+      }
+    }
+
+    const going: string[] = [];
+    const maybe: string[] = [];
+    const declined: string[] = [];
+    const pending: string[] = [];
+
+    for (const uid of idRoster) {
+      const label = displayById[uid] || uid;
+      const status = rsvpsById[uid];
+      if (status === 'going') going.push(label);
+      else if (status === 'maybe') maybe.push(label);
+      else if (status === 'declined') declined.push(label);
+      else pending.push(label);
+    }
+
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    return {
+      going: going.sort(byName),
+      maybe: maybe.sort(byName),
+      declined: declined.sort(byName),
+      pending: pending.sort(byName),
+    };
+  }
+
   const rosterSet = new Set<string>();
   if (group) {
     for (const id of group.memberIds) {
